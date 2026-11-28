@@ -1,0 +1,100 @@
+{
+  "premissas": {
+    "nome": "Hoje: 1 obra, 7 pessoas",
+    "unidades": 1,
+    "pessoas": 7,
+    "dias_uteis": 22,
+    "meses": 60,
+    "projetos": 1,
+    "fotos": {
+      "por_unidade_dia": 60,
+      "kb": 300,
+      "vistas_por_pessoa_dia": 40,
+      "miniatura_kb": 0,
+      "parte_vista_em_miniatura": 0
+    },
+    "documentos": {
+      "novos_por_unidade_mes": 50,
+      "mb": 20,
+      "aberturas_por_unidade_dia": 2.5,
+      "parte_que_vem_do_aparelho": 0.5
+    },
+    "videos": {
+      "por_unidade_mes": 20,
+      "mb": 80,
+      "vistas_por_video": 5
+    },
+    "arquivos_projeto": [
+      {
+        "tipo": "DWG/DXF",
+        "novos_por_unidade_mes": 50,
+        "mb": 10,
+        "aberturas_por_unidade_mes": 10
+      },
+      {
+        "tipo": "IFC (3D na tela)",
+        "novos_por_unidade_mes": 2,
+        "mb": 150,
+        "aberturas_por_unidade_mes": 20
+      }
+    ],
+    "relatorios": {
+      "por_unidade_mes": 22,
+      "mb": 5,
+      "baixados_por_relatorio": 3
+    },
+    "banco": {
+      "telas_por_pessoa_dia": 200,
+      "kb_por_tela": 8,
+      "mb_novos_por_unidade_mes": 5
+    },
+    "parte_da_saida_pelo_cache": 0.5
+  },
+  "preco": {
+    "conferido": "2026-10-05",
+    "supabase": {
+      "pro_mes": 25,
+      "maquina_mes": 10,
+      "storage_incluso_gb": 100,
+      "storage_gb": 0.021,
+      "egress_incluso_gb": 250,
+      "egress_gb": 0.09,
+      "egress_cache_incluso_gb": 250,
+      "egress_cache_gb": 0.03,
+      "banco_incluso_gb": 8
+    },
+    "r2": {
+      "storage_gratis_gb": 10,
+      "storage_gb": 0.015,
+      "egress_gb": 0,
+      "leituras_gratis_mi": 10,
+      "leitura_mi": 0.36,
+      "escritas_gratis_mi": 1,
+      "escrita_mi": 4.5
+    }
+  },
+  "saida_gb": {
+    "fotos": 1.76239013671875,
+    "documentos": 0.537109375,
+    "projeto": 1.513671875,
+    "relatorios": 0.322265625,
+    "videos": 7.8125,
+    "banco": 0.2349853515625,
+    "total": 12.18292236328125
+  },
+  "guardado_gb": {
+    "arquivos": 228.3233642578125,
+    "banco": 0.29296875,
+    "mes": 60
+  },
+  "custo_us": {
+    "supabase": 27.694790649414063,
+    "r2_mais_supabase": 28.27485046386719,
+    "maquinas": 0
+  },
+  "mes_passa_incluso": 27,
+  "avisos": [
+    "O guardado passa do incluso no período: confira encolhimento, miniatura e limpeza de órfãos.",
+    "Vídeo é o arquivo mais caro: limite o tamanho e a duração, ou guarde só o link de onde ele já mora."
+  ]
+}

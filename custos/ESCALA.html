@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculadora de escala</title>
+<!-- Calculadora da skill "escalabilidade": perguntas simples -> custo por mês e a sugestão de
+     Supabase, Cloudflare R2, Vercel / Cloudflare Pages, Clerk e Turnstile.
+     Funciona aberta direto do disco (dois cliques), sem internet e sem instalar nada.
+     O agente pode pré-preencher as respostas no bloco DADOS (JSON) e salvar como custos/ESCALA.html.
+     Preços conferidos em 05/10/2026: ao mudar, atualize o bloco PRECO e a data. -->
+<style>
+:root{--bg:#f3f6f5;--card:#ffffff;--fg:#14211f;--suave:#56706b;--linha:#d8e2df;--acento:#0b8f96;--acento-fg:#fff;
+--ok:#1d7a4a;--ok-bg:#e4f5ec;--alerta:#9a6400;--alerta-bg:#fff3d6;--ruim:#a23a2c;--ruim-bg:#fde8e4;--campo:#f7faf9;--barra:#e3ecea;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c1413;--card:#141f1e;--fg:#e3eeec;--suave:#93a8a4;--linha:#26403c;--acento:#1ee6f0;--acento-fg:#05201f;
+--ok:#7fe0aa;--ok-bg:#11301f;--alerta:#f2cf78;--alerta-bg:#2e2710;--ruim:#ff9d8c;--ruim-bg:#3a1712;--campo:#0f1918;--barra:#1f302e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0c1413;--card:#141f1e;--fg:#e3eeec;--suave:#93a8a4;--linha:#26403c;--acento:#1ee6f0;--acento-fg:#05201f;
+--ok:#7fe0aa;--ok-bg:#11301f;--alerta:#f2cf78;--alerta-bg:#2e2710;--ruim:#ff9d8c;--ruim-bg:#3a1712;--campo:#0f1918;--barra:#1f302e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15.5px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1060px;margin:0 auto;padding-inline:16px;padding-block:24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0;text-wrap:balance}
+h2{font-size:19px;margin:0 0 10px}
+h3{font-size:16px;margin:0}
+.sub{color:var(--suave);margin:6px 0 0;max-width:70ch}
+.grade{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;margin-top:20px;align-items:start}
+@media (max-width:860px){.grade{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--linha);border-radius:14px;padding:18px;min-width:0}
+form{display:grid;gap:14px}
+.q{display:grid;gap:6px}
+.q>label,.q>.rot{font-weight:600}
+.q small{color:var(--suave);font-weight:400}
+input[type=number],input[type=text],select{width:100%;font:inherit;color:var(--fg);background:var(--campo);border:1px solid var(--linha);border-radius:9px;padding:9px 11px}
+.op{display:flex;flex-wrap:wrap;gap:6px}
+.op label{display:flex;align-items:center;gap:6px;border:1px solid var(--linha);border-radius:999px;padding:6px 12px;cursor:pointer;background:var(--campo);font-size:14px}
+.op input{accent-color:var(--acento);margin:0}
+.op label:has(input:checked){border-color:var(--acento);box-shadow:0 0 0 1px var(--acento) inset}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+details{border-top:1px dashed var(--linha);padding-top:10px}
+summary{cursor:pointer;color:var(--suave);font-size:14px}
+.res{display:grid;gap:14px}
+.frase{font-size:18px;line-height:1.45;margin:0}
+.frase b{color:var(--acento)}
+.tabela{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--linha);white-space:nowrap}
+th{white-space:normal;vertical-align:bottom}
+th{color:var(--suave);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+td.n{text-align:right}
+.rec{display:grid;gap:10px}
+.item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start;border:1px solid var(--linha);border-radius:12px;padding:12px 14px}
+.selo{grid-row:span 2;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:8px;padding:5px 8px;white-space:nowrap}
+.selo.ok{background:var(--ok-bg);color:var(--ok)}.selo.alerta{background:var(--alerta-bg);color:var(--alerta)}.selo.ruim{background:var(--ruim-bg);color:var(--ruim)}
+.item p{margin:0;color:var(--suave);font-size:14px}
+.item h3 b{color:var(--acento)}
+.barra{height:10px;border-radius:99px;background:var(--barra);overflow:hidden}
+.barra i{display:block;height:100%;background:var(--acento);border-radius:99px}
+.uso{display:grid;gap:8px}
+.uso div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:14px}
+.uso .barra{grid-column:1/-1}
+ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.acoes{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;background:var(--acento);color:var(--acento-fg)}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--linha)}
+.nota{font-size:12.5px;color:var(--suave)}
+pre#resumo{white-space:pre-wrap;background:var(--campo);border:1px solid var(--linha);border-radius:10px;padding:12px;font-size:13px;max-height:260px;overflow:auto}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Quanto o seu app vai custar quando crescer</h1>
+    <p class="sub">Responda do jeito que você imagina o app daqui a um ano. A conta e a sugestão de onde hospedar cada parte mudam na hora. Valores em dólar, com os preços conferidos na data do rodapé.</p>
+  </header>
+
+  <div class="grade">
+    <section class="card" aria-label="Perguntas">
+      <h2>As perguntas</h2>
+      <form id="f" onsubmit="return false">
+        <div class="q"><label for="ramo">O que é a "unidade" do seu app? <small>(obra, loja, clínica, turma, filial…)</small></label>
+          <input type="text" id="ramo" value="obra" maxlength="24"></div>
+        <div class="duas">
+          <div class="q"><label for="unidades">Quantas ao mesmo tempo?</label><input type="number" id="unidades" min="1" value="10"></div>
+          <div class="q"><label for="pessoas">Pessoas usando por dia</label><input type="number" id="pessoas" min="1" value="40"></div>
+        </div>
+        <div class="q"><span class="rot">O app vai ser</span>
+          <div class="op" id="tipo">
+            <label><input type="radio" name="tipo" value="teste"> só para testar e aprender</label>
+            <label><input type="radio" name="tipo" value="empresa" checked> ferramenta de trabalho da empresa</label>
+            <label><input type="radio" name="tipo" value="saas"> vendido para outras empresas</label>
+          </div></div>
+        <div class="q"><span class="rot">Fotos por <span class="nome-un">obra</span> por dia <small>(pensa por semana? divida por 5)</small></span>
+          <div class="op">
+            <label><input type="radio" name="fotos" value="0"> nenhuma</label>
+            <label><input type="radio" name="fotos" value="5"> poucas (até 5)</label>
+            <label><input type="radio" name="fotos" value="20" checked> muitas (cerca de 20)</label>
+            <label><input type="radio" name="fotos" value="60"> muitíssimas (60)</label>
+          </div></div>
+        <div class="q"><span class="rot">O app guarda todas as <span class="nome-un">obra</span>s num banco só? <small>(uma coluna diz de qual é cada registro)</small></span>
+          <div class="op">
+            <label><input type="radio" name="banco" value="um" checked> sim, um banco para todas</label>
+            <label><input type="radio" name="banco" value="cada"> não, cada uma tem o seu</label>
+            <label><input type="radio" name="banco" value="nsei"> não sei</label>
+          </div></div>
+        <div class="q"><span class="rot">As fotos sobem encolhidas? <small>(reduzidas antes de subir, uns 300 KB; WebP ou JPEG)</small></span>
+          <div class="op">
+            <label><input type="radio" name="encolhe" value="sim" checked> sim</label>
+            <label><input type="radio" name="encolhe" value="nao"> não, sobem como saem do celular</label>
+            <label><input type="radio" name="encolhe" value="nsei"> não sei</label>
+          </div></div>
+        <div class="q"><span class="rot">As listas mostram miniatura? <small>(foto pequena na lista; a grande só ao tocar)</small></span>
+          <div class="op">
+            <label><input type="radio" name="mini" value="sim" checked> sim</label>
+            <label><input type="radio" name="mini" value="nao"> não, mostram a foto inteira</label>
+          </div></div>
+        <div class="q"><span class="rot">PDF de planta no app <small>(quantas vezes a equipe abre)</small></span>
+          <div class="op">
+            <label><input type="radio" name="docs" value="0"> não</label>
+            <label><input type="radio" name="docs" value="1" checked> sim, alguns por dia</label>
+            <label><input type="radio" name="docs" value="3"> sim, o dia todo</label>
+          </div></div>
+        <div class="q"><span class="rot">DWG ou DXF novos por <span class="nome-un">obra</span> por mês</span>
+          <div class="op">
+            <label><input type="radio" name="dwg" value="0" checked> nenhum</label>
+            <label><input type="radio" name="dwg" value="5"> uns 5</label>
+            <label><input type="radio" name="dwg" value="15"> 15 ou mais</label>
+          </div></div>
+        <div class="q"><span class="rot">IFC (modelo 3D) novos por <span class="nome-un">obra</span> por mês <small>(cada um tem de 50 a 500 MB)</small></span>
+          <div class="op">
+            <label><input type="radio" name="ifc" value="0" checked> nenhum</label>
+            <label><input type="radio" name="ifc" value="1"> 1</label>
+            <label><input type="radio" name="ifc" value="4"> 4 ou mais</label>
+          </div></div>
+        <div class="q"><span class="rot">O app mostra o 3D do IFC na tela?</span>
+          <div class="op">
+            <label><input type="radio" name="ifc3d" value="nao" checked> não, só guarda para baixar</label>
+            <label><input type="radio" name="ifc3d" value="sim"> sim, a equipe abre o 3D</label>
+          </div></div>
+        <div class="q"><span class="rot">Relatórios em PDF com fotos que o app gera</span>
+          <div class="op">
+            <label><input type="radio" name="rel" value="0" checked> nenhum</label>
+            <label><input type="radio" name="rel" value="4"> um por semana</label>
+            <label><input type="radio" name="rel" value="22"> um por dia</label>
+          </div></div>
+        <div class="q"><span class="rot">Vídeo guardado no app</span>
+          <div class="op">
+            <label><input type="radio" name="video" value="0" checked> não</label>
+            <label><input type="radio" name="video" value="4"> curtos, de vez em quando</label>
+            <label><input type="radio" name="video" value="20"> frequentes</label>
+          </div></div>
+        <div class="q"><span class="rot">Quem entra no app</span>
+          <div class="op">
+            <label><input type="radio" name="cadastro" value="equipe" checked> só a equipe, eu cadastro</label>
+            <label><input type="radio" name="cadastro" value="aprova"> a equipe se cadastra e eu aprovo</label>
+            <label><input type="radio" name="cadastro" value="publico"> clientes ou o público se cadastram</label>
+          </div></div>
+        <div class="q"><span class="rot">Precisa entrar com o login da empresa? <small>(Microsoft ou Google corporativo, "SSO")</small></span>
+          <div class="op">
+            <label><input type="radio" name="sso" value="nao" checked> não</label>
+            <label><input type="radio" name="sso" value="sim"> sim, é exigência</label>
+          </div></div>
+        <div class="q"><span class="rot">Quem cuida do app</span>
+          <div class="op">
+            <label><input type="radio" name="dev" value="ia" checked> eu, com a IA</label>
+            <label><input type="radio" name="dev" value="dev"> tenho programador</label>
+          </div></div>
+        <details>
+          <summary>Ajustes finos (se souber)</summary>
+          <div class="duas" style="margin-top:10px">
+            <div class="q"><label for="vistas">Fotos que cada pessoa vê por dia</label><input type="number" id="vistas" min="0" value="40"></div>
+            <div class="q"><label for="telas">Telas abertas por pessoa por dia</label><input type="number" id="telas" min="0" value="200"></div>
+            <div class="q"><label for="docmb">Tamanho médio do documento (MB)</label><input type="number" id="docmb" min="0" value="20"></div>
+            <div class="q"><label for="meses">Meses de dados guardados</label><input type="number" id="meses" min="1" value="24"></div>
+            <div class="q"><label for="cotacao">Cotação do dólar (opcional)</label><input type="number" id="cotacao" min="0" step="0.01" placeholder="ex.: a do dia"></div>
+          </div>
+        </details>
+      </form>
+    </section>
+
+    <section class="res" aria-label="Resultado">
+      <div class="card"><p class="frase" id="frase"></p></div>
+      <div class="card">
+        <h2>Quanto do plano você usa</h2>
+        <div class="uso" id="uso"></div>
+      </div>
+      <div class="card">
+        <h2>A sugestão, parte por parte</h2>
+        <div class="rec" id="rec"></div>
+      </div>
+      <div class="card">
+        <h2 id="titCen">Custo por mês</h2>
+        <div class="tabela"><table id="cen"></table></div>
+        <p class="nota" id="notaCen"></p>
+      </div>
+      <div class="card">
+        <h2>O que fazer para gastar menos</h2>
+        <ol id="fazer"></ol>
+      </div>
+      <div class="card">
+        <h2>Quantos usuários cabem</h2>
+        <div id="usuarios"></div>
+      </div>
+      <div class="card">
+        <h2 id="titFim">Quando uma obra acabar</h2>
+        <div id="fim"></div>
+      </div>
+      <div class="card">
+        <h2>Levar para o seu assistente</h2>
+        <p class="nota">Copie e cole no Claude Code ou no Codex, na pasta do app, junto com "use a skill escalabilidade".</p>
+        <pre id="resumo"></pre>
+        <div class="acoes"><button type="button" id="copiar">Copiar o resumo</button></div>
+      </div>
+      <p class="nota" id="rodape"></p>
+    </section>
+  </div>
+</main>
+
+<script type="application/json" id="DADOS">{"unidades":3,"pessoas":35,"vistas":40,"telas":200,"docmb":20,"meses":60,"cotacao":5.5,"tipo":"empresa","banco":"um","fotos":"60","encolhe":"sim","mini":"nao","docs":"1","dwg":"15","ifc":"1","ifc3d":"sim","rel":"22","video":"20","cadastro":"equipe","sso":"nao","dev":"ia"}</script>
+<script>
+const PRECO = { conferido: '05/10/2026',
+  sb: { pro: 25, maquina: 10, stInc: 100, st: 0.021, egInc: 250, eg: 0.09, egCInc: 250, egC: 0.03, bdInc: 8, free: { bd: 0.5, st: 1, eg: 5 } },
+  r2: { stFree: 10, st: 0.015, lFree: 10, l: 0.36, eFree: 1, e: 4.5 },
+  vercelPro: 20,
+  usuarios: { proInc: 100000, freeInc: 50000, extra: 0.00325 },
+  arquivo: { b2_gb: 0.00695, glacier_gb: 0.00099 } }
+const $ = (id) => document.getElementById(id)
+const radio = (n) => (document.querySelector('input[name="' + n + '"]:checked') || {}).value
+const num = (id, def) => { const v = parseFloat($(id).value); return isNaN(v) ? def : v }
+const us = (n) => 'US$ ' + n.toFixed(0)
+const gb = (n) => (n < 10 ? n.toFixed(1) : n.toFixed(0)).replace('.', ',') + ' GB'
+
+// pré-preenchimento pelo agente (bloco DADOS)
+try {
+  const D = JSON.parse($('DADOS').textContent || '{}')
+  for (const [k, v] of Object.entries(D)) {
+    const el = $(k); if (el && 'value' in el) { el.value = v; continue }
+    const r = document.querySelector('input[name="' + k + '"][value="' + v + '"]'); if (r) r.checked = true
+  }
+} catch (e) {}
+
+function conta(m, forcarEncolher) { // m = multiplicador de pessoas e fotos
+  const un = Math.max(1, num('unidades', 1)), pes = Math.max(1, num('pessoas', 1)) * m, dias = 22, meses = num('meses', 24)
+  const fotosDia = parseFloat(radio('fotos')) * m, enc = forcarEncolher ? 'sim' : radio('encolhe')
+  const kb = enc === 'sim' ? 300 : 3500, mini = (forcarEncolher || radio('mini') === 'sim') ? 30 : 0
+  const docsDia = parseFloat(radio('docs')) * 2.5, docMb = num('docmb', 20)
+  const videosMes = parseFloat(radio('video')), vidMb = 80
+  const vistas = pes * num('vistas', 40) * dias * (fotosDia > 0 ? 1 : 0)
+  const kbVista = mini ? 0.8 * mini + 0.2 * kb : kb
+  const saidaFotos = vistas * kbVista / 1024 / 1024
+  const saidaDocs = un * docsDia * dias * docMb * 0.5 / 1024
+  const saidaVid = un * videosMes * 5 * vidMb / 1024
+  const saidaBanco = pes * num('telas', 200) * dias * 8 / 1024 / 1024
+  // arquivos de projeto e relatórios (os mesmos padrões da calculadora de linha de comando)
+  const dwgMes = parseFloat(radio('dwg')), ifcMes = parseFloat(radio('ifc')), relMes = parseFloat(radio('rel'))
+  const ifcAbre = radio('ifc3d') === 'sim' ? 20 : 4
+  const saidaProj = (un * (dwgMes > 0 ? dwgMes * 2 : 0) * 8 + un * (ifcMes > 0 ? ifcAbre : 0) * 150) * 0.5 / 1024
+  const saidaRel = un * relMes * 3 * 5 / 1024
+  const saida = saidaFotos + saidaDocs + saidaVid + saidaBanco + saidaProj + saidaRel
+  const guardMes = (un * fotosDia * dias * (kb + mini) / 1024 + un * (docsDia > 0 ? 10 : 0) * docMb + un * videosMes * vidMb
+                   + un * dwgMes * 8 + un * ifcMes * 150 + un * relMes * 5) / 1024
+  const guard = guardMes * meses, banco = un * 5 * meses / 1024
+  const S = PRECO.sb, R = PRECO.r2
+  const arq = saidaFotos + saidaDocs + saidaVid + saidaProj + saidaRel
+  const semC = arq * 0.5 + saidaBanco, comC = arq * 0.5          // resposta do banco não passa pelo cache
+  const projetos = radio('banco') === 'cada' ? un : 1, maquinas = (projetos - 1) * S.maquina
+  const sup = S.pro + maquinas + Math.max(0, guard - S.stInc) * S.st + Math.max(0, semC - S.egInc) * S.eg + Math.max(0, comC - S.egCInc) * S.egC
+  const leit = (vistas + un * docsDia * dias) / 1e6, escr = (un * fotosDia * dias * 2) / 1e6
+  const r2 = S.pro + maquinas + Math.max(0, guard - R.stFree) * R.st + Math.max(0, leit - R.lFree) * R.l + Math.max(0, escr - R.eFree) * R.e
+           + Math.max(0, saidaBanco - S.egInc) * S.eg
+  const cabeFree = banco < S.free.bd && guard < S.free.st && saida < S.free.eg
+  const mesPassa = guardMes > 0 ? Math.ceil(S.stInc / guardMes) : null
+  const premissas = { nome: 'respondido na página', unidades: un, pessoas: pes, dias_uteis: dias, meses, projetos,
+    fotos: { por_unidade_dia: fotosDia, kb, vistas_por_pessoa_dia: num('vistas', 40), miniatura_kb: mini, parte_vista_em_miniatura: 0.8 },
+    documentos: { novos_por_unidade_mes: docsDia > 0 ? 10 : 0, mb: docMb, aberturas_por_unidade_dia: docsDia, parte_que_vem_do_aparelho: 0.5 },
+    videos: { por_unidade_mes: videosMes, mb: vidMb, vistas_por_video: 5 },
+    arquivos_projeto: [{ tipo: 'DWG/DXF', novos_por_unidade_mes: dwgMes, mb: 8, aberturas_por_unidade_mes: dwgMes * 2 }, { tipo: 'IFC', novos_por_unidade_mes: ifcMes, mb: 150, aberturas_por_unidade_mes: ifcMes > 0 ? ifcAbre : 0 }],
+    relatorios: { por_unidade_mes: relMes, mb: 5, baixados_por_relatorio: 3 },
+    banco: { telas_por_pessoa_dia: num('telas', 200), kb_por_tela: 8, mb_novos_por_unidade_mes: 5 },
+    parte_da_saida_pelo_cache: 0.5 }
+  return { un, pes, saida, saidaFotos, saidaDocs, saidaVid, saidaBanco, saidaProj, saidaRel, guard, banco, sup, r2, cabeFree, kb, projetos, maquinas, mesPassa, premissas }
+}
+
+function render() {
+  const ramo = ($('ramo').value || 'unidade').trim(), plural = ramo.endsWith('s') ? ramo : ramo + 's'
+  const qtd = (n, um, varios) => n + ' ' + (n === 1 ? um : varios)
+  document.querySelectorAll('.nome-un').forEach((e) => (e.textContent = ramo))
+  const tipo = radio('tipo'), cad = radio('cadastro'), sso = radio('sso') === 'sim', dev = radio('dev') === 'dev', enc = radio('encolhe')
+  const N = conta(1), A = conta(2), X = tipo === 'saas' ? conta(10) : null
+  const S = PRECO.sb, cot = num('cotacao', 0)
+  const reais = (n) => (cot > 0 ? ' (R$ ' + Math.round(n * cot).toLocaleString('pt-BR') + ')' : '')
+  const economiaR2 = N.sup - N.r2, vaiR2 = economiaR2 > 50 && enc === 'sim'
+  const comercial = tipo !== 'teste'
+
+  // frase
+  const gratis = tipo === 'teste' && N.cabeFree, extra = N.sup - S.pro
+  const quem = `Com <b>${qtd(N.un, ramo, plural)}</b> e <b>${qtd(N.pes, 'pessoa', 'pessoas')}</b>, `
+  const pesa = [['as fotos', N.saidaFotos], ['os PDFs de planta', N.saidaDocs], ['os arquivos de projeto (DWG, IFC)', N.saidaProj], ['os relatórios', N.saidaRel], ['os vídeos', N.saidaVid], ['as respostas do banco', N.saidaBanco]].sort((a, b) => b[1] - a[1])[0][0]
+  let frase
+  if (gratis) frase = quem + 'o <b>plano grátis do Supabase</b> dá conta, sem custo.'
+  else if (N.projetos > 1) frase = quem + `com uma ${ramo} por banco, são ${N.projetos} projetos no Supabase: cerca de <b>${us(N.sup)} por mês</b>${reais(N.sup)}, dos quais ${us(N.maquinas)} são só das máquinas. Num banco só, cairia para cerca de <b>${us(N.sup - N.maquinas)}</b>.`
+  else if (extra < 1) frase = quem + `o plano Pro do Supabase dá conta por <b>${us(N.sup)} por mês</b>${reais(N.sup)}. O app usa uma parte pequena do que o plano inclui.`
+  else if (extra < 30) frase = quem + `o plano Pro do Supabase dá conta por cerca de <b>${us(N.sup)} por mês</b>${reais(N.sup)}: o que passa do incluso custa pouco (${us(extra)}).`
+  else {
+    frase = quem + `o app vai custar cerca de <b>${us(N.sup)} por mês</b>${reais(N.sup)} no Supabase. O que mais pesa são ${pesa}.`
+    if (radio('encolhe') !== 'sim') { const E = conta(1, true); frase += ` Encolhendo as fotos, cai para cerca de <b>${us(E.sup)}</b>.` }
+  }
+  if (!gratis && tipo !== 'teste') frase += ` Some cerca de US$ ${PRECO.vercelPro} da Vercel Pro (uso comercial).`
+  $('frase').innerHTML = frase
+
+  // uso
+  const barras = [['Saída por mês (o que se vê; 250 GB + 250 GB pelo cache)', N.saida, S.egInc + S.egCInc, Math.max(0, N.saida * 0.5 - S.egInc) * S.eg + Math.max(0, N.saida * 0.5 - S.egCInc) * S.egC],
+    ['Arquivos guardados em ' + num('meses', 24) + ' meses' + (N.mesPassa && N.mesPassa <= num('meses', 24) ? ' (passa do incluso no mês ' + N.mesPassa + ')' : ''), N.guard, S.stInc, Math.max(0, N.guard - S.stInc) * S.st], ['Banco de dados', N.banco, S.bdInc, 0]]
+  $('uso').innerHTML = barras.map(([t, v, inc, extra]) => { const p = Math.min(100, (v / inc) * 100)
+    const cor = extra > 30 || (inc === S.bdInc && p > 90) ? 'background:var(--ruim)' : p > 60 ? 'background:var(--alerta)' : ''
+    const obs = extra >= 1 ? ` <small style="color:var(--suave);font-weight:400">· passa do incluso: +${us(extra)}/mês</small>` : ''
+    return `<div><span>${t}</span><b>${gb(v)} de ${inc} GB${obs}</b><span class="barra"><i style="width:${p.toFixed(1)}%;${cor}"></i></span></div>` }).join('')
+    + `<p class="nota">Na saída, o que mais pesa: ${[['fotos', N.saidaFotos], ['PDFs de planta', N.saidaDocs], ['DWG e IFC', N.saidaProj], ['relatórios', N.saidaRel], ['vídeos', N.saidaVid], ['respostas do banco', N.saidaBanco]].sort((a, b) => b[1] - a[1]).filter((x) => x[1] > 0.05).map((x) => x[0] + ' ' + gb(x[1])).join(' · ') || 'quase nada'}.</p>`
+
+  // recomendações
+  const rec = []
+  if (radio('banco') === 'cada') rec.push(['ruim', `Banco: <b>junte as ${plural} num só</b>`, `Cada ${ramo} com o seu banco paga a sua máquina: ${us(N.maquinas)} a mais por mês com ${N.un}. Num banco só, toda tabela ganha a coluna da ${ramo} e a regra de acesso por ${ramo}. Decida antes de passar de umas 5: depois, a mudança mexe em tudo.`])
+  if (radio('banco') === 'nsei') rec.push(['alerta', `Banco: confira se o app separa as ${plural}`, `Peça ao assistente: "o banco deste app guarda várias ${plural} ou uma só?". Se for uma só, cada ${ramo} nova vira um banco novo, e cada um custa uns US$ ${PRECO.sb.maquina} por mês de máquina.`])
+  rec.push(['ok', 'Banco, login e regras de acesso: <b>Supabase</b>' + (tipo === 'teste' && N.cabeFree ? ' (grátis)' : ' (plano Pro)'),
+    tipo === 'teste' && N.cabeFree ? 'Para testar, o grátis basta. Ele pausa o projeto depois de 7 dias parado: quando a empresa começar a usar de verdade, passe para o Pro.'
+    : 'Tudo no mesmo lugar, e as regras de quem vê o quê valem também para fotos e arquivos. O Pro vem com teto de gastos ligado: passou do incluso, ele limita em vez de cobrar a mais.'])
+  if (vaiR2 && dev) rec.push(['alerta', 'Arquivos: <b>Cloudflare R2</b> (o resto continua no Supabase)', `Economia estimada de ${us(economiaR2)} por mês${reais(economiaR2)}. Exige uma função no servidor que confere o login antes de liberar cada arquivo: com programador, vale.`])
+  else if (vaiR2) rec.push(['alerta', 'Arquivos: <b>Supabase</b> por enquanto, de olho no R2', `O R2 economizaria ${us(economiaR2)} por mês, mas pede uma peça a mais para proteger os arquivos. Sem programador, fique no Supabase e reavalie quando tiver quem mantenha.`])
+  else rec.push(['ok', 'Arquivos: <b>Supabase Storage</b>', economiaR2 > 50 ? 'Antes de pensar em R2, encolha as fotos: só isso derruba a conta mais do que trocar de fornecedor.' : economiaR2 < 1 ? 'Aqui o R2 não economizaria nada: guardar fora do Supabase só traria a complexidade de proteger os arquivos.' : `O R2 economizaria só ${us(economiaR2)} por mês: não paga a complexidade de proteger os arquivos fora do Supabase.`])
+  if (tipo === 'saas' && sso) rec.push(['alerta', 'Login: avalie o <b>Clerk</b> (ou o SSO do próprio Supabase)', 'Vender para empresas que exigem o login corporativo é o caso em que um serviço de login dedicado faz sentido. Compare o preço por usuário ativo com o do plano do Supabase que tem SSO, e ligue o login de fora às regras do banco com cuidado.'])
+  else if (sso) rec.push(['alerta', 'Login: <b>Supabase</b>, conferindo o SSO', 'Login corporativo existe em planos maiores do Supabase. Confira o preço antes; um serviço como o Clerk só compensa se o login for o centro do produto.'])
+  else rec.push(['ok', 'Login: <b>Supabase Auth</b> (não precisa de Clerk)', 'As regras de acesso do banco leem quem está logado direto dele. Um serviço de login à parte seria mais um fornecedor, mais um painel e mais uma peça para quebrar, sem ganho aqui.'])
+  if (!comercial) rec.push(['ok', 'Hospedagem do site: <b>Vercel</b> (grátis)', 'Para testar e aprender, o plano grátis serve.'])
+  else rec.push(['alerta', 'Hospedagem do site: <b>Vercel Pro</b> ou <b>Cloudflare Pages</b>', `O plano grátis da Vercel é para uso pessoal e não comercial. Para uso da empresa: Vercel Pro (cerca de US$ ${PRECO.vercelPro} por mês por pessoa da equipe que publica) ou a hospedagem da Cloudflare, que também serve site React. Confira os termos do dia antes de decidir.`])
+  if (cad === 'publico') rec.push(['alerta', 'Cadastro aberto: <b>Cloudflare Turnstile</b>', 'O "não sou robô" grátis da Cloudflare, na tela de cadastro, segura conta falsa criada em massa. E toda tabela filtra por dono ou por unidade: nunca "todo logado vê tudo".'])
+  if (radio('mini') === 'nao' && parseFloat(radio('fotos')) > 0) rec.push(['alerta', 'Fotos: <b>miniatura nas listas</b>', `Sem miniatura, a lista baixa a foto inteira para mostrar um quadradinho. Com ela, a saída das fotos cai para cerca de um quarto (${gb(conta(1, true).saidaFotos)} em vez de ${gb(N.saidaFotos)} por mês).`])
+  if (N.pes > 500) rec.push(['alerta', 'Máquina do banco: <b>conte com uma maior</b>', 'Com centenas de pessoas usando ao mesmo tempo, o banco do plano Pro (a máquina menor) tende a ficar curto. As máquinas maiores do Supabase custam de dezenas a centenas de dólares por mês: antes de subir, índices certos e listas enxutas adiam essa conta.'])
+  if (N.saidaVid > 1) rec.push(['ruim', 'Vídeo: <b>guarde o link</b>, não o arquivo', 'Vídeo é o arquivo mais caro de guardar e de ver. Deixe no YouTube não listado ou no Drive da empresa e guarde só o link no app.'])
+  $('rec').innerHTML = rec.map(([t, h, p]) => `<div class="item"><span class="selo ${t}">${t === 'ok' ? 'certo' : t === 'alerta' ? 'decida' : 'evite'}</span><h3>${h}</h3><p>${p}</p></div>`).join('')
+
+  // cenários
+  const valor = (c, v) => (tipo === 'teste' && c.cabeFree ? 'grátis' : us(v) + reais(v))
+  const linha = (nome, c) => `<tr><td>${nome}</td><td class="n">${c.pes}</td><td class="n">${gb(c.saida)}</td><td class="n">${gb(c.guard)}</td><td class="n">${valor(c, c.sup)}</td><td class="n">${valor(c, c.r2)}</td></tr>`
+  $('cen').innerHTML = `<thead><tr><th>cenário</th><th>pessoas</th><th>saída/mês</th><th>guardado</th><th>só Supabase (mês ${num('meses', 24)})</th><th>com R2</th></tr></thead><tbody>${linha('o seu', N)}${linha('se dobrar', A)}${X ? linha('se vender (10x)', X) : ''}</tbody>`
+  $('titCen').textContent = X ? 'Custo por mês: o seu cenário, se dobrar e se vender' : 'Custo por mês: o seu cenário e se dobrar'
+  $('notaCen').textContent = 'O "se dobrar" usa o dobro de pessoas e de fotos. Não inclui a máquina maior do banco (se muita gente usar ao mesmo tempo), backup estendido nem a hospedagem do site.'
+
+  // o que fazer
+  const fazer = []
+  if (enc !== 'sim') fazer.push(`<b>Encolher as fotos antes de subir</b> (WebP até 1600 px): dez vezes menos para guardar e para ver. É a economia que mais rende. ${enc === 'nsei' ? 'Peça ao assistente para conferir.' : ''}`)
+  if (parseFloat(radio('fotos')) > 0 && radio('mini') !== 'sim') fazer.push('<b>Miniatura nas listas</b>: a foto grande só abre quando a pessoa toca nela.')
+  if (parseFloat(radio('docs')) > 0) fazer.push('<b>Documento guardado no aparelho</b>: cache longo e nome novo a cada versão, para a planta aberta todo dia não ser baixada de novo.')
+  fazer.push('<b>Listas de 50 em 50</b>, só com as colunas da tela; total pedido como contagem, sem baixar as linhas.')
+  fazer.push('<b>Nada de consultar o banco a cada poucos segundos</b>: atualizar quando a pessoa volta para a tela, e tempo real só onde várias pessoas mexem juntas.')
+  fazer.push('<b>Automação</b> no intervalo que o negócio precisa, lendo só o que mudou desde a última vez.')
+  fazer.push('<b>Nunca economizar abrindo a segurança</b>: nada de pasta pública ou regra de acesso desligada para gastar menos.')
+  $('fazer').innerHTML = fazer.map((x) => `<li>${x}</li>`).join('')
+
+  // quantos usuários cabem
+  const U = PRECO.usuarios, incl = gratis ? U.freeInc : U.proInc, pctU = Math.max(0.1, N.pes / incl * 100)
+  $('usuarios').innerHTML = `
+    <p><b>Login:</b> o plano ${gratis ? 'grátis' : 'Pro'} inclui <b>${incl.toLocaleString('pt-BR')} pessoas diferentes entrando por mês</b>. O seu cenário usa ${N.pes.toLocaleString('pt-BR')}, ${pctU < 1 ? 'menos de 1%' : 'cerca de ' + pctU.toFixed(0) + '%'} disso. Passando, cada pessoa a mais custa US$ ${U.extra.toLocaleString('pt-BR')} por mês: mil pessoas a mais dão uns US$ ${(1000 * U.extra).toFixed(2).replace('.', ',')}.</p>
+    <p style="margin-top:8px"><b>Cadastro parado não custa:</b> o que conta é quem entra no mês. A equipe de uma ${ramo} que já acabou não pesa no login.</p>
+    <p style="margin-top:8px"><b>Gente usando ao mesmo tempo:</b> quem limita não é o número de cadastros, é a máquina do banco. A menor, que vem no plano, dá conta de equipes de dezenas a algumas centenas de pessoas, se as listas forem enxutas (50 por vez, só as colunas da tela). ${N.pes > 500 ? '<b>No seu cenário, com ' + N.pes + ' pessoas, conte com uma máquina maior</b> (de dezenas a centenas de dólares por mês).' : 'No seu cenário, não precisa subir.'} O sinal para subir é a lentidão medida no painel, não um número de usuários.</p>
+    <p style="margin-top:8px"><b>Cada pessoa vê só o que é dela:</b> crescer em usuários não abre dado de ninguém, desde que cada tabela filtre pela ${ramo} e pela pessoa (a Vistoria com Nota confere isso).</p>`
+
+  // quando a obra acabar
+  const ARQ = PRECO.arquivo, porObra = N.guard / Math.max(1, N.un)
+  $('titFim').textContent = 'Quando uma ' + ramo + ' acabar'
+  $('fim').innerHTML = `
+    <p>Uma ${ramo} encerrada, no seu cenário, deixa uns <b>${gb(porObra)} de arquivos</b> (fotos, plantas, IFC, relatórios). O texto (diários, pendências, medições) pesa poucos MB e fica.</p>
+    <div class="tabela" style="margin-top:8px"><table>
+      <thead><tr><th>onde guardar os arquivos</th><th>por ${ramo} por mês</th><th>para ver de novo</th></tr></thead>
+      <tbody>
+        <tr><td>ficar no Supabase</td><td class="n">${us(porObra * S.st).replace('US$ 0', 'menos de US$ 1')}</td><td>na hora, no app</td></tr>
+        <tr><td>Google Drive da empresa</td><td class="n">US$ 0 se houver espaço</td><td>na hora, pelo link</td></tr>
+        <tr><td>Backblaze B2</td><td class="n">${porObra * ARQ.b2_gb < 1 ? 'menos de US$ 1' : us(porObra * ARQ.b2_gb)}</td><td>na hora</td></tr>
+        <tr><td>AWS Glacier (arquivo morto)</td><td class="n">quase zero</td><td>de 12 a 48 horas, pagando a cada vez</td></tr>
+      </tbody></table></div>
+    <ol style="margin-top:10px">
+      <li><b>A ${ramo} vira "encerrada"</b>, só para consulta. O texto fica no app, que é leve e é o histórico.</li>
+      <li><b>O app monta o dossiê</b>: relatório final em PDF e uma pasta com fotos por data, plantas e atas.</li>
+      <li><b>O dossiê vai para o arquivo frio</b> (Drive da empresa ou Backblaze). As miniaturas ficam no app, e "ver original" abre o arquivo lá.</li>
+      <li><b>Só depois de conferir a cópia</b> (mesma quantidade e tamanho), o original sai do Supabase.</li>
+      <li><b>Guarde, não apague</b>: ${/obra/i.test(ramo) ? 'a construtora responde pela solidez e segurança da obra por 5 anos (Código Civil, art. 618). Foto de execução, diário e ata são prova.' : 'guarde pelo prazo que o seu ramo exige (pergunte ao contador ou ao jurídico). Registro antigo costuma ser a prova que você vai precisar.'}</li>
+    </ol>
+    <p class="nota" style="margin-top:8px">O Supabase não tem uma opção mais barata de "arquivo morto": todo arquivo guardado custa o mesmo. A economia em dinheiro só aparece com muitas ${plural} encerradas; o ganho maior é o app enxuto e o dossiê organizado.</p>`
+
+  // resumo
+  const txt = [`Use a skill escalabilidade. Cenário que eu respondi na calculadora:`,
+    `- unidade: ${ramo}; ${N.un} ao mesmo tempo; ${N.pes} pessoas por dia; app ${tipo === 'saas' ? 'vendido para outras empresas' : tipo === 'empresa' ? 'de trabalho da empresa' : 'para testar'}`,
+    `- fotos por ${ramo} por dia: ${radio('fotos')}; encolhidas: ${enc}; PDF de planta: ${radio('docs') === '0' ? 'não' : 'sim'}; vídeo: ${radio('video') === '0' ? 'não' : 'sim'}`,
+    `- por ${ramo} por mês: DWG/DXF ${radio('dwg')}; IFC ${radio('ifc')}${radio('ifc') !== '0' ? (radio('ifc3d') === 'sim' ? ' (o app mostra o 3D)' : ' (só guarda)') : ''}; relatórios em PDF ${radio('rel')}`,
+    `- cadastro: ${cad}; login corporativo: ${sso ? 'sim' : 'não'}; quem cuida: ${dev ? 'programador' : 'eu com a IA'}; banco: ${radio('banco') === 'um' ? 'um só para todas' : radio('banco') === 'cada' ? 'um por ' + ramo : 'não sei'}; miniatura nas listas: ${radio('mini')}`,
+    `- estimativa: saída ${gb(N.saida)}/mês, guardado ${gb(N.guard)} em ${num('meses', 24)} meses, tudo no Supabase ${us(N.sup)}/mês, com R2 ${us(N.r2)}/mês (preços de ${PRECO.conferido})`,
+    `Confira essa estimativa olhando o código do app, me diga o que pesa e monte o plano para gastar o mínimo, sem mexer na segurança.`,
+    `DADOS: ${JSON.stringify(N.premissas)}`].join('\n')
+  $('resumo').textContent = txt
+  $('rodape').textContent = `Preços conferidos em ${PRECO.conferido} (Supabase, Cloudflare e Vercel). Estimativa para decidir, não orçamento: o número real aparece no painel Usage depois do primeiro mês.`
+}
+$('copiar').addEventListener('click', () => {
+  const t = $('resumo').textContent, b = $('copiar')
+  const sel = () => { const r = document.createRange(); r.selectNodeContents($('resumo')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selecionado: aperte Ctrl+C' }
+  try { navigator.clipboard.writeText(t).then(() => { b.textContent = 'Copiado ✓'; setTimeout(() => (b.textContent = 'Copiar o resumo'), 2500) }, sel) } catch (e) { sel() }
+})
+$('f').addEventListener('input', render); $('f').addEventListener('change', render)
+render()
+</script>
+</body>
+</html>

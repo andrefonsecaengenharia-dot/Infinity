@@ -129,13 +129,13 @@ function Resultado({ data, avisar }) {
         <div key={p.id ?? 'sem'} className="tabela-linha">
           <div className="linha"><span className="nome">{p.nome}</span><span className="nums"><b>{formatarReais(p.total)}</b>{p.mes ? ` · ${formatarMes(p.mes)}` : ''}</span></div>
           <ul className="lista-texto" style={{ marginTop: 4 }}>
-            {p.itens.map((it) => (
+            {p.itens.map((it) => { const t = TIPOS[it.tipo]; return (
               <li key={it.tipo} style={{ fontSize: 16, padding: '6px 0', border: 0 }}>
-                {TIPOS[it.tipo].nome}: {formatarNumero(it.quantidade)} {TIPOS[it.tipo].unidade}
-                {TIPOS[it.tipo].unidade !== 'un' && ` (${it.elementos} ${it.elementos === 1 ? 'elemento' : 'elementos'})`} · {formatarReais(it.valor)}
+                {t.nome}: {formatarNumero(it.quantidade)} {t.unidade}
+                {t.unidade !== 'un' && ` (${it.elementos} ${it.elementos === 1 ? 'elemento' : 'elementos'})`} · {formatarReais(it.valor)}
                 {it.semQuantidade > 0 && <small style={{ color: 'var(--atencao)' }}>{it.semQuantidade} sem quantidade no IFC</small>}
               </li>
-            ))}
+            ) })}
           </ul>
         </div>
       ))}

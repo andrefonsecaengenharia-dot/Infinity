@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1400" viewBox="0 0 2000 1400">
+<rect width="2000" height="1400" fill="#ffffff"/>
+<g fill="none" stroke="#000" stroke-width="3">
+<path d="M320 232H1680M320 268H1680"/>
+<path d="M320 532H1680M320 568H1680"/>
+<path d="M320 832H1680M320 868H1680"/>
+<path d="M320 1132H1680M320 1168H1680"/>
+<path d="M232 320V1080M268 320V1080"/>
+<path d="M532 320V1080M568 320V1080"/>
+<path d="M832 320V1080M868 320V1080"/>
+<path d="M1132 320V1080M1168 320V1080"/>
+<path d="M1432 320V1080M1468 320V1080"/>
+<path d="M1732 320V1080M1768 320V1080"/>
+</g>
+<g fill="#fff" stroke="#000" stroke-width="5">
+<rect x="180" y="180" width="140" height="140"/>
+<rect x="480" y="180" width="140" height="140"/>
+<rect x="780" y="180" width="140" height="140"/>
+<rect x="1080" y="180" width="140" height="140"/>
+<rect x="1380" y="180" width="140" height="140"/>
+<rect x="1680" y="180" width="140" height="140"/>
+<rect x="180" y="480" width="140" height="140"/>
+<rect x="480" y="480" width="140" height="140"/>
+<rect x="780" y="480" width="140" height="140"/>
+<rect x="1080" y="480" width="140" height="140"/>
+<rect x="1380" y="480" width="140" height="140"/>
+<rect x="1680" y="480" width="140" height="140"/>
+<rect x="180" y="780" width="140" height="140"/>
+<rect x="480" y="780" width="140" height="140"/>
+<rect x="780" y="780" width="140" height="140"/>
+<rect x="1080" y="780" width="140" height="140"/>
+<rect x="1380" y="780" width="140" height="140"/>
+<rect x="1680" y="780" width="140" height="140"/>
+<rect x="180" y="1080" width="140" height="140"/>
+<rect x="480" y="1080" width="140" height="140"/>
+<rect x="780" y="1080" width="140" height="140"/>
+<rect x="1080" y="1080" width="140" height="140"/>
+<rect x="1380" y="1080" width="140" height="140"/>
+<rect x="1680" y="1080" width="140" height="140"/>
+</g>
+<g font-family="Arial, sans-serif" font-size="30" text-anchor="middle" fill="#000">
+<text x="250" y="260">P1</text>
+<text x="550" y="260">P2</text>
+<text x="850" y="260">P3</text>
+<text x="1150" y="260">P4</text>
+<text x="1450" y="260">P5</text>
+<text x="1750" y="260">P6</text>
+<text x="250" y="560">P7</text>
+<text x="550" y="560">P8</text>
+<text x="850" y="560">P9</text>
+<text x="1150" y="560">P10</text>
+<text x="1450" y="560">P11</text>
+<text x="1750" y="560">P12</text>
+<text x="250" y="860">P13</text>
+<text x="550" y="860">P14</text>
+<text x="850" y="860">P15</text>
+<text x="1150" y="860">P16</text>
+<text x="1450" y="860">P17</text>
+<text x="1750" y="860">P18</text>
+<text x="250" y="1160">P19</text>
+<text x="550" y="1160">P20</text>
+<text x="850" y="1160">P21</text>
+<text x="1150" y="1160">P22</text>
+<text x="1450" y="1160">P23</text>
+<text x="1750" y="1160">P24</text>
+</g>
+<text x="1000" y="1340" font-family="Arial, sans-serif" font-size="36" text-anchor="middle">PLANTA DE FUNDAÇÃO — EXEMPLO FICTÍCIO — SAPATAS 1,40 x 1,40 m</text>
+</svg>

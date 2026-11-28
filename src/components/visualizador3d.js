@@ -15,8 +15,8 @@ export async function criarVisualizador(pai, { texto, corDe, transparente, aoSel
   const modeloId = api.OpenModel(new TextEncoder().encode(texto))
 
   const cena = new THREE.Scene()
-  cena.background = new THREE.Color('#EEF1F2')
-  cena.add(new THREE.HemisphereLight('#ffffff', '#8a949a', 2.2))
+  cena.background = new THREE.Color('#08120C')
+  cena.add(new THREE.HemisphereLight('#ffffff', '#5a6a62', 2.4))
   const sol = new THREE.DirectionalLight('#ffffff', 1.6)
   sol.position.set(30, 60, 40)
   cena.add(sol)
@@ -53,6 +53,7 @@ export async function criarVisualizador(pai, { texto, corDe, transparente, aoSel
       m.matrix.fromArray(colocada.flatTransformation)
       m.userData.id = id
       m.userData.corOriginal = mat.color.clone()
+      m.userData.base = { cor: mat.color.clone(), transparente: mat.transparent, opacidade: mat.opacity }
       grupo.add(m)
       malhas.push(m)
     }
@@ -125,6 +126,25 @@ export async function criarVisualizador(pai, { texto, corDe, transparente, aoSel
     desenhar()
   }
 
+  // estiloDe(id) → { cor, opacidade } ou null (volta à cor do modelo).
+  function pintar(estiloDe) {
+    for (const [id, p] of pecas) {
+      const e = estiloDe(id)
+      for (const m of p.malhas) {
+        const b = m.userData.base
+        const cor = e ? new THREE.Color(e.cor) : b.cor
+        const opacidade = e ? e.opacidade : b.opacidade
+        m.material.transparent = e ? opacidade < 1 : b.transparente
+        m.material.opacity = opacidade
+        m.material.depthWrite = opacidade >= 0.5
+        m.material.needsUpdate = true
+        m.userData.corOriginal = cor.clone()
+        m.material.color.copy(id === selecionado ? new THREE.Color(corSelecao) : cor)
+      }
+    }
+    desenhar()
+  }
+
   function definirVisiveis(visivel) {
     for (const [id, p] of pecas) for (const m of p.malhas) m.visible = visivel(id)
     desenhar()
@@ -136,6 +156,7 @@ export async function criarVisualizador(pai, { texto, corDe, transparente, aoSel
   return {
     selecionar,
     definirVisiveis,
+    pintar,
     enquadrar,
     destruir() {
       observador.disconnect()

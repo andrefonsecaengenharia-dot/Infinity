@@ -8,12 +8,12 @@ export function criarMock(hoje) {
   const d = (n) => somarDias(hoje, n)
 
   const obras = [
-    { id: 'o1', nome: 'Residencial Infinity', endereco: 'Av. das Palmeiras, 1200 — Campinas/SP', etapa_atual: 'Estrutura no 23º · alvenaria no 14º', inicio: d(-540), ativa: true },
+    { id: 'o1', nome: 'Infinity', endereco: 'Av. das Palmeiras, 1200 — Campinas/SP', etapa_atual: 'Estrutura no 23º · alvenaria no 14º', inicio: d(-540), ativa: true },
     { id: 'o2', nome: 'Edifício Aurora', endereco: 'Rua dos Ipês, 85 — Valinhos/SP', etapa_atual: 'Estrutura do térreo', inicio: d(-45), ativa: true },
   ]
 
   const usuarios = [
-    { id: 'u-eng', nome: 'Paulo Mendes', perfil: 'engenheiro', cargo: 'Engenheiro responsável' },
+    { id: 'u-eng', nome: 'André', perfil: 'engenheiro', cargo: 'Engenheiro responsável' },
     { id: 'u-ricardo', nome: 'Ricardo Alves', perfil: 'campo', cargo: 'Mestre de obras' },
     { id: 'u-marcos', nome: 'Marcos Dias', perfil: 'campo', cargo: 'Encarregado de estrutura' },
     { id: 'u-juliana', nome: 'Juliana Prado', perfil: 'campo', cargo: 'Estagiária de engenharia' },
@@ -89,14 +89,14 @@ export function criarMock(hoje) {
   // ── Tarefas ──
   const tarefas = [
     { id: 't1', obra_id: 'o1', titulo: 'Liberar a concretagem da laje do 23º', quadrante: 'fazer_agora', responsavel_id: 'u-marcos', responsavel: 'Marcos Dias', prazo: d(0), concluida: false },
-    { id: 't2', obra_id: 'o1', titulo: 'Fechar a medição nº 7 da Pedra Firme', quadrante: 'agendar', responsavel_id: 'u-eng', responsavel: 'Paulo Mendes', prazo: d(2), concluida: false },
-    { id: 't3', obra_id: 'o1', titulo: 'Revisar o cronograma do 24º ao 30º', quadrante: 'agendar', responsavel_id: 'u-eng', responsavel: 'Paulo Mendes', prazo: d(7), concluida: false },
+    { id: 't2', obra_id: 'o1', titulo: 'Fechar a medição nº 7 da Pedra Firme', quadrante: 'agendar', responsavel_id: 'u-eng', responsavel: 'André', prazo: d(2), concluida: false },
+    { id: 't3', obra_id: 'o1', titulo: 'Revisar o cronograma do 24º ao 30º', quadrante: 'agendar', responsavel_id: 'u-eng', responsavel: 'André', prazo: d(7), concluida: false },
     { id: 't4', obra_id: 'o1', titulo: 'Lançar o diário de hoje', quadrante: 'delegar', responsavel_id: 'u-ricardo', responsavel: 'Ricardo Alves', prazo: d(0), concluida: false },
     { id: 't5', obra_id: 'o1', titulo: 'Conferir o recebimento de areia média (8 m³)', quadrante: 'delegar', responsavel_id: 'u-ricardo', responsavel: 'Ricardo Alves', prazo: d(1), concluida: false },
     { id: 't6', obra_id: 'o1', titulo: 'Cobrar o projeto de fachada revisado', quadrante: 'delegar', responsavel_id: 'u-juliana', responsavel: 'Juliana Prado', prazo: d(-1), concluida: false },
-    { id: 't7', obra_id: 'o1', titulo: 'Arquivar a cotação antiga de pintura', quadrante: 'eliminar', responsavel_id: 'u-eng', responsavel: 'Paulo Mendes', prazo: null, concluida: false },
+    { id: 't7', obra_id: 'o1', titulo: 'Arquivar a cotação antiga de pintura', quadrante: 'eliminar', responsavel_id: 'u-eng', responsavel: 'André', prazo: null, concluida: false },
     { id: 't8', obra_id: 'o1', titulo: 'Limpar o pavimento 12º para a alvenaria', quadrante: 'fazer_agora', responsavel_id: 'u-ricardo', responsavel: 'Ricardo Alves', prazo: d(-1), concluida: true },
-    { id: 't9', obra_id: 'o2', titulo: 'Aprovar o traço do concreto do térreo', quadrante: 'fazer_agora', responsavel_id: 'u-eng', responsavel: 'Paulo Mendes', prazo: d(1), concluida: false },
+    { id: 't9', obra_id: 'o2', titulo: 'Aprovar o traço do concreto do térreo', quadrante: 'fazer_agora', responsavel_id: 'u-eng', responsavel: 'André', prazo: d(1), concluida: false },
     { id: 't10', obra_id: 'o2', titulo: 'Montar o canteiro de armação', quadrante: 'delegar', responsavel_id: 'u-juliana', responsavel: 'Juliana Prado', prazo: d(5), concluida: false },
   ]
 
@@ -287,15 +287,15 @@ export function criarMock(hoje) {
   // Pendências (vistoria rápida). observacoes: a nota mais nova em cima.
   const pendencias = [
     { id: 'pe1', obra_id: 'o1', numero_registro: 1, descricao: 'Fissura na alvenaria junto ao pilar P3, parede da sala', local: 'Apto 91 · sala', pavimento: '9º',
-      empresa: 'Pedra Firme (fictícia)', prazo: d(-3), responsavel: 'Ricardo Alves', data_vistoria: d(-10), vistoriado_por: 'Paulo Mendes',
+      empresa: 'Pedra Firme (fictícia)', prazo: d(-3), responsavel: 'Ricardo Alves', data_vistoria: d(-10), vistoriado_por: 'André',
       status: 'pendente', foto: 'Fissura junto ao P3', foto_evidencia: null, data_resolucao: null,
       observacoes: `${carimbo(-2, '16:40')} Empreiteiro pediu mais 2 dias por falta de tela de reforço.\n${carimbo(-10, '09:15')} Registrada na vistoria do 9º.` },
     { id: 'pe2', obra_id: 'o1', numero_registro: 2, descricao: 'Eletroduto amassado dentro da parede do quarto, antes do reboco', local: 'Apto 104 · quarto 2', pavimento: '10º',
-      empresa: 'Eletro Silva (fictícia)', prazo: d(4), responsavel: 'Juliana Prado', data_vistoria: d(-6), vistoriado_por: 'Paulo Mendes',
+      empresa: 'Eletro Silva (fictícia)', prazo: d(4), responsavel: 'Juliana Prado', data_vistoria: d(-6), vistoriado_por: 'André',
       status: 'em_andamento', foto: 'Eletroduto amassado', foto_evidencia: null, data_resolucao: null,
       observacoes: `${carimbo(-1, '11:05')} Trecho aberto; troca do eletroduto começou hoje.\n${carimbo(-6, '14:30')} Registrada antes do reboco do 10º.` },
     { id: 'pe3', obra_id: 'o1', numero_registro: 3, descricao: 'Ralo do box sem caimento: água empoça no canto', local: 'Apto 92 · banheiro social', pavimento: '9º',
-      empresa: 'Hidrotec (fictícia)', prazo: d(-12), responsavel: 'Ricardo Alves', data_vistoria: d(-20), vistoriado_por: 'Paulo Mendes',
+      empresa: 'Hidrotec (fictícia)', prazo: d(-12), responsavel: 'Ricardo Alves', data_vistoria: d(-20), vistoriado_por: 'André',
       status: 'resolvido', foto: 'Água empoçada no box', foto_evidencia: 'Teste de água sem empoçar', data_resolucao: d(-13),
       observacoes: `${carimbo(-13, '17:20')} Contrapiso refeito com caimento de 1%. Teste de estanqueidade aprovado.\n${carimbo(-20, '10:00')} Registrada na vistoria do 9º.` },
     { id: 'pe4', obra_id: 'o1', numero_registro: 4, descricao: 'Requadro de janela fora de esquadro (diferença de 2 cm na diagonal)', local: 'Apto 101 · sala', pavimento: '10º',
@@ -303,7 +303,7 @@ export function criarMock(hoje) {
       status: 'pendente', foto: 'Diagonal do requadro', foto_evidencia: null, data_resolucao: null,
       observacoes: `${carimbo(-2, '15:10')} Registrada; esquadria chega em 10 dias.` },
     { id: 'pe5', obra_id: 'o1', numero_registro: 5, descricao: 'Tubulação de esgoto sem suporte no shaft 2', local: 'Shaft 2', pavimento: '14º',
-      empresa: 'Hidrotec (fictícia)', prazo: d(0), responsavel: 'Juliana Prado', data_vistoria: d(-4), vistoriado_por: 'Paulo Mendes',
+      empresa: 'Hidrotec (fictícia)', prazo: d(0), responsavel: 'Juliana Prado', data_vistoria: d(-4), vistoriado_por: 'André',
       status: 'em_andamento', foto: 'Tubo sem abraçadeira', foto_evidencia: null, data_resolucao: null,
       observacoes: `${carimbo(-1, '08:45')} Abraçadeiras compradas; instalação hoje.\n${carimbo(-4, '13:00')} Registrada no 14º.` },
     { id: 'pe6', obra_id: 'o1', numero_registro: 6, descricao: 'Respingos de argamassa no caixilho de alumínio', local: 'Apto 93 · varanda', pavimento: '9º',
@@ -312,7 +312,7 @@ export function criarMock(hoje) {
       observacoes: `${carimbo(-1, '16:00')} Registrada; limpar antes da entrega do pavimento.` },
     // Obra 2: poucos registros, para conferir a troca de obra
     { id: 'pe7', obra_id: 'o2', numero_registro: 1, descricao: 'Armadura do pilar P4 com cobrimento menor que 2,5 cm', local: 'Térreo · eixo B', pavimento: 'Térreo',
-      empresa: 'Fundações Alicerce (fictícia)', prazo: d(2), responsavel: 'Juliana Prado', data_vistoria: d(-1), vistoriado_por: 'Paulo Mendes',
+      empresa: 'Fundações Alicerce (fictícia)', prazo: d(2), responsavel: 'Juliana Prado', data_vistoria: d(-1), vistoriado_por: 'André',
       status: 'pendente', foto: 'Cobrimento do P4', foto_evidencia: null, data_resolucao: null,
       observacoes: `${carimbo(-1, '10:20')} Registrada antes da concretagem.` },
   ]
@@ -356,7 +356,7 @@ export function criarMock(hoje) {
 
   // Vistorias de FVS. respostas: item_id → 'ok' | 'nc' | 'na' (sem chave = ainda não verificado)
   const vistoriasFvs = [
-    { id: 'vf1', obra_id: 'o1', modelo_id: 'fvs1', ambiente: 'Banheiro social · Apto 91 · 9º', iniciada_em: quando(-15, '08:30'), vistoriado_por: 'Paulo Mendes',
+    { id: 'vf1', obra_id: 'o1', modelo_id: 'fvs1', ambiente: 'Banheiro social · Apto 91 · 9º', iniciada_em: quando(-15, '08:30'), vistoriado_por: 'André',
       status: 'concluida', concluida_em: quando(-15, '11:10'),
       respostas: { 'f1-1': 'ok', 'f1-2': 'ok', 'f1-3': 'nc', 'f1-4': 'ok', 'f1-5': 'ok', 'f1-6': 'nc', 'f1-7': 'ok', 'f1-8': 'ok', 'f1-9': 'ok', 'f1-10': 'ok' } }, // 8 OK, 2 NC → 80%
     { id: 'vf2', obra_id: 'o1', modelo_id: 'fvs2', ambiente: 'Cozinha · Apto 92 · 9º', iniciada_em: quando(-1, '14:00'), vistoriado_por: 'Juliana Prado',
@@ -370,18 +370,18 @@ export function criarMock(hoje) {
       descricao: 'Cantos em ângulo reto: a manta dobra e pode romper.', solucao: 'Executar meia-cana com argamassa antes da manta.',
       severidade: 'alta', responsavel: 'Hidrotec (fictícia)', status: 'fechada', aberta_em: quando(-15, '10:05'), fechada_em: quando(-9, '15:30'), fotos: ['Canto sem meia-cana'],
       timeline: [
-        { em: quando(-15, '10:05'), texto: 'Aberta por Paulo Mendes' },
+        { em: quando(-15, '10:05'), texto: 'Aberta por André' },
         { em: quando(-15, '10:20'), texto: 'Encaminhada à Hidrotec (fictícia)' },
         { em: quando(-12, '17:00'), texto: 'Marcada como corrigida por Ricardo Alves' },
-        { em: quando(-11, '09:40'), texto: 'Reprovada por Paulo Mendes: meia-cana com falha no canto 2; volta para correção' },
+        { em: quando(-11, '09:40'), texto: 'Reprovada por André: meia-cana com falha no canto 2; volta para correção' },
         { em: quando(-10, '16:10'), texto: 'Marcada como corrigida por Ricardo Alves' },
-        { em: quando(-9, '15:30'), texto: 'Aprovada e fechada por Paulo Mendes' },
+        { em: quando(-9, '15:30'), texto: 'Aprovada e fechada por André' },
       ] },
     { id: 'nc2', obra_id: 'o1', codigo: 'NC-002', vistoria_id: 'vf1', item_id: 'f1-6', titulo: 'Emenda da manta com 5 cm de sobreposição',
       descricao: 'Sobreposição abaixo dos 10 cm especificados na entrada do box.', solucao: 'Aplicar faixa de reforço de 20 cm sobre a emenda.',
       severidade: 'media', responsavel: 'Hidrotec (fictícia)', status: 'corrigida', aberta_em: quando(-15, '10:40'), fechada_em: null, fotos: [],
       timeline: [
-        { em: quando(-15, '10:40'), texto: 'Aberta por Paulo Mendes' },
+        { em: quando(-15, '10:40'), texto: 'Aberta por André' },
         { em: quando(-14, '08:15'), texto: 'Encaminhada à Hidrotec (fictícia)' },
         { em: quando(-2, '17:45'), texto: 'Marcada como corrigida por Ricardo Alves' },
       ] },
@@ -411,10 +411,10 @@ export function criarMock(hoje) {
       desperdicios: ['Retrabalho'], prazo: null, responsavel: 'Ricardo Alves', status: 'resolvido', foto: 'Contrapiso refeito' },
     { id: 'gb4', obra_id: 'o1', local: 'Almoxarifado', descricao: '300 sacos de argamassa AC-III comprados para pavimentos que só começam em 4 meses.',
       causa_raiz: 'Compra em lote grande para ganhar desconto, sem olhar o cronograma.', acao: 'Comprar por etapa, com entregas programadas.',
-      desperdicios: ['Estoque', 'Superprodução'], prazo: d(15), responsavel: 'Paulo Mendes', status: 'pendente', foto: 'Pilha de sacos' },
+      desperdicios: ['Estoque', 'Superprodução'], prazo: d(15), responsavel: 'André', status: 'pendente', foto: 'Pilha de sacos' },
     { id: 'gb5', obra_id: 'o1', local: 'Escritório da obra', descricao: 'Cada medição é digitada duas vezes: na planilha e no sistema do cliente.',
       causa_raiz: 'Planilha própria mantida "por segurança".', acao: 'Usar só o sistema e exportar quando o cliente pedir.',
-      desperdicios: ['Processo desnecessário'], prazo: d(7), responsavel: 'Paulo Mendes', status: 'em_andamento', foto: null },
+      desperdicios: ['Processo desnecessário'], prazo: d(7), responsavel: 'André', status: 'em_andamento', foto: null },
     { id: 'gb6', obra_id: 'o1', local: '23º · laje', descricao: 'Armadores sobem e descem 3 vezes por dia para buscar arame e espaçador.',
       causa_raiz: 'Material miúdo fica só no almoxarifado do térreo.', acao: 'Caixa de material miúdo em cada laje em execução.',
       desperdicios: ['Movimentação', 'Espera'], prazo: d(-4), responsavel: 'Marcos Dias', status: 'pendente', foto: 'Fila no elevador' },
@@ -427,6 +427,55 @@ export function criarMock(hoje) {
       desperdicios: ['Superprodução'], prazo: d(5), responsavel: 'Juliana Prado', status: 'pendente', foto: null },
   ]
 
+  // Gestão à Vista: planta de fundação fictícia (public/planta-exemplo.svg) com o avanço pintado.
+  // A segunda obra começa sem planta, de propósito.
+  const sapata = (n) => { const c = (n - 1) % 6, r = Math.floor((n - 1) / 6); return { x: 250 + c * 300, y: 250 + r * 300 } }
+  const plantasVisuais = [{
+    id: 'pl1', obra_id: 'o1', nome: 'Fundação — sapatas e baldrames', pavimento: 'Fundação', imagem_url: '/planta-exemplo.svg',
+    largura: 2000, altura: 1400, created_by: 'u-eng', created_at: `${d(-30)}T08:00:00`,
+    textos: Array.from({ length: 24 }, (_, i) => ({ s: `P${i + 1}`, x: sapata(i + 1).x, y: sapata(i + 1).y + 10 })),
+  }]
+  const plantaEtapas = [
+    { id: 'pe-o1-1', obra_id: 'o1', nome: 'Escavado', cor: '#B07A3C', ordem: 1, ativa: true, meta: 24, unidade: 'un' },
+    { id: 'pe-o1-2', obra_id: 'o1', nome: 'Forma', cor: '#E0A030', ordem: 2, ativa: true, meta: 24, unidade: 'un' },
+    { id: 'pe-o1-3', obra_id: 'o1', nome: 'Armado', cor: '#3F7FB5', ordem: 3, ativa: true, meta: 24, unidade: 'un' },
+    { id: 'pe-o1-4', obra_id: 'o1', nome: 'Concretado', cor: '#5B6770', ordem: 4, ativa: true, meta: 33, unidade: 'm³' },
+    { id: 'pe-o2-1', obra_id: 'o2', nome: 'Escavado', cor: '#B07A3C', ordem: 1, ativa: true, meta: null, unidade: 'un' },
+    { id: 'pe-o2-2', obra_id: 'o2', nome: 'Concretado', cor: '#5B6770', ordem: 2, ativa: true, meta: null, unidade: 'm³' },
+  ]
+  const ETAPA = Object.fromEntries(plantaEtapas.filter((e) => e.obra_id === 'o1').map((e) => [e.nome, e]))
+  const plantaMarcacoes = []
+  let seqPm = 0
+  const marcar = (n, etapa, dias, extra = {}) => {
+    const s = sapata(n)
+    const anterior = [...plantaMarcacoes].reverse().find((m) => m.rotulo === `P${n}`)
+    const m = {
+      id: `pm${++seqPm}`, obra_id: 'o1', planta_id: 'pl1', etapa, cor: ETAPA[etapa].cor, tipo: 'ret', pontos: { x: s.x - 70, y: s.y - 70, w: 140, h: 140 },
+      data: d(dias), rotulo: `P${n}`, quantidade: ETAPA[etapa].unidade === 'un' ? null : 1.4, rotacao: 0, espessura: 1,
+      lote: null, nota: null, lote_cor: null, substitui: anterior?.id ?? null,
+      created_by: 'u-marcos', criado_por_nome: 'Marcos Dias', created_at: `${d(dias)}T17:${String(seqPm).padStart(2, '0')}:00`, ...extra,
+    }
+    plantaMarcacoes.push(m)
+  }
+  for (let n = 1; n <= 12; n++) marcar(n, 'Escavado', n <= 6 ? -12 : n <= 10 ? -9 : 0)
+  for (let n = 1; n <= 8; n++) marcar(n, 'Forma', n <= 4 ? -8 : -5)
+  for (let n = 1; n <= 6; n++) marcar(n, 'Armado', n <= 3 ? -4 : -1)
+  marcar(1, 'Concretado', -2, { lote: 'BT-1111', nota: 'NF 4410' })
+  marcar(2, 'Concretado', -2, { lote: 'bt 2222', nota: 'NF 4411' })
+  marcar(3, 'Concretado', -2, { lote: 'BT-1111', nota: 'NF 4415' })
+
+  // MDO: funcionários de obra (FICTÍCIOS), por obra. Não são usuários do app: não fazem login.
+  const funcionarios = [
+    ['Antônio Ferreira', 'Pedreiro', 'Pedra Firme (fictícia)'], ['Benedito Souza', 'Pedreiro', 'Pedra Firme (fictícia)'],
+    ['Cícero Ramos', 'Pedreiro', 'Pedra Firme (fictícia)'], ['Damião Costa', 'Armador', 'Equipe própria'],
+    ['Edvaldo Nunes', 'Armador', 'Equipe própria'], ['Francisco Lopes', 'Carpinteiro', 'Equipe própria'],
+    ['Gilmar Rocha', 'Carpinteiro', 'Equipe própria'], ['Hélio Martins', 'Servente', 'Equipe própria'],
+    ['Ivan Teixeira', 'Servente', 'Equipe própria'], ['Josué Almeida', 'Encarregado', 'Equipe própria'],
+  ].map(([nome, funcao, empresa], i) => ({ id: `fu${i + 1}`, obra_id: 'o1', nome, funcao, empresa, ativo: true }))
+    .concat([
+      ['Kleber Dantas', 'Pedreiro', 'Equipe própria'], ['Luiz Moreira', 'Armador', 'Equipe própria'], ['Mário Vieira', 'Servente', 'Equipe própria'],
+    ].map(([nome, funcao, empresa], i) => ({ id: `fu2-${i + 1}`, obra_id: 'o2', nome, funcao, empresa, ativo: true })))
+
   return { obras, usuarios, membros, pavimentos, frentes, tarefas, diarios, planejamentoSemanal, materiais, pedidos, contratos, itensContrato, medicoes, relatorios, orcamento,
-    pendencias, modelosFvs, vistoriasFvs, naoConformidades, observacoesGemba }
+    pendencias, modelosFvs, vistoriasFvs, naoConformidades, observacoesGemba, plantasVisuais, plantaEtapas, plantaMarcacoes, funcionarios }
 }

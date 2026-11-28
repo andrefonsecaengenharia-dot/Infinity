@@ -1,8 +1,8 @@
 // Quem vê o quê, e uma obra nunca mostrando dado da outra (pela camada de dados).
-import { pode, podeAbrir, relatorioVisivelPara, TELAS_POR_PERFIL } from '../src/lib/permissoes.js'
+import { pode, podeAbrir, TELAS_POR_PERFIL } from '../src/lib/permissoes.js'
 import {
   definirUsuarioAtual, definirObraAtual, entrarComoDemo, listarMinhasObras, listarFrentes, listarContratos,
-  listarMedicoes, listarOrcamento, listarMateriais, listarTarefas, listarRelatorios, alterarVisibilidadeRelatorio, marcarTarefa,
+  listarMedicoes, listarOrcamento, listarMateriais, listarTarefas, marcarTarefa,
   importarIfc, obterModeloIfc, salvarPreco,
 } from '../src/lib/dados.js'
 
@@ -19,9 +19,8 @@ conferir('equipe de campo não vê valores', pode('campo', 'ver_valores'), false
 conferir('cliente não vê valores', pode('cliente', 'ver_valores'), false)
 conferir('só o engenheiro apaga', ['engenheiro', 'campo', 'cliente'].map((p) => pode(p, 'apagar')), [true, false, false])
 conferir('equipe de campo não abre contratos', podeAbrir('campo', 'contratos'), false)
-conferir('cliente só abre relatórios e a conta', TELAS_POR_PERFIL.cliente, ['relatorios', 'conta'])
-conferir('relatório não liberado some para o cliente', relatorioVisivelPara({ visivel_cliente: false }, 'cliente'), false)
-conferir('perfil desconhecido não vê nada', relatorioVisivelPara({ visivel_cliente: true, visivel_campo: true }, 'xpto'), false)
+conferir('cliente só abre a conta (a aba Relatórios saiu em 28/11)', TELAS_POR_PERFIL.cliente, ['conta'])
+conferir('nenhum perfil abre Relatórios', ['engenheiro', 'campo', 'cliente'].some((p) => podeAbrir(p, 'relatorios')), false)
 
 // Sem login, nada sai
 definirUsuarioAtual(null); definirObraAtual(null)
@@ -34,7 +33,7 @@ const obrasEng = (await listarMinhasObras()).data.map((o) => o.id)
 conferir('engenheiro tem as duas obras', obrasEng, ['o1', 'o2'])
 for (const obra of ['o1', 'o2']) {
   definirObraAtual(obra)
-  const listas = await Promise.all([listarFrentes(), listarContratos(), listarMateriais(), listarTarefas(), listarRelatorios()])
+  const listas = await Promise.all([listarFrentes(), listarContratos(), listarMateriais(), listarTarefas()])
   const outra = listas.flatMap((r) => r.data).filter((x) => x.obra_id !== obra).length
   conferir(`obra ${obra}: nenhuma linha da outra obra`, outra, 0)
 }
@@ -61,13 +60,10 @@ conferir('equipe de campo não vê o IFC orçado', (await obterModeloIfc()).erro
 conferir('equipe de campo não importa IFC', (await importarIfc(ifcMinimo, 'a.ifc')).erro !== null, true)
 conferir('equipe de campo vê só as próprias tarefas', (await listarTarefas()).data.every((t) => t.responsavel_id === campo.id), true)
 conferir('equipe de campo não marca tarefa de outro', (await marcarTarefa('t1', true)).erro !== null, true)
-conferir('equipe de campo não libera relatório', (await alterarVisibilidadeRelatorio('r3', 'visivel_cliente', true)).erro !== null, true)
-conferir('equipe de campo não vê o relatório de medições', (await listarRelatorios()).data.some((r) => r.id === 'r3'), false)
 
-// Cliente: só relatórios liberados
+// Cliente: não vê valores
 const cliente = (await entrarComoDemo('cliente')).data
 definirUsuarioAtual(cliente); definirObraAtual('o1')
-conferir('cliente vê só relatórios liberados', (await listarRelatorios()).data.map((r) => r.id).sort(), ['r1', 'r2'])
 conferir('cliente é recusado em contratos', (await listarContratos()).erro !== null, true)
 
 console.log(`${ok}/${tot} — quem vê o quê e separação das obras`)

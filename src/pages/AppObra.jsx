@@ -3,22 +3,23 @@ import { Moldura, SeletorObra } from '../components/index.jsx'
 import { podeAbrir, telaInicial } from '../lib/permissoes.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { Inicio } from '../screens/inicio.jsx'
+import { Obra3D } from '../screens/obra3d.jsx'
 import { Frentes } from '../screens/frentes.jsx'
 import { Tarefas } from '../screens/tarefas.jsx'
 import { Diario } from '../screens/diario.jsx'
 import { Estoque } from '../screens/estoque.jsx'
 import { Contratos } from '../screens/contratos.jsx'
 import { Medicoes } from '../screens/medicoes.jsx'
-import { Relatorios } from '../screens/relatorios.jsx'
 import { Orcamento } from '../screens/orcamento.jsx'
 import { Modelo3D } from '../screens/modelo3d.jsx'
 import { Qualidade } from '../screens/qualidade.jsx'
+import { GestaoVisual } from '../screens/plantas.jsx'
 import { Mais } from '../screens/mais.jsx'
 import { Conta } from '../screens/conta.jsx'
 
 const TELAS = {
-  inicio: Inicio, frentes: Frentes, tarefas: Tarefas, diario: Diario, estoque: Estoque,
-  contratos: Contratos, medicoes: Medicoes, relatorios: Relatorios, orcamento: Orcamento, modelo3d: Modelo3D, qualidade: Qualidade, mais: Mais, conta: Conta,
+  obra3d: Obra3D, inicio: Inicio, frentes: Frentes, tarefas: Tarefas, diario: Diario, estoque: Estoque,
+  contratos: Contratos, medicoes: Medicoes, orcamento: Orcamento, modelo3d: Modelo3D, qualidade: Qualidade, plantas: GestaoVisual, mais: Mais, conta: Conta,
 }
 
 // A shell dos três perfis: o menu e as telas permitidas saem de lib/permissoes.js.

@@ -10,14 +10,14 @@ export const PERFIS = {
 // Telas de cada perfil, na ordem do menu. As 4 primeiras vão na barra do celular;
 // o resto vai para "Mais".
 export const TELAS_POR_PERFIL = {
-  engenheiro: ['inicio', 'frentes', 'diario', 'estoque', 'tarefas', 'contratos', 'medicoes', 'relatorios', 'orcamento', 'modelo3d', 'qualidade', 'conta'],
-  campo: ['tarefas', 'diario', 'estoque', 'frentes', 'qualidade', 'relatorios', 'conta'],
-  cliente: ['relatorios', 'conta'],
+  engenheiro: ['obra3d', 'inicio', 'frentes', 'diario', 'estoque', 'tarefas', 'contratos', 'medicoes', 'orcamento', 'modelo3d', 'qualidade', 'plantas', 'conta'],
+  campo: ['tarefas', 'diario', 'estoque', 'frentes', 'qualidade', 'plantas', 'conta'],
+  cliente: ['conta'],
 }
 
 const ACOES = {
-  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_relatorios', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade'],
-  campo: ['lancar_diario', 'movimentar_estoque', 'concluir_tarefa', 'registrar_qualidade'],
+  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade', 'marcar_planta', 'gerenciar_plantas', 'alocar_mdo'],
+  campo: ['lancar_diario', 'movimentar_estoque', 'concluir_tarefa', 'registrar_qualidade', 'marcar_planta'],
   cliente: [],
 }
 
@@ -32,14 +32,6 @@ export function podeAbrir(perfil, tela) {
 
 export function telaInicial(perfil) {
   return (TELAS_POR_PERFIL[perfil] ?? ['conta'])[0]
-}
-
-// Relatório: o engenheiro vê todos; os outros só o que ele liberou para o perfil deles.
-export function relatorioVisivelPara(relatorio, perfil) {
-  if (perfil === 'engenheiro') return true
-  if (perfil === 'campo') return relatorio.visivel_campo === true
-  if (perfil === 'cliente') return relatorio.visivel_cliente === true
-  return false
 }
 
 // Tarefas: a equipe de campo vê só as dela.

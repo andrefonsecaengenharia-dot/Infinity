@@ -37,7 +37,7 @@ conferir('aberta não pode ser fechada direto', conferirAcaoNc({ status: 'aberta
 conferir('equipe de campo não aprova', conferirAcaoNc({ status: 'corrigida' }, 'aprovar', { engenheiro: false }), 'Só o engenheiro aprova ou reprova a correção.')
 conferir('reprovar pede motivo', conferirAcaoNc({ status: 'corrigida' }, 'reprovar', { engenheiro: true, motivo: ' ' }), 'Diga por que a correção foi reprovada.')
 conferir('fechada não muda mais', conferirAcaoNc({ status: 'fechada' }, 'encaminhar'), 'Essa mudança de situação não é permitida.')
-conferir('texto da reprovação na linha do tempo', textoTimeline('reprovar', 'Paulo Mendes', { motivo: 'canto 2 com falha' }), 'Reprovada por Paulo Mendes: canto 2 com falha; volta para correção')
+conferir('texto da reprovação na linha do tempo', textoTimeline('reprovar', 'André', { motivo: 'canto 2 com falha' }), 'Reprovada por André: canto 2 com falha; volta para correção')
 conferir('dias em aberto de NC aberta', diasEmAberto(mock.naoConformidades[3], hoje), 1)
 conferir('dias em aberto de NC fechada param no fechamento', diasEmAberto(mock.naoConformidades[0], hoje), 6)
 conferir('hora local na linha do tempo', agoraLocal(new Date(2026, 10, 27, 14, 8)), '2026-11-27 14:08')

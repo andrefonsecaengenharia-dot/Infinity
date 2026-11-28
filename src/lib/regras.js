@@ -46,7 +46,7 @@ export function diasDeAtraso(frente, hoje) {
   return Math.max(0, diasEntre(frente.fim_previsto, hoje))
 }
 
-// Selo de status de uma frente: { tipo: ok | atencao | critico | neutro, texto }
+// Selo de status de uma frente: { tipo: ok | andamento | atencao | critico | neutro, texto }
 export function seloFrente(frente, hoje) {
   if (frente.status === 'concluida') return { tipo: 'ok', texto: 'Concluída' }
   if (frente.status === 'nao_iniciada') return { tipo: 'neutro', texto: 'Não iniciada' }
@@ -58,7 +58,7 @@ export function seloFrente(frente, hoje) {
   if (atraso > 0) return { tipo: 'critico', texto: `${atraso} ${atraso === 1 ? 'dia' : 'dias'} de atraso` }
   const faltam = diasEntre(hoje, frente.fim_previsto)
   if (faltam <= LIMITES.frenteTerminaEmDias) return { tipo: 'atencao', texto: faltam === 0 ? 'Termina hoje' : `Termina em ${faltam} ${faltam === 1 ? 'dia' : 'dias'}` }
-  return { tipo: 'ok', texto: 'No prazo' }
+  return { tipo: 'andamento', texto: 'Em andamento' }
 }
 
 // Situação de um contrato pela data de vencimento.

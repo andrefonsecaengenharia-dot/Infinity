@@ -1,0 +1,236 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 8099 >>
+stream
+BT /F2 13 Tf 40 555 Td (Edif\355cio Exemplo \(fict\355cio\) - cronograma) Tj ET
+BT /F2 9 Tf 40 525 Td (Id) Tj ET
+BT /F2 9 Tf 70 525 Td (Nome da tarefa) Tj ET
+BT /F2 9 Tf 380 525 Td (Dura\347\343o) Tj ET
+BT /F2 9 Tf 450 525 Td (In\355cio) Tj ET
+BT /F2 9 Tf 540 525 Td (T\351rmino) Tj ET
+BT /F2 9 Tf 630 525 Td (% conclu\355da) Tj ET
+0.6 G 40 519 m 700 519 l S
+BT /F1 9 Tf 40 505 Td (1) Tj ET
+BT /F2 9 Tf 70 505 Td (Funda\347\365es) Tj ET
+BT /F1 9 Tf 380 505 Td (26 dias) Tj ET
+BT /F1 9 Tf 450 505 Td (seg 03/08/26) Tj ET
+BT /F1 9 Tf 540 505 Td (sex 28/08/26) Tj ET
+BT /F1 9 Tf 630 505 Td (100%) Tj ET
+BT /F1 9 Tf 40 491 Td (2) Tj ET
+BT /F1 9 Tf 82 491 Td (Sapatas e baldrames) Tj ET
+BT /F1 9 Tf 380 491 Td (26 dias) Tj ET
+BT /F1 9 Tf 450 491 Td (seg 03/08/26) Tj ET
+BT /F1 9 Tf 540 491 Td (sex 28/08/26) Tj ET
+BT /F1 9 Tf 630 491 Td (100%) Tj ET
+BT /F1 9 Tf 40 477 Td (3) Tj ET
+BT /F2 9 Tf 70 477 Td (Estrutura) Tj ET
+BT /F1 9 Tf 380 477 Td (105 dias) Tj ET
+BT /F1 9 Tf 450 477 Td (seg 31/08/26) Tj ET
+BT /F1 9 Tf 540 477 Td (dom 13/12/26) Tj ET
+BT /F1 9 Tf 630 477 Td (89%) Tj ET
+BT /F1 9 Tf 40 463 Td (4) Tj ET
+BT /F2 9 Tf 82 463 Td (T\351rreo) Tj ET
+BT /F1 9 Tf 380 463 Td (23 dias) Tj ET
+BT /F1 9 Tf 450 463 Td (seg 31/08/26) Tj ET
+BT /F1 9 Tf 540 463 Td (ter 22/09/26) Tj ET
+BT /F1 9 Tf 630 463 Td (100%) Tj ET
+BT /F1 9 Tf 40 449 Td (5) Tj ET
+BT /F1 9 Tf 94 449 Td (Pilares) Tj ET
+BT /F1 9 Tf 380 449 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 449 Td (seg 31/08/26) Tj ET
+BT /F1 9 Tf 540 449 Td (dom 06/09/26) Tj ET
+BT /F1 9 Tf 630 449 Td (100%) Tj ET
+BT /F1 9 Tf 40 435 Td (6) Tj ET
+BT /F1 9 Tf 94 435 Td (Vigas) Tj ET
+BT /F1 9 Tf 380 435 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 435 Td (seg 07/09/26) Tj ET
+BT /F1 9 Tf 540 435 Td (dom 13/09/26) Tj ET
+BT /F1 9 Tf 630 435 Td (100%) Tj ET
+BT /F1 9 Tf 40 421 Td (7) Tj ET
+BT /F1 9 Tf 94 421 Td (Lajes) Tj ET
+BT /F1 9 Tf 380 421 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 421 Td (seg 14/09/26) Tj ET
+BT /F1 9 Tf 540 421 Td (dom 20/09/26) Tj ET
+BT /F1 9 Tf 630 421 Td (100%) Tj ET
+BT /F1 9 Tf 40 407 Td (8) Tj ET
+BT /F1 9 Tf 94 407 Td (Escadas) Tj ET
+BT /F1 9 Tf 380 407 Td (9 dias) Tj ET
+BT /F1 9 Tf 450 407 Td (seg 14/09/26) Tj ET
+BT /F1 9 Tf 540 407 Td (ter 22/09/26) Tj ET
+BT /F1 9 Tf 630 407 Td (100%) Tj ET
+BT /F1 9 Tf 40 393 Td (9) Tj ET
+BT /F2 9 Tf 82 393 Td (1\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 393 Td (21 dias) Tj ET
+BT /F1 9 Tf 450 393 Td (seg 28/09/26) Tj ET
+BT /F1 9 Tf 540 393 Td (dom 18/10/26) Tj ET
+BT /F1 9 Tf 630 393 Td (100%) Tj ET
+BT /F1 9 Tf 40 379 Td (10) Tj ET
+BT /F1 9 Tf 94 379 Td (Pilares) Tj ET
+BT /F1 9 Tf 380 379 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 379 Td (seg 28/09/26) Tj ET
+BT /F1 9 Tf 540 379 Td (dom 04/10/26) Tj ET
+BT /F1 9 Tf 630 379 Td (100%) Tj ET
+BT /F1 9 Tf 40 365 Td (11) Tj ET
+BT /F1 9 Tf 94 365 Td (Vigas) Tj ET
+BT /F1 9 Tf 380 365 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 365 Td (seg 05/10/26) Tj ET
+BT /F1 9 Tf 540 365 Td (dom 11/10/26) Tj ET
+BT /F1 9 Tf 630 365 Td (100%) Tj ET
+BT /F1 9 Tf 40 351 Td (12) Tj ET
+BT /F1 9 Tf 94 351 Td (Lajes) Tj ET
+BT /F1 9 Tf 380 351 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 351 Td (seg 12/10/26) Tj ET
+BT /F1 9 Tf 540 351 Td (dom 18/10/26) Tj ET
+BT /F1 9 Tf 630 351 Td (100%) Tj ET
+BT /F1 9 Tf 40 337 Td (13) Tj ET
+BT /F2 9 Tf 82 337 Td (2\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 337 Td (21 dias) Tj ET
+BT /F1 9 Tf 450 337 Td (seg 26/10/26) Tj ET
+BT /F1 9 Tf 540 337 Td (dom 15/11/26) Tj ET
+BT /F1 9 Tf 630 337 Td (100%) Tj ET
+BT /F1 9 Tf 40 323 Td (14) Tj ET
+BT /F1 9 Tf 94 323 Td (Pilares) Tj ET
+BT /F1 9 Tf 380 323 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 323 Td (seg 26/10/26) Tj ET
+BT /F1 9 Tf 540 323 Td (dom 01/11/26) Tj ET
+BT /F1 9 Tf 630 323 Td (100%) Tj ET
+BT /F1 9 Tf 40 309 Td (15) Tj ET
+BT /F1 9 Tf 94 309 Td (Vigas) Tj ET
+BT /F1 9 Tf 380 309 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 309 Td (seg 02/11/26) Tj ET
+BT /F1 9 Tf 540 309 Td (dom 08/11/26) Tj ET
+BT /F1 9 Tf 630 309 Td (100%) Tj ET
+BT /F1 9 Tf 40 295 Td (16) Tj ET
+BT /F1 9 Tf 94 295 Td (Lajes) Tj ET
+BT /F1 9 Tf 380 295 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 295 Td (seg 09/11/26) Tj ET
+BT /F1 9 Tf 540 295 Td (dom 15/11/26) Tj ET
+BT /F1 9 Tf 630 295 Td (100%) Tj ET
+BT /F1 9 Tf 40 281 Td (17) Tj ET
+BT /F2 9 Tf 82 281 Td (3\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 281 Td (21 dias) Tj ET
+BT /F1 9 Tf 450 281 Td (seg 23/11/26) Tj ET
+BT /F1 9 Tf 540 281 Td (dom 13/12/26) Tj ET
+BT /F1 9 Tf 630 281 Td (53%) Tj ET
+BT /F1 9 Tf 40 267 Td (18) Tj ET
+BT /F1 9 Tf 94 267 Td (Pilares) Tj ET
+BT /F1 9 Tf 380 267 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 267 Td (seg 23/11/26) Tj ET
+BT /F1 9 Tf 540 267 Td (dom 29/11/26) Tj ET
+BT /F1 9 Tf 630 267 Td (100%) Tj ET
+BT /F1 9 Tf 40 253 Td (19) Tj ET
+BT /F1 9 Tf 94 253 Td (Vigas) Tj ET
+BT /F1 9 Tf 380 253 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 253 Td (seg 30/11/26) Tj ET
+BT /F1 9 Tf 540 253 Td (dom 06/12/26) Tj ET
+BT /F1 9 Tf 630 253 Td (60%) Tj ET
+BT /F1 9 Tf 40 239 Td (20) Tj ET
+BT /F1 9 Tf 94 239 Td (Lajes) Tj ET
+BT /F1 9 Tf 380 239 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 239 Td (seg 07/12/26) Tj ET
+BT /F1 9 Tf 540 239 Td (dom 13/12/26) Tj ET
+BT /F1 9 Tf 630 239 Td (0%) Tj ET
+BT /F1 9 Tf 40 225 Td (21) Tj ET
+BT /F2 9 Tf 70 225 Td (Alvenaria) Tj ET
+BT /F1 9 Tf 380 225 Td (102 dias) Tj ET
+BT /F1 9 Tf 450 225 Td (seg 28/09/26) Tj ET
+BT /F1 9 Tf 540 225 Td (qui 07/01/27) Tj ET
+BT /F1 9 Tf 630 225 Td (60%) Tj ET
+BT /F1 9 Tf 40 211 Td (22) Tj ET
+BT /F1 9 Tf 82 211 Td (Alvenaria do T\351rreo) Tj ET
+BT /F1 9 Tf 380 211 Td (18 dias) Tj ET
+BT /F1 9 Tf 450 211 Td (seg 28/09/26) Tj ET
+BT /F1 9 Tf 540 211 Td (qui 15/10/26) Tj ET
+BT /F1 9 Tf 630 211 Td (100%) Tj ET
+BT /F1 9 Tf 40 197 Td (23) Tj ET
+BT /F1 9 Tf 82 197 Td (Alvenaria do 1\272 pavimento) Tj ET
+BT /F1 9 Tf 380 197 Td (18 dias) Tj ET
+BT /F1 9 Tf 450 197 Td (seg 26/10/26) Tj ET
+BT /F1 9 Tf 540 197 Td (qui 12/11/26) Tj ET
+BT /F1 9 Tf 630 197 Td (100%) Tj ET
+BT /F1 9 Tf 40 183 Td (24) Tj ET
+BT /F1 9 Tf 82 183 Td (Alvenaria do 2\272 pavimento) Tj ET
+BT /F1 9 Tf 380 183 Td (18 dias) Tj ET
+BT /F1 9 Tf 450 183 Td (seg 23/11/26) Tj ET
+BT /F1 9 Tf 540 183 Td (qui 10/12/26) Tj ET
+BT /F1 9 Tf 630 183 Td (40%) Tj ET
+BT /F1 9 Tf 40 169 Td (25) Tj ET
+BT /F1 9 Tf 82 169 Td (Alvenaria do 3\272 pavimento) Tj ET
+BT /F1 9 Tf 380 169 Td (18 dias) Tj ET
+BT /F1 9 Tf 450 169 Td (seg 21/12/26) Tj ET
+BT /F1 9 Tf 540 169 Td (qui 07/01/27) Tj ET
+BT /F1 9 Tf 630 169 Td (0%) Tj ET
+BT /F1 9 Tf 40 155 Td (26) Tj ET
+BT /F2 9 Tf 70 155 Td (Esquadrias) Tj ET
+BT /F1 9 Tf 380 155 Td (28 dias) Tj ET
+BT /F1 9 Tf 450 155 Td (seg 11/01/27) Tj ET
+BT /F1 9 Tf 540 155 Td (dom 07/02/27) Tj ET
+BT /F1 9 Tf 630 155 Td (0%) Tj ET
+BT /F1 9 Tf 40 141 Td (27) Tj ET
+BT /F1 9 Tf 82 141 Td (Esquadrias - T\351rreo) Tj ET
+BT /F1 9 Tf 380 141 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 141 Td (seg 11/01/27) Tj ET
+BT /F1 9 Tf 540 141 Td (dom 17/01/27) Tj ET
+BT /F1 9 Tf 630 141 Td (0%) Tj ET
+BT /F1 9 Tf 40 127 Td (28) Tj ET
+BT /F1 9 Tf 82 127 Td (Esquadrias - 1\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 127 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 127 Td (seg 18/01/27) Tj ET
+BT /F1 9 Tf 540 127 Td (dom 24/01/27) Tj ET
+BT /F1 9 Tf 630 127 Td (0%) Tj ET
+BT /F1 9 Tf 40 113 Td (29) Tj ET
+BT /F1 9 Tf 82 113 Td (Esquadrias - 2\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 113 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 113 Td (seg 25/01/27) Tj ET
+BT /F1 9 Tf 540 113 Td (dom 31/01/27) Tj ET
+BT /F1 9 Tf 630 113 Td (0%) Tj ET
+BT /F1 9 Tf 40 99 Td (30) Tj ET
+BT /F1 9 Tf 82 99 Td (Esquadrias - 3\272 Pavimento) Tj ET
+BT /F1 9 Tf 380 99 Td (7 dias) Tj ET
+BT /F1 9 Tf 450 99 Td (seg 01/02/27) Tj ET
+BT /F1 9 Tf 540 99 Td (dom 07/02/27) Tj ET
+BT /F1 9 Tf 630 99 Td (0%) Tj ET
+BT /F1 9 Tf 40 85 Td (31) Tj ET
+BT /F1 9 Tf 70 85 Td (Instala\347\365es el\351tricas) Tj ET
+BT /F1 9 Tf 380 85 Td (103 dias) Tj ET
+BT /F1 9 Tf 450 85 Td (seg 02/11/26) Tj ET
+BT /F1 9 Tf 540 85 Td (sex 12/02/27) Tj ET
+BT /F1 9 Tf 630 85 Td (20%) Tj ET
+BT /F1 9 Tf 40 71 Td (32) Tj ET
+BT /F1 9 Tf 70 71 Td (Entrega da obra) Tj ET
+BT /F1 9 Tf 380 71 Td (1 dias) Tj ET
+BT /F1 9 Tf 450 71 Td (seg 01/03/27) Tj ET
+BT /F1 9 Tf 540 71 Td (seg 01/03/27) Tj ET
+BT /F1 9 Tf 630 71 Td (0%) Tj ET
+BT /F1 7 Tf 40 20 Td (P\341gina 1 - exemplo fict\355cio gerado para teste do Infinity) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+8601
+%%EOF

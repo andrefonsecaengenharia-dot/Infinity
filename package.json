@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "latest",
+    "pdfjs-dist": "^6.5.438",
     "react": "latest",
     "react-dom": "latest",
     "three": "^0.187.0",

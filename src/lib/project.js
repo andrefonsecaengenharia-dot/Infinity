@@ -1,0 +1,275 @@
+// Cronograma do MS Project ligado ao IFC: o 4D por peça.
+// Lê o XML que o Project salva (Arquivo → Salvar como → Formato XML), sem biblioteca.
+// Puras: sem React, sem banco, sem window (roda no Node para os testes).
+import { somarDias } from './datas.js'
+import { quantidadeDoElemento } from './orcamento4d.js'
+import { COR_DESTAQUE, COR_FANTASMA, SITUACOES } from './obra3d.js'
+
+// ── Leitura do XML ──
+const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const decodificar = (s) => s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi, (_, e) => {
+  if (e[0] !== '#') return ENTIDADES[e.toLowerCase()]
+  return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10))
+})
+const tag = (bloco, nome) => { const m = new RegExp(`<${nome}>([\\s\\S]*?)</${nome}>`).exec(bloco); return m ? decodificar(m[1].trim()) : null }
+// Blocos internos que repetem <Start>/<Finish> (linha de base, campos extras) saem antes de ler a tarefa.
+const SEM_INTERNOS = (b) => b.replace(/<(Baseline|ExtendedAttribute|TimephasedData|PredecessorLink|OutlineCode)>[\s\S]*?<\/\1>/g, '')
+const dataDe = (v) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null)
+
+export function lerProjectXml(texto) {
+  if (!/<Project[\s>]/.test(texto) || !/<Tasks>/.test(texto)) {
+    throw new Error('Este arquivo não parece um cronograma do MS Project em XML. No Project, use Arquivo → Salvar como → Formato XML (*.xml).')
+  }
+  const cabeca = texto.slice(0, texto.indexOf('<Tasks>'))
+  const tarefas = []
+  for (const [, bruto] of texto.matchAll(/<Task>([\s\S]*?)<\/Task>/g)) {
+    const preds = [...bruto.matchAll(/<PredecessorLink>([\s\S]*?)<\/PredecessorLink>/g)].map(([, p]) => tag(p, 'PredecessorUID')).filter(Boolean)
+    // Linha de base 0 do Project (o planejado original), quando o planejador salvou uma.
+    const base0 = [...bruto.matchAll(/<Baseline>([\s\S]*?)<\/Baseline>/g)].map(([, b]) => b).find((b) => (tag(b, 'Number') ?? '0') === '0')
+    const b = SEM_INTERNOS(bruto)
+    const uid = tag(b, 'UID')
+    const nivel = Number(tag(b, 'OutlineLevel') ?? 1)
+    if (uid == null || nivel === 0 || tag(b, 'IsNull') === '1') continue // tarefa 0 é o resumo do projeto
+    tarefas.push({
+      uid, id: tag(b, 'ID'), nome: tag(b, 'Name') ?? '', eap: tag(b, 'WBS') ?? tag(b, 'OutlineNumber') ?? '',
+      estrutura: tag(b, 'OutlineNumber') ?? '', nivel,
+      inicio: dataDe(tag(b, 'Start')), fim: dataDe(tag(b, 'Finish')),
+      pct: Math.max(0, Math.min(100, Number(tag(b, 'PercentComplete') ?? 0) || 0)),
+      resumo: tag(b, 'Summary') === '1', marco: tag(b, 'Milestone') === '1', predecessoras: preds,
+      baseInicio: base0 ? dataDe(tag(base0, 'Start')) : null, baseFim: base0 ? dataDe(tag(base0, 'Finish')) : null,
+    })
+  }
+  if (tarefas.length === 0) throw new Error('O XML do Project abriu, mas não tem nenhuma tarefa.')
+  // Caminho de cada tarefa (nomes dos resumos acima dela): "Estrutura > 2º Pavimento".
+  const porEstrutura = Object.fromEntries(tarefas.map((t) => [t.estrutura, t]))
+  for (const t of tarefas) {
+    const partes = t.estrutura.split('.')
+    t.acima = partes.slice(0, -1).map((_, i) => porEstrutura[partes.slice(0, i + 1).join('.')]?.nome).filter(Boolean)
+  }
+  const comData = tarefas.filter((t) => t.inicio && t.fim)
+  return {
+    nome: tag(cabeca, 'Title') || tag(cabeca, 'Name') || 'Cronograma sem nome',
+    inicio: comData.map((t) => t.inicio).sort()[0] ?? null,
+    fim: comData.map((t) => t.fim).sort().at(-1) ?? null,
+    tarefas,
+    fonte: 'xml',
+  }
+}
+
+// ── Ligação tarefa ↔ peças do IFC, pelo nome ──
+export const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/(\d+)\s*[º°ªo]\b/g, '$1').replace(/[º°ª]/g, '').replace(/\s+/g, ' ').trim()
+
+// Qual pavimento um texto cita: 't' térreo, 'sub1'…, 'cob', ou o número do andar.
+export function pavimentoCitado(texto) {
+  const s = normalizar(texto)
+  if (/\bterreo\b/.test(s)) return 't'
+  const sub = /\bsubsolo\b\s*(\d+)?|\b(\d+)\s*subsolo/.exec(s)
+  if (sub) return `sub${sub[1] ?? sub[2] ?? 1}`
+  if (/\b(cobertura|telhado|atico|barrilete)\b/.test(s)) return 'cob'
+  const n = /\b(\d+)\s*(?:pav(?:imento)?s?\b|andar\b|pvto\b)/.exec(s) ?? /\b(?:pav(?:imento)?|andar|pvto)\.?\s*(\d+)\b/.exec(s)
+  return n ? n[1] : null
+}
+
+// Tipos de peça (os do orçamento) que o nome da tarefa cita.
+const PALAVRAS_TIPO = [
+  ['fundacao', /\b(fundac|sapata|bloco|estaca|baldrame|radier)/],
+  ['pilar', /\bpilar/], ['viga', /\bviga/], ['laje', /\blaje/], ['escada', /\bescada/],
+  ['parede', /\b(parede|alvenaria|vedacao)/], ['cobertura', /\b(cobertura|telhado)/],
+  ['revestimento', /\b(revestimento|piso|forro|contrapiso)/], ['guarda_corpo', /\bguarda.?corpo/],
+  ['porta', /\b(porta|esquadria)/], ['janela', /\b(janela|esquadria)/],
+]
+export function tiposCitados(texto) {
+  const s = normalizar(texto)
+  const tipos = PALAVRAS_TIPO.filter(([, r]) => r.test(s)).map(([t]) => t)
+  if (tipos.length === 0 && /\bestrutura/.test(s)) return ['pilar', 'viga', 'laje']
+  return tipos
+}
+
+// A tarefa diz o pavimento e o tipo no próprio nome ou num resumo acima dela.
+function adivinhar(t) {
+  const textos = [t.nome, ...[...t.acima].reverse()]
+  const pav = textos.map(pavimentoCitado).find(Boolean) ?? null
+  const tipos = textos.map(tiposCitados).find((x) => x.length) ?? []
+  return { pav, tipos }
+}
+
+// Escolha à mão para as peças que o IFC não pôs em pavimento nenhum (guarda-corpo solto, etc.).
+export const SEM_PAVIMENTO = 'sem_pavimento'
+
+// Liga cada tarefa (não resumo, não marco) às peças do IFC. `ajustes[uid]` = { pavimentoId, tipos }
+// feitos à mão ganham da adivinhação. Sem pavimento ou sem tipo, a tarefa fica sem peças.
+// `ajustesPecas[GlobalId]` = [uids] é a ligação feita clicando na peça: ganha de tudo
+// (a peça sai das tarefas automáticas e fica só nas que foram escolhidas; [] = sem tarefa).
+// Guardada pelo GlobalId, e não pelo número interno (#123), que muda a cada exportação do
+// Revit: assim a ligação sobrevive a um IFC revisado. Peça que saiu do modelo é ignorada.
+export function ligarTarefas(projeto, modelo, ajustes = {}, ajustesPecas = {}) {
+  const lista = ligarPorNome(projeto, modelo, ajustes)
+  const idDoGuid = Object.fromEntries(modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
+  const manuais = Object.entries(ajustesPecas).map(([guid, uids]) => [idDoGuid[guid], uids]).filter(([id]) => id)
+  if (manuais.length === 0) return lista
+  const fixadas = new Set(manuais.map(([id]) => id))
+  return lista.map((l) => {
+    const pecas = l.pecas.filter((id) => !fixadas.has(id))
+    for (const [id, uids] of manuais) if (uids.includes(l.uid)) pecas.push(id)
+    return { ...l, pecas }
+  })
+}
+
+// Peças ligadas à mão (clicando) e as tarefas de uma peça.
+export const tarefasDaPeca = (ligacoes, idDaPeca) => ligacoes.filter((l) => l.pecas.includes(idDaPeca)).map((l) => l.uid)
+
+function ligarPorNome(projeto, modelo, ajustes) {
+  const chavePav = Object.fromEntries(modelo.pavimentos.map((p) => [pavimentoCitado(p.nome) ?? p.id, p.id]))
+  const doPavimento = (e, pavimentoId) => (pavimentoId === SEM_PAVIMENTO ? !e.pavimentoId : e.pavimentoId === pavimentoId)
+  return projeto.tarefas.filter((t) => !t.resumo && !t.marco).map((t) => {
+    const manual = ajustes[t.uid]
+    const auto = adivinhar(t)
+    const pavimentoId = manual ? manual.pavimentoId : (auto.pav ? chavePav[auto.pav] ?? null : null)
+    const tipos = manual ? manual.tipos : auto.tipos
+    const pecas = pavimentoId && tipos.length ? modelo.elementos.filter((e) => doPavimento(e, pavimentoId) && tipos.includes(e.tipo)).map((e) => e.id) : []
+    return { uid: t.uid, pavimentoId, tipos, pecas, origem: manual ? 'manual' : 'auto' }
+  })
+}
+
+export function resumoDaLigacao(ligacoes, modelo) {
+  const ligadas = new Set(ligacoes.flatMap((l) => l.pecas))
+  return {
+    tarefas: ligacoes.length,
+    tarefasLigadas: ligacoes.filter((l) => l.pecas.length).length,
+    pecas: modelo.elementos.length,
+    pecasLigadas: modelo.elementos.filter((e) => ligadas.has(e.id)).length,
+  }
+}
+
+// ── O 4D por peça ──
+// Peça com várias tarefas (forma, armação, concretagem da mesma laje): começa na primeira,
+// termina na última, e o % é a média das tarefas dela.
+export function cronogramaDasPecas(projeto, ligacoes) {
+  const porUid = Object.fromEntries(projeto.tarefas.map((t) => [t.uid, t]))
+  const pecas = {}
+  for (const l of ligacoes) {
+    const t = porUid[l.uid]
+    if (!t?.inicio || !t?.fim) continue
+    for (const id of l.pecas) {
+      const p = (pecas[id] ??= { inicio: t.inicio, fim: t.fim, somaPct: 0, tarefas: [] })
+      if (t.inicio < p.inicio) p.inicio = t.inicio
+      if (t.fim > p.fim) p.fim = t.fim
+      p.somaPct += t.pct
+      p.tarefas.push(t.uid)
+    }
+  }
+  for (const p of Object.values(pecas)) { p.pct = Math.round(p.somaPct / p.tarefas.length); delete p.somaPct }
+  return pecas
+}
+
+// Numa data do cronograma: a peça já terminou, está sendo feita, ainda vem, ou não tem tarefa.
+export function estadoNaData(peca, data) {
+  if (!peca) return 'sem_tarefa'
+  if (peca.fim < data) return 'pronto'
+  if (peca.inicio <= data) return 'executando'
+  return 'depois'
+}
+
+// Situação real (pelo % do Project) na data de hoje, nas cores da legenda.
+export function situacaoPeloProject({ inicio, fim, pct }, hoje) {
+  if (pct >= 100) return 'concluido'
+  if (fim && fim < hoje) return 'atrasado'
+  if (pct === 0 && inicio && inicio < hoje) return 'atrasado' // devia ter começado
+  if (pct > 0 || (inicio && inicio <= hoje)) return 'andamento'
+  return 'pendente'
+}
+
+// Datas do cronograma de semana em semana, do início ao fim (o último dia entra sempre).
+export function semanasDoProjeto(projeto) {
+  if (!projeto.inicio || !projeto.fim) return []
+  const datas = []
+  for (let d = projeto.inicio; d < projeto.fim && datas.length < 520; d = somarDias(d, 7)) datas.push(d)
+  datas.push(projeto.fim)
+  return datas
+}
+
+// Custo de uma peça: o do orçamento feito pelo modelo, quando existe (custoPeca[id]);
+// senão, a quantidade do IFC × o preço unitário do tipo.
+function custoDaPeca(e, precos, custoPeca) {
+  if (custoPeca) return custoPeca[e.id] ?? 0
+  const q = quantidadeDoElemento(e)
+  return q == null ? 0 : q * (Number.isFinite(precos[e.tipo]) ? precos[e.tipo] : 0)
+}
+
+// Custo das peças que terminam até a data.
+export function custoAteData(elementos, pecas, precos, data, custoPeca = null) {
+  return Math.round(elementos.reduce((s, e) => {
+    const p = pecas[e.id]
+    if (!p || p.fim > data) return s
+    return s + custoDaPeca(e, precos, custoPeca)
+  }, 0))
+}
+
+// Cor de cada peça no 3D com o cronograma do Project ({ cor, opacidade }; null = cor do modelo).
+// cronograma: pronta mantém a cor, em execução fica verde neon, o resto apaga.
+// acompanhamento: a peça na cor da situação real; sem tarefa, apagada.
+const APAGADA = { cor: COR_FANTASMA, opacidade: 0.12 }
+export function estiloPeloProject({ aba, peca, data, hoje }) {
+  if (aba === 'cronograma') {
+    const e = estadoNaData(peca, data)
+    if (e === 'pronto') return null
+    if (e === 'executando') return { cor: COR_DESTAQUE, opacidade: 1 }
+    return APAGADA
+  }
+  if (aba === 'acompanhamento') return peca ? { cor: SITUACOES[situacaoPeloProject(peca, hoje)].cor, opacidade: 1 } : APAGADA
+  return null
+}
+
+// ── 5D: o custo de cada tarefa ──
+// Custo da peça = quantidade do IFC × preço unitário do tipo. Peça em mais de uma tarefa
+// (forma, armação e concreto da mesma laje) tem o custo dividido igualmente entre elas,
+// para o total não contar duas vezes. O que não tem tarefa aparece separado.
+export function custoPorTarefa(ligacoes, elementos, precos, custoPeca = null) {
+  const custoDe = (e) => custoDaPeca(e, precos, custoPeca)
+  const porId = Object.fromEntries(elementos.map((e) => [e.id, e]))
+  const quantasTarefas = {}
+  for (const l of ligacoes) for (const id of l.pecas) quantasTarefas[id] = (quantasTarefas[id] ?? 0) + 1
+  const tarefas = Object.fromEntries(ligacoes.map((l) => [l.uid, Math.round(l.pecas.reduce((s, id) => s + (porId[id] ? custoDe(porId[id]) / quantasTarefas[id] : 0), 0))]))
+  const semTarefa = Math.round(elementos.filter((e) => !quantasTarefas[e.id]).reduce((s, e) => s + custoDe(e), 0))
+  return { tarefas, semTarefa, total: Math.round(elementos.reduce((s, e) => s + custoDe(e), 0)) }
+}
+
+// ── Linha de base e reprogramação ──
+// Chave que acha a mesma tarefa em duas versões do cronograma: o UID do Project (não muda
+// quando a tarefa é renomeada); no PDF não há UID, então vale o caminho "Estrutura › 2º › Lajes".
+export const chaveDaTarefa = (projeto, t) => (projeto.fonte === 'pdf' ? [...t.acima, t.nome].join(' › ') : `uid:${t.uid}`)
+
+// A linha de base que veio dentro do arquivo do Project (null se o planejador não salvou).
+export function linhaDeBaseDoArquivo(projeto) {
+  const tarefas = {}
+  for (const t of projeto.tarefas) if (t.baseInicio && t.baseFim) tarefas[chaveDaTarefa(projeto, t)] = { inicio: t.baseInicio, fim: t.baseFim }
+  return Object.keys(tarefas).length ? { origem: 'arquivo', data: null, tarefas } : null
+}
+
+// "Fotografa" o cronograma atual como linha de base, na data de hoje.
+export function fotografarLinhaDeBase(projeto, hoje) {
+  const tarefas = {}
+  for (const t of projeto.tarefas) if (t.inicio && t.fim) tarefas[chaveDaTarefa(projeto, t)] = { inicio: t.inicio, fim: t.fim }
+  return { origem: 'app', data: hoje, tarefas }
+}
+
+// Quantos dias o término andou em relação à base (positivo = atrasou). null = tarefa nova ou sem base.
+export function desvioDaTarefa(projeto, t, base) {
+  const b = base?.tarefas[chaveDaTarefa(projeto, t)]
+  if (!b || !t.fim) return null
+  return Math.round((new Date(`${t.fim}T12:00:00`) - new Date(`${b.fim}T12:00:00`)) / 864e5)
+}
+
+// Cronograma novo (reprogramação) da mesma obra: a base que veio no arquivo vale; se não veio,
+// fica a base guardada antes. Os ajustes à mão continuam para as tarefas que ainda existem
+// (só entre dois XML: no PDF o número da linha muda quando entra uma tarefa no meio).
+export function trocarCronograma(anterior, projetoNovo) {
+  const existe = new Set(projetoNovo.tarefas.filter((t) => !t.resumo).map((t) => t.uid))
+  const mesmaFonte = Boolean(anterior) && projetoNovo.fonte !== 'pdf' && (anterior.projeto.fonte ?? 'xml') === projetoNovo.fonte
+  const ajustes = mesmaFonte ? Object.fromEntries(Object.entries(anterior.ajustes ?? {}).filter(([uid]) => existe.has(uid))) : {}
+  const pecas = mesmaFonte ? Object.fromEntries(Object.entries(anterior.pecas ?? {}).map(([g, uids]) => [g, uids.filter((u) => existe.has(u))])) : {}
+  return { ajustes, pecas, linhaDeBase: linhaDeBaseDoArquivo(projetoNovo) ?? anterior?.linhaDeBase ?? null }
+}
+
+export const tarefasNaData = (projeto, data) => projeto.tarefas.filter((t) => !t.resumo && t.inicio && t.fim && t.inicio <= data && t.fim >= data)

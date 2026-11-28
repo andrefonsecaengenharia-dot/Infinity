@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cabecalho, Estados, useCarregar, useAviso, Vazio } from '../components/index.jsx'
+import { Cabecalho, Estados, Parametros, useCarregar, useAviso, Vazio } from '../components/index.jsx'
 import { buscarVarios, carregarIfcExemplo, obterArquivoIfc, obterModeloIfc, obterPrecos } from '../lib/dados.js'
 import { formatarReais } from '../lib/formato.js'
 import { CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, estaVisivel, fichaDoElemento, parametrosDoElemento } from '../lib/modelo3d.js'
@@ -35,41 +35,12 @@ export function Modelo3D({ goto, usuario }) {
   )
 }
 
-// Todos os parâmetros que o IFC traz para a peça. Quantidades abertas; o resto recolhido.
-function Parametros({ params }) {
-  const grupos = [
-    ...params.conjuntos,
-    { nome: 'Identificação no IFC', origem: 'atributos', itens: params.atributos.map((a) => ({ nome: a.nome, valor: a.valor })) },
-  ].filter((c) => c.itens.length)
-  return (
-    <div className="parametros">
-      <p className="rotulo" style={{ marginTop: 18 }}>Parâmetros do IFC</p>
-      {params.tipo && <p className="sub" style={{ margin: '2px 0 8px' }}>Tipo: <b>{params.tipo}</b></p>}
-      {grupos.length === 0 && <p className="sub">O IFC não traz quantidades nem propriedades para esta peça.</p>}
-      {grupos.map((c) => (
-        <details key={c.nome} open={c.origem === 'quantidades'}>
-          <summary>{c.nome}<span>{c.itens.length}</span></summary>
-          <dl>
-            {c.itens.map((it, i) => (
-              <div key={i}>
-                <dt>{it.nome}{it.original && <small>{it.original}</small>}</dt>
-                <dd>{it.valor}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ))}
-    </div>
-  )
-}
-
 function Visor({ data, usuario, goto }) {
   const area = useRef(null)
   const viz = useRef(null)
   const [estado, setEstado] = useState('montando') // montando | pronto | erro
   const [sel, setSel] = useState(null) // { id, info } — info: classe e nome vindos do IFC
   const selId = sel?.id ?? null
-  const setSelId = (id) => setSel(id ? { id, info: sel?.id === id ? sel.info : null } : null)
   const [pavimentoId, setPavimentoId] = useState('')
   const [escondidos, setEscondidos] = useState(new Set())
   const [isolados, setIsolados] = useState(null)
@@ -140,9 +111,9 @@ function Visor({ data, usuario, goto }) {
             ) : <p className="sub">Esta peça está no IFC ({info?.classe}), mas não entra no orçamento.</p>}
             {params && <Parametros params={params} />}
             <div className="barra-3d" style={{ marginTop: 12 }}>
-              <button className="btn leve" onClick={() => { setEscondidos((s) => new Set(s).add(selId)); setSelId(null) }}>Esconder</button>
+              <button className="btn leve" onClick={() => { setEscondidos((s) => new Set(s).add(selId)); setSel(null) }}>Esconder</button>
               <button className="btn leve" onClick={() => setIsolados((s) => new Set(s ?? []).add(selId))}>Isolar</button>
-              <button className="btn leve" onClick={() => setSelId(null)}>Limpar seleção</button>
+              <button className="btn leve" onClick={() => setSel(null)}>Limpar seleção</button>
             </div>
           </>
         )}

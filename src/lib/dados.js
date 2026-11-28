@@ -4,8 +4,13 @@
 // Na Etapa 7, USAR_MOCK vira false e só o miolo destas funções muda.
 import { criarMock } from './mockData.js'
 import { formatarData, hojeISO } from './datas.js'
-import { pode, relatorioVisivelPara, tarefaVisivelPara } from './permissoes.js'
+import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
+import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
+import { apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
+import { validarExecucao } from './mdo.js'
+import { itensPorTipo, lerPreco, validarItem } from './orcamentoModelo.js'
+import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { precosPadrao } from './orcamento4d.js'
 import { conferirBoletim } from './medicoes.js'
 import {
@@ -69,7 +74,6 @@ export async function listarFrentes() {
 export const listarTarefas = () => ler(banco.tarefas, (t) => tarefaVisivelPara(t, usuarioAtual))
 export const listarDiarios = () => ler(banco.diarios)
 export const listarMateriais = () => ler(banco.materiais)
-export const listarRelatorios = () => ler(banco.relatorios, (r) => relatorioVisivelPara(r, usuarioAtual.perfil))
 
 function lerComValores(lista) {
   if (usuarioAtual && !pode(usuarioAtual.perfil, 'ver_valores')) return falha('Você não tem acesso a valores.')
@@ -389,12 +393,448 @@ export function registrarMedicao({ contrato_id, periodo_inicio, periodo_fim, ite
   return ok(copia(nova))
 }
 
-export function alterarVisibilidadeRelatorio(id, campo, visivel) {
+// ── Gestão à Vista: planta com o avanço pintado ──
+// Engenheiro e equipe de campo marcam; só o engenheiro sobe planta e configura etapas.
+// No mock, a imagem enviada fica só neste aparelho (endereço local) e some ao recarregar.
+const TIPOS_MARCACAO = ['pincel', 'ret', 'seta']
+const UNIDADES_ETAPA = ['un', 'm²', 'm', 'm³', 'kg', 't']
+let seqCriacao = 0
+const agoraRegistro = () => `${new Date().toISOString()}-${String(++seqCriacao).padStart(6, '0')}`
+function exigirPlantas(acao = 'marcar_planta') {
+  const erro = exigirContexto()
+  if (erro) return erro
+  if (pode(usuarioAtual.perfil, acao)) return null
+  return acao === 'marcar_planta' ? 'Você não tem acesso à Gestão à Vista.' : 'Só o engenheiro sobe plantas e configura etapas.'
+}
+const plantaDaObra = (id) => daObra(banco.plantasVisuais).find((p) => p.id === id)
+const etapasDaObra = () => daObra(banco.plantaEtapas)
+const marcacaoDaObra = (id) => daObra(banco.plantaMarcacoes).find((m) => m.id === id)
+const foiSubstituida = (id) => banco.plantaMarcacoes.some((m) => m.substitui === id)
+const textoOuNulo = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim())
+
+export function listarPlantas() {
   if (!USAR_MOCK) return semBanco()
-  if (!pode(usuarioAtual?.perfil, 'gerenciar_relatorios')) return falha('Só o engenheiro libera relatórios.')
-  if (campo !== 'visivel_campo' && campo !== 'visivel_cliente') return falha('Campo inválido.')
-  const r = daObra(banco.relatorios).find((x) => x.id === id)
-  if (!r) return falha('Relatório não encontrado.')
-  r[campo] = visivel
-  return ok(copia(r))
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  const plantas = daObra(banco.plantasVisuais).map(({ textos: _t, ...p }) => ({ ...p, marcacoes: banco.plantaMarcacoes.filter((m) => m.planta_id === p.id).length }))
+  return ok(copia(plantas))
+}
+
+export function abrirPlanta(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  const planta = plantaDaObra(id)
+  if (!planta) return falha('Planta não encontrada nesta obra.')
+  return ok(copia({ planta, etapas: etapasDaObra(), marcacoes: daObra(banco.plantaMarcacoes).filter((m) => m.planta_id === id) }))
+}
+
+export function criarPlanta({ nome, pavimento, imagem_url, largura, altura, textos = null }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas('gerenciar_plantas')
+  if (erro) return falha(erro)
+  if (!nome?.trim()) return falha('Dê um nome para a planta.')
+  if (!(largura > 0 && altura > 0) || !imagem_url) return falha('Não deu para ler a imagem da planta.')
+  const nova = { id: `pl-${crypto.randomUUID()}`, obra_id: obraAtualId, nome: nome.trim(), pavimento: textoOuNulo(pavimento), imagem_url, largura, altura, textos, created_by: usuarioAtual.id, created_at: agoraRegistro() }
+  banco.plantasVisuais.push(nova)
+  return ok(copia(nova))
+}
+
+export function editarPlanta(id, { nome, pavimento }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas('gerenciar_plantas')
+  if (erro) return falha(erro)
+  const p = plantaDaObra(id)
+  if (!p) return falha('Planta não encontrada nesta obra.')
+  if (!nome?.trim()) return falha('Dê um nome para a planta.')
+  p.nome = nome.trim()
+  p.pavimento = textoOuNulo(pavimento)
+  return ok(copia(p))
+}
+
+// Apaga a planta e as marcações dela (no banco, on delete cascade).
+export function apagarPlanta(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas('gerenciar_plantas')
+  if (erro) return falha(erro)
+  if (!plantaDaObra(id)) return falha('Planta não encontrada nesta obra.')
+  banco.plantasVisuais = banco.plantasVisuais.filter((p) => p.id !== id)
+  banco.plantaMarcacoes = banco.plantaMarcacoes.filter((m) => m.planta_id !== id)
+  return ok(true)
+}
+
+export function salvarEtapaPlanta({ id, nome, cor, ordem, ativa = true, meta = null, unidade = 'un' }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas('gerenciar_plantas')
+  if (erro) return falha(erro)
+  if (!nome?.trim()) return falha('Dê um nome para a etapa.')
+  if (!/^#[0-9a-f]{6}$/i.test(cor ?? '')) return falha('Escolha uma cor para a etapa.')
+  if (!UNIDADES_ETAPA.includes(unidade)) return falha('Unidade inválida.')
+  const metaNum = meta === '' || meta == null ? null : Number(String(meta).replace(',', '.'))
+  if (metaNum != null && !(metaNum > 0)) return falha('A meta precisa ser um número maior que zero.')
+  if (etapasDaObra().some((e) => e.nome.toLowerCase() === nome.trim().toLowerCase() && e.id !== id)) return falha(`Já existe a etapa ${nome.trim()}.`)
+  const existente = id && etapasDaObra().find((e) => e.id === id)
+  const dados = { nome: nome.trim(), cor, ordem: Number(ordem) || 0, ativa: Boolean(ativa), meta: metaNum, unidade }
+  if (existente) {
+    // Renomear leva as marcações junto: a etapa é texto na marcação, de propósito.
+    if (existente.nome !== dados.nome) daObra(banco.plantaMarcacoes).filter((m) => m.etapa === existente.nome).forEach((m) => { m.etapa = dados.nome })
+    Object.assign(existente, dados)
+    return ok(copia(existente))
+  }
+  const nova = { id: `pe-${crypto.randomUUID()}`, obra_id: obraAtualId, ...dados, ordem: dados.ordem || Math.max(0, ...etapasDaObra().map((e) => e.ordem)) + 1 }
+  banco.plantaEtapas.push(nova)
+  return ok(copia(nova))
+}
+
+// As marcações antigas continuam na planta com o nome que tinham (voltam como etapa "legado").
+export function apagarEtapaPlanta(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas('gerenciar_plantas')
+  if (erro) return falha(erro)
+  if (!etapasDaObra().some((e) => e.id === id)) return falha('Etapa não encontrada nesta obra.')
+  banco.plantaEtapas = banco.plantaEtapas.filter((e) => e.id !== id)
+  return ok(true)
+}
+
+function validarMarcacao(m) {
+  if (!TIPOS_MARCACAO.includes(m.tipo)) return 'Tipo de desenho inválido.'
+  if (!m.etapa?.trim()) return 'Escolha a etapa.'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(m.data ?? '')) return 'Escolha a data da marcação.'
+  if (m.quantidade != null && !(Number(m.quantidade) >= 0)) return 'A quantidade precisa ser um número igual ou maior que zero.'
+  const p = m.pontos ?? {}
+  const num = (...v) => v.every(Number.isFinite)
+  if (m.tipo === 'ret' && !num(p.x, p.y, p.w, p.h)) return 'Retângulo sem medidas.'
+  if (m.tipo === 'seta' && !num(p.x1, p.y1, p.x2, p.y2)) return 'Seta sem pontas.'
+  if (m.tipo === 'pincel' && !(Array.isArray(p.pts) && p.pts.length >= 2)) return 'Traço curto demais.'
+  return null
+}
+
+function novaMarcacao(planta_id, dados) {
+  return {
+    id: `pm-${crypto.randomUUID()}`, obra_id: obraAtualId, planta_id, etapa: dados.etapa.trim(), cor: dados.cor, tipo: dados.tipo, pontos: copia(dados.pontos),
+    data: dados.data, rotulo: textoOuNulo(dados.rotulo), quantidade: dados.quantidade == null ? null : Number(dados.quantidade),
+    rotacao: Number(dados.rotacao) || 0, espessura: Number(dados.espessura) || 1,
+    lote: textoOuNulo(dados.lote), nota: textoOuNulo(dados.nota), lote_cor: dados.lote_cor || null, substitui: dados.substitui ?? null,
+    created_by: usuarioAtual.id, criado_por_nome: usuarioAtual.nome, created_at: agoraRegistro(),
+  }
+}
+
+export function criarMarcacao(planta_id, dados) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  if (!plantaDaObra(planta_id)) return falha('Planta não encontrada nesta obra.')
+  const invalida = validarMarcacao(dados)
+  if (invalida) return falha(invalida)
+  const nova = novaMarcacao(planta_id, { ...dados, substitui: null })
+  banco.plantaMarcacoes.push(nova)
+  return ok(copia(nova))
+}
+
+// Avançar de etapa nunca sobrescreve: nasce um registro novo apontando o anterior,
+// com a mesma forma, nome, rotação e espessura.
+export function avancarMarcacao(id, { etapa, cor, data, quantidade = null, lote, nota, lote_cor }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  const anterior = marcacaoDaObra(id)
+  if (!anterior) return falha('Marcação não encontrada nesta obra.')
+  if (foiSubstituida(id)) return falha('Esta peça já avançou. Toque na marcação que está na planta.')
+  if (anterior.etapa === etapa) return falha(`Esta peça já está em ${etapa}.`)
+  const dados = { ...anterior, etapa, cor, data, quantidade, lote, nota, lote_cor, substitui: id }
+  const invalida = validarMarcacao(dados)
+  if (invalida) return falha(invalida)
+  const nova = novaMarcacao(anterior.planta_id, dados)
+  banco.plantaMarcacoes.push(nova)
+  return ok(copia(nova))
+}
+
+export function editarMarcacao(id, { rotulo, quantidade }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  const m = marcacaoDaObra(id)
+  if (!m) return falha('Marcação não encontrada nesta obra.')
+  if (quantidade !== undefined && quantidade !== null && !(Number(quantidade) >= 0)) return falha('A quantidade precisa ser um número igual ou maior que zero.')
+  if (quantidade !== undefined) m.quantidade = quantidade === null ? null : Number(quantidade)
+  if (rotulo !== undefined) m.rotulo = textoOuNulo(rotulo)
+  return ok(copia(m))
+}
+
+// Apagar a etapa mais nova de uma peça faz a anterior voltar para a planta.
+export function apagarMarcacao(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirPlantas()
+  if (erro) return falha(erro)
+  if (!marcacaoDaObra(id)) return falha('Marcação não encontrada nesta obra.')
+  if (foiSubstituida(id)) return falha('Esta peça já avançou de etapa. Apague primeiro a marcação mais nova.')
+  banco.plantaMarcacoes = banco.plantaMarcacoes.filter((m) => m.id !== id)
+  return ok(true)
+}
+
+// ── Cronograma do MS Project (XML), ligado ao IFC ──
+// Só o engenheiro carrega e ajusta. No mock fica na memória, um por obra, até recarregar a página.
+// Os ajustes da ligação (tarefa → pavimento e tipos de peça) ficam guardados junto.
+const cronogramas = {}
+const exigirCronograma = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'editar_cronograma') ? null : 'Só o engenheiro carrega o cronograma.')
+
+export function importarProject(texto, arquivo) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  try {
+    const projeto = lerProjectXml(texto)
+    cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
+    return ok(copia(cronogramas[obraAtualId]))
+  } catch (e) {
+    return falha(e.message)
+  }
+}
+
+// O texto do PDF (páginas com pedaços e posição) é tirado na tela por components/lerPdf.js.
+export function importarCronogramaPdf(paginas, arquivo) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  try {
+    const projeto = montarCronogramaDoPdf(paginas, arquivo)
+    cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
+    return ok(copia(cronogramas[obraAtualId]))
+  } catch (e) {
+    return falha(e.message)
+  }
+}
+
+export async function carregarProjectExemplo() {
+  try {
+    const resposta = await fetch('/exemplo-cronograma.xml')
+    if (!resposta.ok) return falha('O cronograma de exemplo não foi encontrado.')
+    return importarProject(await resposta.text(), 'exemplo-cronograma.xml (fictício)')
+  } catch {
+    return falha('Sem conexão com o app para buscar o exemplo.')
+  }
+}
+
+export function obterProject() {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  return ok(cronogramas[obraAtualId] ? copia(cronogramas[obraAtualId]) : null)
+}
+
+// ajuste = { pavimentoId, tipos } ou null para voltar à ligação automática.
+export function ajustarLigacao(uid, ajuste) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const c = cronogramas[obraAtualId]
+  if (!c) return falha('Carregue o cronograma do Project antes.')
+  if (!c.projeto.tarefas.some((x) => x.uid === uid && !x.resumo)) return falha('Tarefa não encontrada no cronograma.')
+  if (ajuste && !(Array.isArray(ajuste.tipos))) return falha('Escolha os tipos de peça.')
+  if (ajuste) c.ajustes[uid] = { pavimentoId: ajuste.pavimentoId || null, tipos: [...ajuste.tipos] }
+  else delete c.ajustes[uid]
+  return ok(copia(c.ajustes))
+}
+
+// Ligação feita clicando na peça do 3D, guardada pelo GlobalId do IFC (não muda quando o modelo
+// é exportado de novo): uids = tarefas da peça ([] = nenhuma), null = volta ao automático.
+export function ligarPeca(guid, uids) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const c = cronogramas[obraAtualId]
+  if (!c) return falha('Carregue o cronograma antes.')
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (uids === null) { delete c.pecas[guid]; return ok(copia(c.pecas)) }
+  const validas = new Set(c.projeto.tarefas.filter((x) => !x.resumo).map((x) => x.uid))
+  if (!Array.isArray(uids) || uids.some((u) => !validas.has(u))) return falha('Tarefa não encontrada no cronograma.')
+  c.pecas[guid] = [...new Set(uids)]
+  return ok(copia(c.pecas))
+}
+
+// Guarda o cronograma de agora como linha de base (substitui a anterior, inclusive a do arquivo).
+export function salvarLinhaDeBase() {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const c = cronogramas[obraAtualId]
+  if (!c) return falha('Carregue o cronograma antes.')
+  c.linhaDeBase = fotografarLinhaDeBase(c.projeto, hojeISO())
+  return ok(copia(c.linhaDeBase))
+}
+
+// ── Construir e editar o cronograma no app ──
+// Começa um cronograma vazio, para montar tarefa a tarefa clicando nas peças do 3D.
+export function comecarCronogramaNoApp() {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  if (cronogramas[obraAtualId]) return falha('Esta obra já tem um cronograma. Edite o que está aí, ou remova antes de começar outro.')
+  const nome = banco.obras.find((o) => o.id === obraAtualId)?.nome
+  cronogramas[obraAtualId] = { arquivo: 'criado no app', projeto: cronogramaVazio(nome), ajustes: {}, pecas: {}, linhaDeBase: null }
+  return ok(copia(cronogramas[obraAtualId]))
+}
+
+// Cria (uid nulo) ou edita uma tarefa. `guids`: peças (GlobalId) que entram nesta tarefa, sem
+// sair das tarefas que já tinham. Grupo (resumo) não tem datas: { nome, grupo: true }.
+export function salvarTarefa(uid, dados, { guids = [] } = {}) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const c = cronogramas[obraAtualId]
+  if (!c) return falha('Carregue ou comece um cronograma antes.')
+  const existente = uid && c.projeto.tarefas.find((t) => t.uid === uid)
+  if (uid && !existente) return falha('Tarefa não encontrada no cronograma.')
+  const ehGrupo = dados.grupo || existente?.resumo
+  const invalidos = validarTarefa(ehGrupo ? { ...dados, inicio: '2000-01-01', fim: '2000-01-01', pct: 0 } : dados)
+  if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
+  try {
+    let tarefaUid = uid
+    if (uid) c.projeto = editarTarefa(c.projeto, uid, dados)
+    else ({ projeto: c.projeto, uid: tarefaUid } = criarTarefa(c.projeto, dados))
+    if (guids.length) {
+      const modelo = modelos[obraAtualId]
+      const ligacoes = modelo ? ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas) : []
+      for (const guid of guids) {
+        if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+        const id = modelo?.elementos.find((e) => e.guid === guid)?.id
+        const atuais = id ? tarefasDaPeca(ligacoes, id) : (c.pecas[guid] ?? [])
+        c.pecas[guid] = [...new Set([...atuais, tarefaUid])]
+      }
+    }
+    return ok({ uid: tarefaUid, cronograma: copia(c) })
+  } catch (e) {
+    return falha(e.message)
+  }
+}
+
+// Apaga a tarefa e tira ela das ligações feitas à mão.
+export function apagarTarefaDoCronograma(uid) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const c = cronogramas[obraAtualId]
+  if (!c) return falha('Carregue ou comece um cronograma antes.')
+  try {
+    c.projeto = apagarTarefa(c.projeto, uid)
+  } catch (e) {
+    return falha(e.message)
+  }
+  delete c.ajustes[uid]
+  for (const g of Object.keys(c.pecas)) c.pecas[g] = c.pecas[g].filter((u) => u !== uid)
+  return ok(copia(c))
+}
+
+export function removerProject() {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  delete cronogramas[obraAtualId]
+  return ok(true)
+}
+
+// ── MDO: quem fez cada peça do modelo, de quando a quando ──
+// Só o engenheiro registra (é dado de medição). No mock fica na memória, por obra, até recarregar.
+// Um registro por peça (GlobalId): { guid, equipe: [ids], inicio, fim, concluida, por }.
+const execucoes = {}
+const exigirMdo = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'alocar_mdo') ? null : 'Só o engenheiro aloca a mão de obra.')
+
+export function listarFuncionarios() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  return ok(copia(daObra(banco.funcionarios).filter((f) => f.ativo)))
+}
+
+export function listarExecucoes() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  return ok(copia(Object.values(execucoes[obraAtualId] ?? {})))
+}
+
+// Registra a equipe, o início, o término e se a peça foi concluída, numa ou em várias peças
+// (troca o registro anterior). Equipe vazia sem término apaga o registro da peça.
+export function registrarExecucao(guids, funcionarioIds, { inicio, fim = null, concluida = false }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  const daObraIds = new Set(daObra(banco.funcionarios).filter((f) => f.ativo).map((f) => f.id))
+  if (!Array.isArray(funcionarioIds) || funcionarioIds.some((id) => !daObraIds.has(id))) return falha('Funcionário não encontrado nesta obra.')
+  const invalida = validarExecucao({ inicio, fim, concluida })
+  if (invalida) return falha(invalida)
+  const daObraAtual = (execucoes[obraAtualId] ??= {})
+  for (const guid of guids) {
+    if (funcionarioIds.length === 0 && !fim && !concluida) { delete daObraAtual[guid]; continue }
+    daObraAtual[guid] = { guid, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), por: usuarioAtual.nome }
+  }
+  return ok(copia(Object.values(daObraAtual)))
+}
+
+// ── Orçamento construído pelo modelo ──
+// Itens (serviço, unidade, preço) ligados às peças (GlobalId). Só o engenheiro (tem valores).
+// No mock fica na memória, por obra, até recarregar a página.
+const orcamentosModelo = {}
+const itemDaObra = (id) => orcamentosModelo[obraAtualId]?.itens.find((it) => it.id === id)
+
+export function obterOrcamentoModelo() {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  return ok(orcamentosModelo[obraAtualId] ? copia(orcamentosModelo[obraAtualId]) : null)
+}
+
+// porTipo: começa com um item por tipo de peça do IFC, já ligado às peças. Senão, vazio.
+export function comecarOrcamentoModelo({ porTipo = false } = {}) {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  if (orcamentosModelo[obraAtualId]) return falha('Esta obra já tem um orçamento pelo modelo.')
+  if (porTipo && !modelos[obraAtualId]) return falha('Carregue o IFC antes.')
+  orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modelos[obraAtualId].elementos) : { itens: [], pecas: {} }
+  return ok(copia(orcamentosModelo[obraAtualId]))
+}
+
+// Cria (id nulo) ou edita um item. guids: peças que entram no item, sem sair dos itens que já tinham.
+export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const o = orcamentosModelo[obraAtualId]
+  if (!o) return falha('Comece o orçamento pelo modelo antes.')
+  const invalidos = validarItem(dados)
+  if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
+  if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  const limpo = { codigo: String(dados.codigo ?? '').trim(), descricao: dados.descricao.trim(), unidade: dados.unidade, preco: lerPreco(dados.preco) }
+  // Mesmo serviço na mesma unidade é o mesmo item: evita a duplicata do botão clicado duas vezes.
+  const repetido = o.itens.find((it) => it.id !== id && it.unidade === limpo.unidade && it.descricao.toLowerCase() === limpo.descricao.toLowerCase())
+  if (repetido) return falha(`Já existe o item "${repetido.descricao}" em ${repetido.unidade}. Use "Pôr num item que já existe".`)
+  let item
+  if (id) {
+    item = itemDaObra(id)
+    if (!item) return falha('Item não encontrado no orçamento.')
+    Object.assign(item, limpo)
+  } else {
+    item = { id: `it-${crypto.randomUUID()}`, ...limpo }
+    o.itens.push(item)
+  }
+  for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]
+  return ok({ id: item.id, orcamento: copia(o) })
+}
+
+export function apagarItemOrcamento(id) {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const o = orcamentosModelo[obraAtualId]
+  if (!o || !itemDaObra(id)) return falha('Item não encontrado no orçamento.')
+  o.itens = o.itens.filter((it) => it.id !== id)
+  for (const g of Object.keys(o.pecas)) o.pecas[g] = o.pecas[g].filter((x) => x !== id)
+  return ok(copia(o))
+}
+
+// Itens de uma peça (troca a lista). [] = a peça fica fora do orçamento.
+export function ligarPecaOrcamento(guid, itemIds) {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const o = orcamentosModelo[obraAtualId]
+  if (!o) return falha('Comece o orçamento pelo modelo antes.')
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!Array.isArray(itemIds) || itemIds.some((id) => !itemDaObra(id))) return falha('Item não encontrado no orçamento.')
+  o.pecas[guid] = [...new Set(itemIds)]
+  return ok(copia(o))
+}
+
+export function removerOrcamentoModelo() {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  delete orcamentosModelo[obraAtualId]
+  return ok(true)
 }

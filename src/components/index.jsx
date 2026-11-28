@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useObra } from '../lib/ObraContext.jsx'
-import { TELAS_POR_PERFIL, PERFIS } from '../lib/permissoes.js'
+import { TELAS_POR_PERFIL } from '../lib/permissoes.js'
 import { FOTO_LADO_MAX, FOTO_QUALIDADE, MINIATURA_LADO_MAX, medidaEncolhida } from '../lib/fotos.js'
 
 // ── Ícones (SVG próprio; nada de emoji) ──
@@ -12,11 +12,11 @@ const CAMINHOS = {
   tarefas: <path d="m4 7 2 2 4-4M4 16l2 2 4-4M13 7h7M13 16h7" />,
   contratos: <><path d="M6 2.5h9l4 4v15H6z" /><path d="M9 12h7M9 16h4" /></>,
   medicoes: <><path d="M3 17 17 3l4 4L7 21H3z" /><path d="m13 7 2 2M10 10l2 2M7 13l2 2" /></>,
-  relatorios: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   orcamento: <><rect x="4" y="2.5" width="16" height="19" rx="2" /><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2" /></>,
   conta: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>,
   qualidade: <><rect x="5" y="3.5" width="14" height="18" rx="2" /><path d="M9 3.5h6v3H9zM8.5 13l2.5 2.5 4.5-5" /></>,
   camera: <><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>,
+  planta: <><rect x="3" y="3" width="18" height="18" rx="1" /><path d="M3 10h7V3M14 21v-7h7" /><rect x="13" y="5" width="5" height="4" fill="currentColor" stroke="none" opacity=".45" /></>,
   cubo: <><path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z" /><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10" /></>,
   mais: <path d="M4 7h16M4 12h16M4 17h16" />,
   somar: <path d="M12 5v14M5 12h14" />,
@@ -34,17 +34,18 @@ export function Icone({ nome }) {
 }
 
 export const TELAS_INFO = {
-  inicio: { nome: 'Início', icone: 'inicio' },
+  obra3d: { nome: 'Obra 3D', icone: 'cubo' },
+  inicio: { nome: 'Painel do dia', icone: 'inicio' },
   frentes: { nome: 'Frentes', icone: 'frentes' },
   diario: { nome: 'Diário', icone: 'diario' },
   estoque: { nome: 'Estoque', icone: 'estoque' },
   tarefas: { nome: 'Tarefas', icone: 'tarefas' },
   contratos: { nome: 'Contratos', icone: 'contratos' },
   medicoes: { nome: 'Medições', icone: 'medicoes' },
-  relatorios: { nome: 'Relatórios', icone: 'relatorios' },
   orcamento: { nome: 'Orçamento', icone: 'orcamento' },
   modelo3d: { nome: 'Modelo 3D', icone: 'cubo' },
   qualidade: { nome: 'Qualidade', icone: 'qualidade' },
+  plantas: { nome: 'Gestão à Vista', icone: 'planta' },
   conta: { nome: 'Minha conta', icone: 'conta' },
   mais: { nome: 'Mais', icone: 'mais' },
 }
@@ -137,6 +138,34 @@ export async function lerFotosLocais(e) {
   }))
 }
 
+// Todos os parâmetros que o IFC traz para a peça. Quantidades abertas; o resto recolhido.
+export function Parametros({ params }) {
+  const grupos = [
+    ...params.conjuntos,
+    { nome: 'Identificação no IFC', origem: 'atributos', itens: params.atributos },
+  ].filter((c) => c.itens.length)
+  return (
+    <div className="parametros">
+      <p className="rotulo" style={{ marginTop: 18 }}>Parâmetros do IFC</p>
+      {params.tipo && <p className="sub" style={{ margin: '2px 0 8px' }}>Tipo: <b>{params.tipo}</b></p>}
+      {grupos.length === 0 && <p className="sub">O IFC não traz quantidades nem propriedades para esta peça.</p>}
+      {grupos.map((c) => (
+        <details key={c.nome} open={c.origem === 'quantidades'}>
+          <summary>{c.nome}<span>{c.itens.length}</span></summary>
+          <dl>
+            {c.itens.map((it, i) => (
+              <div key={i}>
+                <dt>{it.nome}{it.original && <small>{it.original}</small>}</dt>
+                <dd>{it.valor}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ))}
+    </div>
+  )
+}
+
 // Painel que sobe de baixo no celular e abre ao lado no computador.
 export function Folha({ titulo, aoFechar, children }) {
   useEffect(() => {
@@ -216,7 +245,7 @@ export function Moldura({ usuario, telaAtual, goto, children }) {
   return (
     <div className="app">
       <aside className="lateral" aria-label="Menu principal">
-        <div className="marca">Infinity<small>Gestão de obra</small></div>
+        <div className="marca"><span className="infinito" aria-hidden="true">∞</span>Infinity</div>
         <SeletorObra />
         <nav>
           {telas.filter((t) => t !== 'conta').map((t, i) => (
@@ -229,7 +258,7 @@ export function Moldura({ usuario, telaAtual, goto, children }) {
           ))}
         </nav>
         <button className="quem" style={{ textAlign: 'left', minHeight: 64 }} onClick={() => goto('conta')} aria-current={telaAtual === 'conta' ? 'page' : undefined}>
-          <b>{usuario.nome}</b>{PERFIS[usuario.perfil].nome}
+          <b>Infinity</b>
         </button>
       </aside>
       <main className="conteudo" id="conteudo" tabIndex={-1}>{children}</main>

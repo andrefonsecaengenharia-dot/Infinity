@@ -19,7 +19,7 @@ export function estaVisivel(id, { pavimentoDe, pavimentoId = null, escondidos = 
 }
 
 // Nomes padrão do IFC (em inglês) com tradução; o que não está aqui aparece como veio.
-export const NOMES_PT = {
+const NOMES_PT = {
   NetVolume: 'Volume líquido', GrossVolume: 'Volume bruto', NetArea: 'Área líquida', GrossArea: 'Área bruta',
   NetSideArea: 'Área lateral líquida', GrossSideArea: 'Área lateral bruta', NetFootprintArea: 'Área de projeção líquida',
   GrossFootprintArea: 'Área de projeção bruta', CrossSectionArea: 'Área da seção', OuterSurfaceArea: 'Área da superfície externa',
@@ -63,7 +63,7 @@ export function fichaDoElemento(elemento, { precos, nomePavimento, verValores })
     tipo: tipo?.nome ?? elemento.tipo,
     classe: elemento.classe,
     pavimento: nomePavimento ?? 'Sem pavimento no IFC',
-    quantidade: qtd == null ? 'Sem quantidade no IFC' : `${qtd.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${tipo.unidade}`,
+    quantidade: qtd == null ? 'Sem quantidade no IFC' : formatarParametro({ valor: qtd, unidade: tipo.unidade }),
     valor: !verValores || qtd == null ? null : Math.round(qtd * (Number.isFinite(preco) ? preco : 0)),
   }
 }

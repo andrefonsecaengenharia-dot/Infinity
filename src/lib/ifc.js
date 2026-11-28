@@ -5,7 +5,7 @@
 // shortcut: não lê .ifczip nem IFC-XML, e os valores de propriedades (Pset) aparecem na
 // unidade do arquivo; se o dono precisar deles convertidos, aplicar o mesmo fator.
 
-export const CLASSES_IFC = {
+const CLASSES_IFC = {
   IFCCOLUMN: 'pilar', IFCBEAM: 'viga', IFCSLAB: 'laje', IFCFOOTING: 'fundacao',
   IFCSTAIR: 'escada', IFCSTAIRFLIGHT: 'escada', IFCWALL: 'parede', IFCWALLSTANDARDCASE: 'parede',
   IFCDOOR: 'porta', IFCWINDOW: 'janela', IFCROOF: 'cobertura', IFCRAILING: 'guarda_corpo',
@@ -63,9 +63,16 @@ export function lerArgumentos(texto) {
   return lista()
 }
 
-const QUANTIDADES = { IFCQUANTITYVOLUME: 'volume', IFCQUANTITYAREA: 'area', IFCQUANTITYLENGTH: 'comprimento' }
-// Todas as quantidades que o IFC pode trazer, com a unidade para mostrar na tela.
-const UNIDADE_QTD = { IFCQUANTITYVOLUME: 'm³', IFCQUANTITYAREA: 'm²', IFCQUANTITYLENGTH: 'm', IFCQUANTITYCOUNT: 'un', IFCQUANTITYWEIGHT: 'kg', IFCQUANTITYTIME: 's' }
+// Todas as quantidades que o IFC pode trazer: a unidade para mostrar na tela, a medida que
+// o orçamento usa (volume, área, comprimento) e a unidade do arquivo que converte o valor.
+const QTD = {
+  IFCQUANTITYVOLUME: { unidade: 'm³', medida: 'volume', fator: 'VOLUMEUNIT' },
+  IFCQUANTITYAREA: { unidade: 'm²', medida: 'area', fator: 'AREAUNIT' },
+  IFCQUANTITYLENGTH: { unidade: 'm', medida: 'comprimento', fator: 'LENGTHUNIT' },
+  IFCQUANTITYWEIGHT: { unidade: 'kg', medida: null, fator: 'MASSUNIT' },
+  IFCQUANTITYCOUNT: { unidade: 'un', medida: null, fator: null },
+  IFCQUANTITYTIME: { unidade: 's', medida: null, fator: null },
+}
 
 // Qual quantidade vale para o orçamento, pelo nome, nesta ordem. Pegar "a primeira Net"
 // cobrava parede pela área em planta (NetFootprintArea) em vez da lateral.
@@ -129,11 +136,11 @@ export function lerIfc(conteudo) {
   }
   unidade.AREAUNIT ??= unidade.LENGTHUNIT ** 2
   unidade.VOLUMEUNIT ??= unidade.LENGTHUNIT ** 3
-  const FATOR_QTD = { IFCQUANTITYLENGTH: 'LENGTHUNIT', IFCQUANTITYAREA: 'AREAUNIT', IFCQUANTITYVOLUME: 'VOLUMEUNIT', IFCQUANTITYWEIGHT: 'MASSUNIT' }
   const converter = (q) => {
     const valor = args(q)[3]
-    if (typeof valor !== 'number' || !FATOR_QTD[q.classe]) return valor ?? null
-    const f = (args(q)[2] && fatorDe(args(q)[2])) ?? unidade[FATOR_QTD[q.classe]]
+    const base = QTD[q.classe].fator
+    if (typeof valor !== 'number' || !base) return valor ?? null
+    const f = (args(q)[2] && fatorDe(args(q)[2])) ?? unidade[base]
     return Math.round(valor * f * 1e6) / 1e6
   }
 
@@ -145,7 +152,7 @@ export function lerIfc(conteudo) {
     if (e.classe === 'IFCBUILDINGSTOREY') { const a = args(e); pavimentos.push({ id, nome: a[2] ?? a[7] ?? id, elevacao: (a[9] ?? 0) * unidade.LENGTHUNIT }) }
     if (CLASSES_IFC[e.classe]) {
       const a = args(e)
-      elementos.set(id, { id, classe: e.classe, tipo: CLASSES_IFC[e.classe], nome: a[2] ?? '', pavimentoId: null, volume: null, area: null, comprimento: null })
+      elementos.set(id, { id, guid: typeof a[0] === 'string' && a[0] ? a[0] : null, classe: e.classe, tipo: CLASSES_IFC[e.classe], nome: a[2] ?? '', pavimentoId: null, volume: null, area: null, comprimento: null })
     }
   }
 
@@ -169,8 +176,8 @@ export function lerIfc(conteudo) {
     const def = ent.get(ref)
     if (!def) return null
     if (def.classe === 'IFCELEMENTQUANTITY') {
-      const itens = (args(def)[5] ?? []).map((q) => ent.get(q)).filter((q) => q && UNIDADE_QTD[q.classe])
-        .map((q) => ({ nome: args(q)[0] ?? '', valor: converter(q), unidade: UNIDADE_QTD[q.classe], medida: QUANTIDADES[q.classe] ?? null }))
+      const itens = (args(def)[5] ?? []).map((q) => ent.get(q)).filter((q) => q && QTD[q.classe])
+        .map((q) => ({ nome: args(q)[0] ?? '', valor: converter(q), unidade: QTD[q.classe].unidade, medida: QTD[q.classe].medida }))
       return { nome: (args(def)[2] ?? 'Quantidades') + sufixo, origem: 'quantidades', doTipo: sufixo !== '', itens }
     }
     if (def.classe === 'IFCPROPERTYSET') {

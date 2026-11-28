@@ -21,7 +21,7 @@ conferir('dias entre datas', diasEntre('2026-11-21', hoje), 6)
 conferir('frente parada há 6 dias', seloFrente({ status: 'parada', parada_desde: '2026-11-21', fim_previsto: '2026-12-06' }, hoje), { tipo: 'critico', texto: 'Parada há 6 dias' })
 conferir('frente atrasada vira crítica', seloFrente({ status: 'em_andamento', fim_previsto: '2026-11-25' }, hoje), { tipo: 'critico', texto: '2 dias de atraso' })
 conferir('frente terminando hoje é atenção', seloFrente({ status: 'em_andamento', fim_previsto: hoje }, hoje), { tipo: 'atencao', texto: 'Termina hoje' })
-conferir('frente no prazo', seloFrente({ status: 'em_andamento', fim_previsto: '2026-12-20' }, hoje), { tipo: 'ok', texto: 'No prazo' })
+conferir('frente no prazo', seloFrente({ status: 'em_andamento', fim_previsto: '2026-12-20' }, hoje), { tipo: 'andamento', texto: 'Em andamento' })
 conferir('frente concluída atrasada não acusa atraso', seloFrente({ status: 'concluida', fim_previsto: '2026-01-01' }, hoje).tipo, 'ok')
 
 // Contratos

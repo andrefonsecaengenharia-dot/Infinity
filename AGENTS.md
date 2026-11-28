@@ -7,16 +7,22 @@ React + Vite, Supabase (a partir da Etapa 7) e Vercel. Três perfis — engenhei
 equipe de campo e cliente — numa shell só: `src/pages/AppObra.jsx`. As telas de cada
 perfil saem de `TELAS_POR_PERFIL` em `src/lib/permissoes.js`.
 
-O plano do produto é o `PLANO-DO-PROJETO.md`. O visual de referência é a `preview.html`
-(estilo Caderno, paleta Concreto), levado para `src/index.css`.
+O plano do produto é o `PLANO-DO-PROJETO.md`. O plano do módulo BIM 4D/5D (peça no centro: tarefa,
+item da planilha orçamentária e execução marcada no 3D; curva S, valor agregado, fluxo de
+caixa e simulação) é o `docs/BIM-4D-5D.md`, com a ordem de construção. O visual de referência é a imagem `design/referencia-visual.jpg` (aprovada em 28/11/2026):
+fundo quase preto, verde neon nos destaques, títulos em maiúsculas espaçadas e situações nas
+cores da legenda (cinza pendente, azul em andamento, verde concluída, vermelho atrasada,
+laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`. A
+`preview.html` é o visual antigo (Caderno/Concreto) e não vale mais como referência.
 
 ## Estado do projeto (parada de 28/11/2026)
 
 Única seção com histórico, a pedido do dono: reescreva-a a cada parada, não acumule.
 
-**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 270 testes):**
-- Fundação (criar-app-v4, etapas 3 e 4): 13 telas, três perfis com menus próprios, duas
-  obras de exemplo, visual Caderno + paleta Concreto da `preview.html`. Login é de demonstração.
+**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 529 testes):**
+- Fundação (criar-app-v4, etapas 3 e 4): 13 telas (a aba Relatórios saiu em 28/11 a pedido do
+  dono; o cliente fica só com a Conta; os dados de exemplo dos relatórios continuam no mock), três perfis com menus próprios, duas
+  obras de exemplo, visual escuro com verde neon (`design/referencia-visual.jpg`). Login é de demonstração.
 - Diário: formulário de lançar (validação, confirmação ao fechar, fotos locais).
 - Qualidade: etapa 1 (Pendências) e etapa 2 (FVS: vistorias, NCs com linha do tempo,
   modelos). Faltam a etapa 3 (Gemba Walk) e a 4 (Relatório imprimível).
@@ -29,6 +35,40 @@ O plano do produto é o `PLANO-DO-PROJETO.md`. O visual de referência é a `pre
   Unidades (mm, cm, pés) convertidas; parede pela área lateral; subsolo contado a partir do térreo.
 - Modelo 3D (tela Modelo 3D): IFC em 3D com three + web-ifc, filtro por pavimento,
   esconder, isolar e todos os parâmetros do elemento clicado (Qto, Pset e os do tipo).
+- Obra 3D (tela "obra3d", 28/11): primeira tela do engenheiro. Abre em "Montar o 4D/5D" (IFC +
+  cronograma PDF/XML lado a lado) e, com os dois, vai para a área de trabalho; com cronograma, o
+  Orçamento mostra o custo de cada tarefa (`custoPorTarefa`; peça em duas tarefas divide o custo). O 3D do IFC com a aba lateral
+  Orçamento (custo por pavimento, isola no 3D), Cronograma (mês a mês: pronto, termina no mês,
+  ainda vem) e Acompanhamento (pavimento na cor da situação: atrasado > aguardando > concluído >
+  em andamento > pendente). Regras em `src/lib/obra3d.js`; o "Início" virou "Painel do dia".
+  Com o cronograma do MS Project (XML: Arquivo → Salvar como → Formato XML; o .mpp é fechado e
+  ficou de fora), o Cronograma e o Acompanhamento passam a ser peça por peça. A ligação tarefa →
+  peças é pelo nome (pavimento e tipo, no nome ou no resumo acima) e o engenheiro corrige à mão em
+  "Conferir a ligação". Regras em `src/lib/project.js`; exemplo fictício em `public/exemplo-cronograma.xml`.
+  Cronograma também em PDF (tabela com nome, início, término e %; recuo vira hierarquia):
+  `src/lib/cronogramaPdf.js` + `components/lerPdf.js` (pdfjs-dist). Ligação também clicando na peça
+  do 3D (`ligarPeca`; ganha da ligação pelo nome) e no modo "ligar várias".
+  Tocar numa peça abre a ficha (dados do IFC + tarefas dela): editar nome/datas/% da tarefa,
+  criar tarefa (com as peças iguais do pavimento e grupo novo) e apagar. O cronograma pode nascer
+  no app, sem arquivo. Regras em `src/lib/cronogramaEdicao.js` (sempre devolve um cronograma novo,
+  com os resumos recalculados pelas filhas).
+- Medições com duas abas (28/11): Boletins (o de antes) e MDO: o 3D andar por andar; tocar na
+  peça abre a ficha: equipe (por função), início, término e "concretada/concluída", também nas
+  peças iguais do andar. Daí sai o relatório de medição em PDF (janela de impressão; período,
+  peça, equipe, início, término, dias, assinaturas): `htmlRelatorioMedicao` em `src/lib/mdo.js`. Funcionários de obra são fictícios no mock e NÃO são usuários do app.
+  Regras em `src/lib/mdo.js`; alocação pelo GlobalId; só o engenheiro aloca (`alocar_mdo`).
+- Orçamento pelo modelo (Obra 3D, 28/11): itens (código, serviço, unidade, preço) ligados às
+  peças pelo GlobalId; quantidade do IFC na unidade do item (m³ volume, m² área, m comprimento,
+  un 1 por peça; kg e verba sem quantidade do IFC). Começa vazio ou com um item por tipo; cria e
+  liga itens na ficha da peça; mesmo serviço na mesma unidade é recusado (duplicata). Quando
+  existe, o 5D (custo por tarefa e até a data) usa o custo da peça dele. `src/lib/orcamentoModelo.js`.
+- Gestão à Vista (tela "plantas", 28/11): planta da obra com o avanço pintado. Marcação é vetor
+  em pixels da imagem (`src/lib/plantas.js`), avançar de etapa cria registro novo com `substitui`,
+  caminhão é atributo (nota manda na identidade). Engenheiro e campo marcam; só o engenheiro sobe
+  planta e configura etapas. Planta só em imagem: PDF depende de o dono liberar a `pdfjs-dist`.
+  Na Etapa 7: tabelas `plantas_visuais`, `planta_etapas` e `planta_marcacoes` com `obra_id`,
+  `created_by` e RLS por obra; a planta sobe para `<obra_id>/plantas/` SEM o encolhimento das
+  fotos (até 4000 px no lado maior).
 - Página de testes viva: https://claude.ai/artifact/9LpjM55sJaDEDTy86oDwcn (rodada 2, 26 itens).
 
 **Pela metade:**
@@ -38,6 +78,9 @@ O plano do produto é o `PLANO-DO-PROJETO.md`. O visual de referência é a `pre
 - **Revisão de 28/11 (camada de dados e medições):** item repetido no boletim furava a trava
   de 100%, corrigido com teste. Ficaram abertos: `marcarTarefa` sem `exigirContexto` (dá erro
   sem ninguém logado); contrato de valor zero dá porcentagem inválida em `fecharBoletim`.
+  Revisão de 28/11 (2º envio): preço "1.850" virava R$ 1,85 em `lerPreco`, corrigido com teste.
+  Aberto: as funções novas de cronograma e orçamento pelo modelo em `dados.js` também não têm a
+  trava `if (!USAR_MOCK)` (mesmo caso das de IFC); resolver tudo junto na Etapa 7.
 - **Página de testes não recebe marcas:** em três rodadas o dono disse "atualizei os
   testes" e o banco da página continuou sem nenhuma marca. Causa não descoberta (o painel
   do navegador não está logado no Claude). Primeiro, perguntar o que ele vê ao clicar em
@@ -106,7 +149,9 @@ frentes e recusa contratos, medições e orçamento para os outros perfis. Na Et
 RLS repete isso no banco: esconder na tela não protege nada sozinho.
 
 **Bibliotecas além do `@supabase/supabase-js`:** só `three` e `web-ifc`, liberadas pelo dono
-em 27/11/2026 e **só para a tela Modelo 3D**. Elas moram em `src/components/visualizador3d.js`,
+em 27/11/2026 e **só para a tela Modelo 3D**. A `pdfjs-dist` foi liberada pelo dono em 28/11/2026, **só para ler
+PDF** (cronograma e planta): mora em `src/components/lerPdf.js`, carregada com `import()` dinâmico
+só quando a pessoa escolhe um PDF; o worker vem do pacote (`?url`), nunca copiado para `public/`. Elas moram em `src/components/visualizador3d.js`,
 que a tela carrega com `import()` dinâmico: nenhum outro arquivo importa as duas, senão o
 app inteiro fica 4 MB mais pesado. O arquivo `.wasm` do web-ifc vem do próprio pacote
 (`web-ifc/web-ifc.wasm?url`): não copie para `public/`, ou ele fica velho quando o pacote

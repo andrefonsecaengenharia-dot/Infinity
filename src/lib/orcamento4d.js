@@ -41,13 +41,13 @@ export function indiceDoTerreo(pavimentosIfc) {
 // (mezanino só no IFC), os de cima deslocam — aí ligar pelo nome também.
 export function montarOrcamento4D({ modelo, precos, pavimentosObra = [], frentesObra = [] }) {
   const porOrdem = Object.fromEntries(pavimentosObra.map((p) => [p.ordem, p]))
-  const linhaVazia = (id, nome, mes) => ({ id, nome, mes, itens: {}, total: 0, semQuantidade: 0 })
+  const linhaVazia = (id, nome, mes, pavimentoObraId = null) => ({ id, nome, mes, pavimentoObraId, itens: {}, total: 0, semQuantidade: 0 })
   const terreo = indiceDoTerreo(modelo.pavimentos)
 
   const linhas = modelo.pavimentos.map((pi, i) => {
     const daObra = porOrdem[i - terreo]
     const fins = frentesObra.filter((f) => daObra && f.pavimento_id === daObra.id && f.fim_previsto).map((f) => f.fim_previsto).sort()
-    return linhaVazia(pi.id, pi.nome, fins.length ? fins.at(-1).slice(0, 7) : null)
+    return linhaVazia(pi.id, pi.nome, fins.length ? fins.at(-1).slice(0, 7) : null, daObra?.id ?? null)
   })
   const semPavimento = linhaVazia(null, 'Sem pavimento no IFC', null)
   const porId = Object.fromEntries(linhas.map((l) => [l.id, l]))

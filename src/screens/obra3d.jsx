@@ -9,8 +9,9 @@ import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
+import { registrosPorPeca } from '../lib/mdo.js'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
-import { calcularOrcamento, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
+import { calcularOrcamento, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, UNIDADE_DA_MEDIDA, UNIDADES_COM_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
 import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
 import { montarOrcamento4D, TIPOS } from '../lib/orcamento4d.js'
 import {
@@ -67,7 +68,6 @@ export function Obra3D({ goto }) {
     apagarTarefa: async (uid) => { const r = await apagarTarefaDoCronograma(uid); if (r.erro) return avisar(r.erro); avisar('Tarefa apagada'); recarregar() },
     comecarOrcamento: (porTipo) => ler(comecarOrcamentoModelo({ porTipo }), () => avisar(porTipo ? 'Orçamento começado com um item por tipo de peça' : 'Orçamento vazio começado: toque numa peça para criar o primeiro item')),
     salvarItem: async (id, dados, opcoes) => {
-      if (!id && !(await obterOrcamentoModelo()).data) await comecarOrcamentoModelo()
       const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
@@ -538,7 +538,7 @@ function FichaDaPeca({ abaInicial, sel, elemento, modelo, precos, nomePav, proje
           {elemento?.guid && (
             <>
               <p className="rotulo" style={{ margin: '18px 0 6px' }}>Medidas da peça (valem no orçamento)</p>
-              <MedidasDaPeca elemento={elemento} manual={doApp?.medidas ?? {}} unidades={['m³', 'm²', 'm']} carga={carga} />
+              <MedidasDaPeca elemento={elemento} manual={doApp?.medidas ?? {}} unidades={UNIDADES_COM_MEDIDA} carga={carga} />
             </>
           )}
           <ParametrosEditaveis params={params} edicoes={doApp?.parametros ?? {}} guid={elemento?.guid ?? null} carga={carga} />
@@ -579,7 +579,7 @@ function FichaDaPeca({ abaInicial, sel, elemento, modelo, precos, nomePav, proje
 
       {aba === 'medicao' && (
         <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios ?? []}
-          registros={(execucoes ?? []).filter((x) => x.guid === elemento.guid)} aoSalvar={carga.mdoSalva} />
+          registros={registrosPorPeca(execucoes ?? [])[elemento.guid] ?? []} aoSalvar={carga.mdoSalva} />
       )}
     </Folha>
   )
@@ -932,11 +932,10 @@ function OrcamentoDaPeca({ elemento, modelo, orcamento, carga, focado = false })
 // digitar outro. Vazio volta ao do IFC.
 function MedidasDaPeca({ elemento, manual, unidades, carga }) {
   const usadas = [...new Set(['m³', ...unidades].map(medidaDaUnidade).filter(Boolean))]
-  const unidadeDe = { volume: 'm³', area: 'm²', comprimento: 'm' }
   return (
     <div className="o3d-datas" style={{ marginBottom: 8 }}>
-      {usadas.map((m) => <CampoMedida key={`${m}-${manual[m] ?? ''}`} nome={NOME_MEDIDA[m]} unidade={unidadeDe[m]} doIfc={elemento[m]} manual={manual[m]}
-        salvar={(v) => carga.salvarMedida(elemento.guid, unidadeDe[m], v)} />)}
+      {usadas.map((m) => <CampoMedida key={`${m}-${manual[m] ?? ''}`} nome={NOME_MEDIDA[m]} unidade={UNIDADE_DA_MEDIDA[m]} doIfc={elemento[m]} manual={manual[m]}
+        salvar={(v) => carga.salvarMedida(elemento.guid, UNIDADE_DA_MEDIDA[m], v)} />)}
     </div>
   )
 }

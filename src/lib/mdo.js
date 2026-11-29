@@ -13,6 +13,8 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/
 
 export const SERVICOS = ['Armação', 'Concretagem', 'Execução']
 const FEITO = { 'Armação': 'Armada', 'Concretagem': 'Concretada', 'Execução': 'Concluída' }
+// Texto da caixa de marcar "terminou" de cada serviço, na ficha.
+export const ROTULO_CONCLUIDO = { 'Armação': 'Armação concluída', 'Concretagem': 'Peça concretada', 'Execução': 'Peça concluída' }
 // Concreto armado tem armação e concretagem; parede, porta, janela… têm execução.
 export const servicosDaPeca = (elemento) => (DE_CONCRETO.has(elemento?.tipo) ? ['Armação', 'Concretagem'] : ['Execução'])
 export const servicoDoRegistro = (x, elemento) => x.servico ?? (DE_CONCRETO.has(elemento?.tipo) ? 'Concretagem' : 'Execução')
@@ -113,8 +115,8 @@ export function linhasDoRelatorio(execucoes, elementos, funcionarios, nomePav, {
 // A peça armada e concretada no mesmo período aparece em duas linhas, mas conta uma vez.
 export function totaisDoRelatorio(linhas) {
   const quantidades = {}
-  const vistas = new Set()
-  for (const l of linhas) if (l.quantidade != null && !vistas.has(l.guid) && vistas.add(l.guid)) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
+  const umaPorPeca = [...new Map(linhas.map((l) => [l.guid, l])).values()]
+  for (const l of umaPorPeca) if (l.quantidade != null) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
   const pessoas = new Set(linhas.flatMap((l) => l.equipe.map((p) => p.nome)))
   return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size }
 }

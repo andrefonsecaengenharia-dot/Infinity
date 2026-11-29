@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { registrarExecucao } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
-import { pecasIguais, porFuncao, servicoDoRegistro, servicosDaPeca, validarExecucao } from '../lib/mdo.js'
+import { pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao } from '../lib/mdo.js'
 
 // A medição de mão de obra de uma peça: escolhe o serviço (armação, concretagem ou execução),
 // marca a equipe, o início, o término e se o serviço terminou. Usada na ficha da Obra 3D e na MDO.
@@ -22,8 +22,6 @@ export function MedicaoDaPeca({ elemento, modelo, nomePavimento, funcionarios, r
     </>
   )
 }
-
-const FEITO = { 'Armação': 'Armação concluída', 'Concretagem': 'Peça concretada', 'Execução': 'Peça concluída' }
 
 function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, registro, aoSalvar }) {
   const iguais = pecasIguais(modelo.elementos, elemento)
@@ -56,7 +54,7 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
         <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
         <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
       </div>
-      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />{FEITO[servico]}</label>
+      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />{ROTULO_CONCLUIDO[servico]}</label>
 
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Equipe da {servico.toLowerCase()}</p>
       {funcionarios.length === 0 && <p className="sub">Nenhum funcionário cadastrado nesta obra.</p>}

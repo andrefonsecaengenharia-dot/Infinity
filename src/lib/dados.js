@@ -10,7 +10,7 @@ import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, troc
 import { apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { SERVICOS, validarExecucao } from './mdo.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
-import { itensPorTipo, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
+import { itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { precosPadrao } from './orcamento4d.js'
 import { conferirBoletim } from './medicoes.js'
@@ -772,6 +772,7 @@ const orcamentosModelo = {}
 const itemDaObra = (id) => orcamentosModelo[obraAtualId]?.itens.find((it) => it.id === id)
 
 export function obterOrcamentoModelo() {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
   const o = orcamentosModelo[obraAtualId]
@@ -781,6 +782,7 @@ export function obterOrcamentoModelo() {
 
 // porTipo: começa com um item por tipo de peça do IFC, já ligado às peças. Senão, vazio.
 export function comecarOrcamentoModelo({ porTipo = false } = {}) {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
   if (orcamentosModelo[obraAtualId]) return falha('Esta obra já tem um orçamento pelo modelo.')
@@ -790,16 +792,18 @@ export function comecarOrcamentoModelo({ porTipo = false } = {}) {
 }
 
 // Cria (id nulo) ou edita um item. guids: peças que entram no item, sem sair dos itens que já tinham.
+// Sem orçamento ainda, o primeiro item criado começa um vazio (a peça tocada no 3D já vira item).
 export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
-  const o = orcamentosModelo[obraAtualId]
-  if (!o) return falha('Comece o orçamento pelo modelo antes.')
+  if (!orcamentosModelo[obraAtualId] && id) return falha('Item não encontrado no orçamento.')
+  const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
   const invalidos = validarItem(dados)
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
   if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
   const { material, maoDeObra } = precosDoItem(dados)
-  const avulsa = String(dados.quantidadeAvulsa ?? '').trim() === '' ? 0 : precosDoItem({ preco: dados.quantidadeAvulsa }).material
+  const avulsa = String(dados.quantidadeAvulsa ?? '').trim() === '' ? 0 : lerPreco(dados.quantidadeAvulsa)
   const limpo = { codigo: String(dados.codigo ?? '').trim(), descricao: dados.descricao.trim(), unidade: dados.unidade, material, maoDeObra, quantidadeAvulsa: avulsa }
   // Mesmo serviço na mesma unidade é o mesmo item: evita a duplicata do botão clicado duas vezes.
   const repetido = o.itens.find((it) => it.id !== id && it.unidade === limpo.unidade && it.descricao.toLowerCase() === limpo.descricao.toLowerCase())
@@ -819,6 +823,7 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
 }
 
 export function apagarItemOrcamento(id) {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
   const o = orcamentosModelo[obraAtualId]
@@ -830,6 +835,7 @@ export function apagarItemOrcamento(id) {
 
 // Itens de uma peça (troca a lista). [] = a peça fica fora do orçamento.
 export function ligarPecaOrcamento(guid, itemIds) {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
   const o = orcamentosModelo[obraAtualId]
@@ -887,12 +893,13 @@ export function salvarMedidaPeca(guid, unidade, valor) {
   const m = medidaDaUnidade(unidade)
   if (!m) return falha('Essa unidade não tem medida no modelo.')
   const vazio = String(valor ?? '').trim() === ''
-  const n = vazio ? null : lerPreco(valor)
+  const n = vazio ? null : lerMedida(valor)
   if (!vazio && (!Number.isFinite(n) || n < 0)) return falha(`${NOME_MEDIDA[m]}: um número igual ou maior que zero.`)
   return mexerNaPeca(guid, (p) => { if (vazio) delete p.medidas[m]; else p.medidas[m] = n })
 }
 
 export function removerOrcamentoModelo() {
+  if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
   delete orcamentosModelo[obraAtualId]

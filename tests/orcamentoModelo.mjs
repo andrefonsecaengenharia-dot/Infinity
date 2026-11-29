@@ -1,6 +1,6 @@
 // Orçamento construído pelo modelo: itens ligados às peças, quantidade do IFC.
 import { readFileSync } from 'node:fs'
-import { calcularOrcamento, comMedidas, itensDaPeca, itensPorTipo, lerPreco, medidaDaUnidade, precosDoItem, precoUnitario, quantidadeNaUnidade, sugestaoDeItem, validarItem } from '../src/lib/orcamentoModelo.js'
+import { calcularOrcamento, comMedidas, itensDaPeca, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, precosDoItem, precoUnitario, quantidadeNaUnidade, sugestaoDeItem, validarItem } from '../src/lib/orcamentoModelo.js'
 import { custoAteData, custoPorTarefa } from '../src/lib/project.js'
 import { lerIfc } from '../src/lib/ifc.js'
 import { montarOrcamento4D, precosPadrao } from '../src/lib/orcamento4d.js'
@@ -21,6 +21,10 @@ const laje = modelo.elementos.find((e) => e.tipo === 'laje' && e.pavimentoId ===
 conferir('quantidade na unidade do item', [quantidadeNaUnidade(pilar, 'm³'), quantidadeNaUnidade(pilar, 'un'), quantidadeNaUnidade(pilar, 'kg')], [pilar.volume, 1, null])
 conferir('preço no jeito brasileiro e no do campo de número', [lerPreco('1.850,50'), lerPreco('1850.5'), lerPreco(''), lerPreco(12)], [1850.5, 1850.5, NaN, 12])
 conferir('ponto de milhar sem vírgula não vira centavo (achado da revisão)', [lerPreco('1.850'), lerPreco('12.500.000'), lerPreco('1.85'), lerPreco('0.5')], [1850, 12500000, 1.85, 0.5])
+conferir('zero à esquerda não é ponto de milhar (achado da revisão)', [lerPreco('0.125'), lerPreco('0.500'), lerPreco('2.500')], [0.125, 0.5, 2500])
+conferir('medida da peça: ponto e vírgula são decimal (1.250 m³ não vira 1250)', [lerMedida('1.250'), lerMedida('1,25'), lerMedida('0.125'), lerMedida('1.000,5'), lerMedida('')], [1.25, 1.25, 0.125, 1000.5, NaN])
+const { formatarPreco } = await import('../src/lib/formato.js')
+conferir('preço unitário com centavos', [formatarPreco(1200.5).replace(/\s/g, ' '), formatarPreco(null), formatarPreco(NaN)], ['R$ 1.200,50', '—', '—'])
 conferir('item válido com material e mão de obra', validarItem({ descricao: 'Concreto', unidade: 'm³', material: '450', maoDeObra: '120,50' }), {})
 conferir('só material (mão de obra vazia vale zero)', [validarItem({ descricao: 'Concreto', unidade: 'm³', material: '450', maoDeObra: '' }), precoUnitario({ material: '450', maoDeObra: '' })], [{}, 450])
 conferir('item sem descrição, unidade errada, preços negativos, quantidade errada', Object.keys(validarItem({ descricao: '', unidade: 'xx', material: '-1', maoDeObra: 'abc', quantidadeAvulsa: '-2' })).sort(), ['descricao', 'maoDeObra', 'material', 'quantidadeAvulsa', 'unidade'])
@@ -80,6 +84,9 @@ const dados = await import('../src/lib/dados.js')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data); dados.definirObraAtual('o1')
 conferir('equipe de campo não vê o orçamento', (await dados.obterOrcamentoModelo()).erro, 'Só o engenheiro vê o orçamento.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
+const primeiro = await dados.salvarItemOrcamento(null, { descricao: 'Primeiro', unidade: 'un', material: '1' })
+conferir('o primeiro item, sem orçamento, começa um vazio', [primeiro.erro, primeiro.data?.orcamento.itens.length], [null, 1])
+conferir('editar item sem orçamento é recusado', (await dados.removerOrcamentoModelo(), (await dados.salvarItemOrcamento('x', { descricao: 'X', unidade: 'un', material: '1' })).erro), 'Item não encontrado no orçamento.')
 conferir('por tipo sem IFC avisa', (await dados.comecarOrcamentoModelo({ porTipo: true })).erro, 'Carregue o IFC antes.')
 await dados.importarIfc(readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'), 'exemplo.ifc')
 conferir('começa com um item por tipo', (await dados.comecarOrcamentoModelo({ porTipo: true })).data.itens.length, 8)
@@ -95,6 +102,7 @@ const porTipoEditado = (await dados.salvarItemOrcamento('it-laje', { descricao: 
 conferir('editar um item do começo rápido', [porTipoEditado.material, porTipoEditado.maoDeObra, porTipoEditado.preco], [1500, 200, undefined])
 conferir('volume à mão na camada de dados', (await dados.salvarMedidaPeca(laje.guid, 'm³', '12,5')).data[laje.guid].medidas, { volume: 12.5 })
 conferir('o orçamento enxerga o volume à mão', (await dados.obterOrcamentoModelo()).data.medidas[laje.guid], { volume: 12.5 })
+conferir('volume "1.250" é 1,25 m³ (achado da revisão)', (await dados.salvarMedidaPeca(laje.guid, 'm³', '1.250')).data[laje.guid].medidas.volume, 1.25)
 conferir('volume inválido é recusado', (await dados.salvarMedidaPeca(laje.guid, 'm³', '-1')).erro, 'Volume: um número igual ou maior que zero.')
 conferir('kg não tem medida no modelo', (await dados.salvarMedidaPeca(laje.guid, 'kg', '10')).erro, 'Essa unidade não tem medida no modelo.')
 conferir('campo vazio volta para o volume do IFC', (await dados.obterOrcamentoModelo(), await dados.salvarMedidaPeca(laje.guid, 'm³', ''), (await dados.obterOrcamentoModelo()).data.medidas[laje.guid]), undefined)

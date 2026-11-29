@@ -7,6 +7,16 @@ import { TIPOS } from './orcamento4d.js'
 export const UNIDADES_ITEM = ['m³', 'm²', 'm', 'un', 'kg', 'vb']
 const MEDIDA = { 'm³': 'volume', 'm²': 'area', m: 'comprimento' }
 export const NOME_MEDIDA = { volume: 'Volume', area: 'Área', comprimento: 'Comprimento' }
+export const UNIDADE_DA_MEDIDA = { volume: 'm³', area: 'm²', comprimento: 'm' }
+export const UNIDADES_COM_MEDIDA = Object.keys(MEDIDA)
+
+// Medida da peça (volume, área, comprimento): "1,25" e "1.25" são 1,25. Sem ponto de milhar,
+// porque uma peça não tem milhares de m³ e "1.250" digitado quer dizer 1,25 (achado da revisão).
+export function lerMedida(v) {
+  const s = String(v ?? '').trim()
+  if (s === '') return NaN
+  return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s)
+}
 // Qual medida da peça a unidade usa (m³ → volume); null para un, kg e verba.
 export const medidaDaUnidade = (unidade) => MEDIDA[unidade] ?? null
 
@@ -28,7 +38,8 @@ export function lerPreco(v) {
   const s = String(v ?? '').trim()
   if (s === '') return NaN
   if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'))
-  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ''))
+  // "0.125" não é milhar: ninguém escreve assim querendo cento e vinte e cinco.
+  if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ''))
   return Number(s)
 }
 // Campo de preço vazio vale zero (item só de material ou só de mão de obra).

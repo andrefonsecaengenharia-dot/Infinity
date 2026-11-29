@@ -16,7 +16,7 @@ export const TELAS_POR_PERFIL = {
 }
 
 const ACOES = {
-  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade', 'marcar_planta', 'gerenciar_plantas', 'alocar_mdo'],
+  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade', 'marcar_planta', 'gerenciar_plantas', 'alocar_mdo', 'editar_modelo'],
   campo: ['lancar_diario', 'movimentar_estoque', 'concluir_tarefa', 'registrar_qualidade', 'marcar_planta'],
   cliente: [],
 }

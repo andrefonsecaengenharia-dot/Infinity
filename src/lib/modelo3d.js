@@ -51,6 +51,41 @@ export function parametrosDoElemento(ficha) {
   return { tipo: ficha.tipo, atributos: ficha.atributos, conjuntos }
 }
 
+// ── Parâmetros editados no app ──
+// O IFC não muda (a forma fica no Revit): o que o engenheiro corrige ou acrescenta fica guardado
+// por peça, como { "Conjunto::Nome": "valor" }. O conjunto CONJUNTO_APP guarda os parâmetros novos.
+export const CONJUNTO_APP = 'Acrescentados no app'
+export const chaveParametro = (conjunto, nome) => `${conjunto}::${nome}`
+
+export function validarParametro({ nome, valor }) {
+  const n = String(nome ?? '').trim()
+  if (!n) return 'Dê um nome ao parâmetro.'
+  if (n.length > 80) return 'Nome do parâmetro: até 80 letras.'
+  if (n.includes('::')) return 'O nome do parâmetro não pode ter "::".'
+  if (String(valor ?? '').length > 500) return 'Valor: até 500 letras.'
+  return null
+}
+
+// Os grupos de parâmetros (como o painel mostra) com as edições por cima. Cada item ganha
+// { chave, editado, valorIfc }; os acrescentados vêm num grupo próprio, no fim.
+export function parametrosComEdicoes(grupos, edicoes = {}) {
+  const usadas = new Set()
+  const comEdicao = grupos.map((g) => ({
+    ...g,
+    itens: g.itens.map((it) => {
+      const chave = chaveParametro(g.nome, it.original ?? it.nome)
+      if (!(chave in edicoes)) return { ...it, chave, editado: false, valorIfc: it.valor }
+      usadas.add(chave)
+      return { ...it, chave, editado: true, valorIfc: it.valor, valor: edicoes[chave] }
+    }),
+  }))
+  const novos = Object.entries(edicoes)
+    .filter(([k]) => k.startsWith(`${CONJUNTO_APP}::`) && !usadas.has(k))
+    .map(([k, v]) => ({ nome: k.slice(CONJUNTO_APP.length + 2), original: null, valor: v, chave: k, editado: true, valorIfc: null }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  return novos.length ? [...comEdicao, { nome: CONJUNTO_APP, origem: 'app', itens: novos }] : comEdicao
+}
+
 // O que o painel mostra do elemento clicado. `elemento` vem do lerIfc; null quando o
 // IFC tem a peça, mas ela não entra no orçamento (móvel, espaço, peça de outro tipo).
 export function fichaDoElemento(elemento, { precos, nomePavimento, verValores }) {

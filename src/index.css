@@ -485,3 +485,4 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .legenda li { list-style: none; }
 .o3d-secao { margin-top: 22px; border-top: 1px solid var(--linha); padding-top: 8px; }
 .o3d-secao > summary { cursor: pointer; font-weight: 600; color: var(--destaque); min-height: 40px; display: flex; align-items: center; }
+.o3d-item .o3d-tarefa { padding: 10px 8px 14px; background: var(--papel-2); border-radius: 0 0 8px 8px; }

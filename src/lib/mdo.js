@@ -1,6 +1,7 @@
 // MDO (mão de obra) por peça do modelo: quem fez cada elemento do IFC, de quando a quando,
 // e se a peça já foi concretada/concluída. A peça é o GlobalId (não muda quando o Revit exporta
-// de novo). Cada peça tem UM registro de execução: { guid, equipe: [ids], inicio, fim, concluida, por }.
+// de novo). Um registro por peça e por serviço: { guid, servico, equipe: [ids], inicio, fim, concluida, por }.
+// Registro antigo, sem serviço, vale como Concretagem (peça de concreto) ou Execução (o resto).
 // Puras: sem React, sem banco, sem window.
 import { diasEntre } from './datas.js'
 import { quantidadeDoElemento, TIPOS } from './orcamento4d.js'
@@ -9,6 +10,25 @@ export const FUNCOES = ['Pedreiro', 'Armador', 'Carpinteiro', 'Eletricista', 'En
 // Peças de concreto: no relatório aparecem como "Concretada"; as outras, "Concluída".
 const DE_CONCRETO = new Set(['pilar', 'viga', 'laje', 'fundacao', 'escada'])
 const DATA = /^\d{4}-\d{2}-\d{2}$/
+
+export const SERVICOS = ['Armação', 'Concretagem', 'Execução']
+const FEITO = { 'Armação': 'Armada', 'Concretagem': 'Concretada', 'Execução': 'Concluída' }
+// Concreto armado tem armação e concretagem; parede, porta, janela… têm execução.
+export const servicosDaPeca = (elemento) => (DE_CONCRETO.has(elemento?.tipo) ? ['Armação', 'Concretagem'] : ['Execução'])
+export const servicoDoRegistro = (x, elemento) => x.servico ?? (DE_CONCRETO.has(elemento?.tipo) ? 'Concretagem' : 'Execução')
+
+// Situação da peça na MDO: "concluida" quando o último serviço dela (concretagem ou execução)
+// está concluído; "execucao" quando tem algum registro; null sem registro.
+export function situacaoMdo(registros, elemento) {
+  if (!registros?.length) return null
+  const ultimo = servicosDaPeca(elemento).at(-1)
+  return registros.some((x) => servicoDoRegistro(x, elemento) === ultimo && x.concluida) ? 'concluida' : 'execucao'
+}
+export function registrosPorPeca(execucoes) {
+  const r = {}
+  for (const x of execucoes) (r[x.guid] ??= []).push(x)
+  return r
+}
 
 // Funcionários por função, na ordem da lista acima (as outras funções vão para o fim).
 export function porFuncao(funcionarios) {
@@ -28,15 +48,21 @@ export function validarExecucao({ inicio, fim, concluida }) {
   return null
 }
 
-export const equipeDasPecas = (execucoes) => Object.fromEntries(execucoes.map((x) => [x.guid, x.equipe]))
+// Quem trabalhou em cada peça, somando os serviços (armação + concretagem).
+export function equipeDasPecas(execucoes) {
+  const r = {}
+  for (const x of execucoes) r[x.guid] = [...new Set([...(r[x.guid] ?? []), ...x.equipe])]
+  return r
+}
 
 // O que cada funcionário fez: quantas peças e quanto de cada unidade (m³, m², m, un).
 // Peça com 3 pessoas conta inteira para cada uma: é "em quanto trabalhou", não divisão de pagamento.
 export function resumoPorFuncionario(execucoes, elementos, funcionarios) {
   const porGuid = Object.fromEntries(elementos.filter((e) => e.guid).map((e) => [e.guid, e]))
   return funcionarios.map((f) => {
-    const dele = execucoes.filter((x) => x.equipe.includes(f.id) && porGuid[x.guid])
-    return { ...f, pecas: dele.length, quantidades: somarQuantidades(dele.map((x) => porGuid[x.guid])) }
+    // A mesma peça em dois serviços (armou e concretou) conta uma vez.
+    const guids = [...new Set(execucoes.filter((x) => x.equipe.includes(f.id) && porGuid[x.guid]).map((x) => x.guid))]
+    return { ...f, pecas: guids.length, quantidades: somarQuantidades(guids.map((g) => porGuid[g])) }
   }).filter((r) => r.pecas > 0).sort((a, b) => b.pecas - a.pecas || a.nome.localeCompare(b.nome, 'pt-BR'))
 }
 
@@ -72,22 +98,25 @@ export function linhasDoRelatorio(execucoes, elementos, funcionarios, nomePav, {
     .map((x) => {
       const e = porGuid[x.guid]
       const q = quantidadeDoElemento(e)
+      const servico = servicoDoRegistro(x, e)
       return {
-        guid: x.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
+        guid: x.guid, servico, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
         quantidade: q, unidade: TIPOS[e.tipo]?.unidade ?? 'un',
-        situacao: x.concluida ? (DE_CONCRETO.has(e.tipo) ? 'Concretada' : 'Concluída') : 'Em execução',
+        situacao: x.concluida ? FEITO[servico] ?? 'Concluída' : 'Em execução',
         equipe: x.equipe.map((id) => porId[id]).filter(Boolean).map((f) => ({ nome: f.nome, funcao: f.funcao })),
         inicio: x.inicio, fim: x.fim, dias: x.fim ? diasEntre(x.inicio, x.fim) + 1 : null,
       }
     })
-    .sort((a, b) => String(a.fim ?? '9').localeCompare(String(b.fim ?? '9')) || a.andar.localeCompare(b.andar, 'pt-BR', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }))
+    .sort((a, b) => String(a.fim ?? '9').localeCompare(String(b.fim ?? '9')) || a.andar.localeCompare(b.andar, 'pt-BR', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }) || SERVICOS.indexOf(a.servico) - SERVICOS.indexOf(b.servico))
 }
 
+// A peça armada e concretada no mesmo período aparece em duas linhas, mas conta uma vez.
 export function totaisDoRelatorio(linhas) {
   const quantidades = {}
-  for (const l of linhas) if (l.quantidade != null) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
+  const vistas = new Set()
+  for (const l of linhas) if (l.quantidade != null && !vistas.has(l.guid) && vistas.add(l.guid)) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
   const pessoas = new Set(linhas.flatMap((l) => l.equipe.map((p) => p.nome)))
-  return { pecas: linhas.length, quantidades, pessoas: pessoas.size }
+  return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size }
 }
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -97,7 +126,7 @@ const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
 export function htmlRelatorioMedicao({ obra, de, ate, linhas, geradoEm, responsavel }) {
   const t = totaisDoRelatorio(linhas)
   const corpo = linhas.map((l, i) => `<tr>
-<td>${i + 1}</td><td><b>${esc(l.tipo)}</b><br>${esc(l.nome)}</td><td>${esc(l.andar)}</td>
+<td>${i + 1}</td><td><b>${esc(l.tipo)}</b> · ${esc(l.servico)}<br>${esc(l.nome)}</td><td>${esc(l.andar)}</td>
 <td class="n">${l.quantidade == null ? '—' : `${l.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${esc(l.unidade)}`}</td>
 <td>${esc(l.situacao)}</td>
 <td>${l.equipe.map((p) => `${esc(p.nome)} <small>(${esc(p.funcao)})</small>`).join('<br>') || '—'}</td>

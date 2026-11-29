@@ -8,8 +8,9 @@ import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
-import { validarExecucao } from './mdo.js'
-import { itensPorTipo, lerPreco, validarItem } from './orcamentoModelo.js'
+import { SERVICOS, validarExecucao } from './mdo.js'
+import { chaveParametro, validarParametro } from './modelo3d.js'
+import { itensPorTipo, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { precosPadrao } from './orcamento4d.js'
 import { conferirBoletim } from './medicoes.js'
@@ -725,7 +726,7 @@ export function removerProject() {
 
 // ── MDO: quem fez cada peça do modelo, de quando a quando ──
 // Só o engenheiro registra (é dado de medição). No mock fica na memória, por obra, até recarregar.
-// Um registro por peça (GlobalId): { guid, equipe: [ids], inicio, fim, concluida, por }.
+// Um registro por peça (GlobalId) e por serviço: { guid, servico, equipe: [ids], inicio, fim, concluida, por }.
 const execucoes = {}
 const exigirMdo = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'alocar_mdo') ? null : 'Só o engenheiro aloca a mão de obra.')
 
@@ -745,19 +746,21 @@ export function listarExecucoes() {
 
 // Registra a equipe, o início, o término e se a peça foi concluída, numa ou em várias peças
 // (troca o registro anterior). Equipe vazia sem término apaga o registro da peça.
-export function registrarExecucao(guids, funcionarioIds, { inicio, fim = null, concluida = false }) {
+export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim = null, concluida = false }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
   if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
   const daObraIds = new Set(daObra(banco.funcionarios).filter((f) => f.ativo).map((f) => f.id))
   if (!Array.isArray(funcionarioIds) || funcionarioIds.some((id) => !daObraIds.has(id))) return falha('Funcionário não encontrado nesta obra.')
+  if (!SERVICOS.includes(servico)) return falha('Escolha o serviço (armação, concretagem ou execução).')
   const invalida = validarExecucao({ inicio, fim, concluida })
   if (invalida) return falha(invalida)
   const daObraAtual = (execucoes[obraAtualId] ??= {})
   for (const guid of guids) {
-    if (funcionarioIds.length === 0 && !fim && !concluida) { delete daObraAtual[guid]; continue }
-    daObraAtual[guid] = { guid, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), por: usuarioAtual.nome }
+    const chave = `${guid}|${servico}`
+    if (funcionarioIds.length === 0 && !fim && !concluida) { delete daObraAtual[chave]; continue }
+    daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), por: usuarioAtual.nome }
   }
   return ok(copia(Object.values(daObraAtual)))
 }
@@ -771,7 +774,9 @@ const itemDaObra = (id) => orcamentosModelo[obraAtualId]?.itens.find((it) => it.
 export function obterOrcamentoModelo() {
   const erro = exigirValores()
   if (erro) return falha(erro)
-  return ok(orcamentosModelo[obraAtualId] ? copia(orcamentosModelo[obraAtualId]) : null)
+  const o = orcamentosModelo[obraAtualId]
+  // As medidas digitadas à mão (dados da peça) entram na conta do orçamento.
+  return ok(o ? copia({ ...o, medidas: medidasDaObra() }) : null)
 }
 
 // porTipo: começa com um item por tipo de peça do IFC, já ligado às peças. Senão, vazio.
@@ -793,7 +798,9 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
   const invalidos = validarItem(dados)
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
   if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
-  const limpo = { codigo: String(dados.codigo ?? '').trim(), descricao: dados.descricao.trim(), unidade: dados.unidade, preco: lerPreco(dados.preco) }
+  const { material, maoDeObra } = precosDoItem(dados)
+  const avulsa = String(dados.quantidadeAvulsa ?? '').trim() === '' ? 0 : precosDoItem({ preco: dados.quantidadeAvulsa }).material
+  const limpo = { codigo: String(dados.codigo ?? '').trim(), descricao: dados.descricao.trim(), unidade: dados.unidade, material, maoDeObra, quantidadeAvulsa: avulsa }
   // Mesmo serviço na mesma unidade é o mesmo item: evita a duplicata do botão clicado duas vezes.
   const repetido = o.itens.find((it) => it.id !== id && it.unidade === limpo.unidade && it.descricao.toLowerCase() === limpo.descricao.toLowerCase())
   if (repetido) return falha(`Já existe o item "${repetido.descricao}" em ${repetido.unidade}. Use "Pôr num item que já existe".`)
@@ -802,6 +809,7 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
     item = itemDaObra(id)
     if (!item) return falha('Item não encontrado no orçamento.')
     Object.assign(item, limpo)
+    delete item.preco // item antigo, de preço único: agora vale material + mão de obra
   } else {
     item = { id: `it-${crypto.randomUUID()}`, ...limpo }
     o.itens.push(item)
@@ -830,6 +838,58 @@ export function ligarPecaOrcamento(guid, itemIds) {
   if (!Array.isArray(itemIds) || itemIds.some((id) => !itemDaObra(id))) return falha('Item não encontrado no orçamento.')
   o.pecas[guid] = [...new Set(itemIds)]
   return ok(copia(o))
+}
+
+// ── Dados da peça editados no app ──
+// O IFC é só lido. Parâmetros corrigidos ou acrescentados e medidas digitadas à mão (volume,
+// área, comprimento) ficam por peça (GlobalId): { parametros: { "Conjunto::Nome": valor }, medidas }.
+// Só o engenheiro edita. No mock fica na memória, por obra, até recarregar.
+const pecasDoApp = {}
+const exigirEdicaoPeca = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'editar_modelo') ? null : 'Só o engenheiro edita os dados das peças.')
+const medidasDaObra = () => Object.fromEntries(Object.entries(pecasDoApp[obraAtualId] ?? {}).filter(([, p]) => Object.keys(p.medidas ?? {}).length).map(([g, p]) => [g, p.medidas]))
+function mexerNaPeca(guid, mudar) {
+  const daObra = (pecasDoApp[obraAtualId] ??= {})
+  const p = daObra[guid] ?? { parametros: {}, medidas: {} }
+  mudar(p)
+  if (Object.keys(p.parametros).length || Object.keys(p.medidas).length) daObra[guid] = p
+  else delete daObra[guid]
+  return ok(copia(daObra))
+}
+
+export function obterDadosDasPecas() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirContexto()
+  if (erro) return falha(erro)
+  return ok(copia(pecasDoApp[obraAtualId] ?? {}))
+}
+
+// Parâmetro corrigido (conjunto do IFC) ou novo (CONJUNTO_APP). Valor null apaga a edição:
+// o parâmetro do IFC volta ao valor original e o acrescentado some.
+export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirEdicaoPeca()
+  if (erro) return falha(erro)
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!String(conjunto ?? '').trim()) return falha('Parâmetro inválido.')
+  const invalido = validarParametro({ nome, valor })
+  if (invalido) return falha(invalido)
+  const chave = chaveParametro(String(conjunto).trim(), String(nome).trim())
+  return mexerNaPeca(guid, (p) => { if (valor == null) delete p.parametros[chave]; else p.parametros[chave] = String(valor).trim() })
+}
+
+// Medida da peça digitada à mão (volume para m³, área para m², comprimento para m), por cima
+// da do IFC; vale no orçamento. Valor vazio volta para a do IFC.
+export function salvarMedidaPeca(guid, unidade, valor) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirEdicaoPeca()
+  if (erro) return falha(erro)
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  const m = medidaDaUnidade(unidade)
+  if (!m) return falha('Essa unidade não tem medida no modelo.')
+  const vazio = String(valor ?? '').trim() === ''
+  const n = vazio ? null : lerPreco(valor)
+  if (!vazio && (!Number.isFinite(n) || n < 0)) return falha(`${NOME_MEDIDA[m]}: um número igual ou maior que zero.`)
+  return mexerNaPeca(guid, (p) => { if (vazio) delete p.medidas[m]; else p.medidas[m] = n })
 }
 
 export function removerOrcamentoModelo() {

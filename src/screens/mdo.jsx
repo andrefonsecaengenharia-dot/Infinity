@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Estados, Folha, useCarregar, useAviso, Vazio } from '../components/index.jsx'
-import { buscarVarios, listarExecucoes, listarFuncionarios, obterArquivoIfc, obterModeloIfc, registrarExecucao } from '../lib/dados.js'
+import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
+import { buscarVarios, listarExecucoes, listarFuncionarios, obterArquivoIfc, obterModeloIfc } from '../lib/dados.js'
 import { formatarData, hojeISO } from '../lib/datas.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, estaVisivel, fichaDoElemento } from '../lib/modelo3d.js'
 import {
-  htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, resumoPorFuncionario, textoQuantidades, totaisDoRelatorio, validarExecucao,
+  htmlRelatorioMedicao, linhasDoRelatorio, registrosPorPeca, resumoPorFuncionario, situacaoMdo, textoQuantidades, totaisDoRelatorio,
 } from '../lib/mdo.js'
 import { SITUACOES } from '../lib/obra3d.js'
 
@@ -42,10 +43,11 @@ function Mdo3D({ data, recarregar, usuario }) {
   const porId = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, e]))
   const pavimentoDe = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, e.pavimentoId]))
   const nomePav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome]))
-  const registroDe = Object.fromEntries(data.execucoes.map((x) => [x.guid, x]))
+  const registrosDe = registrosPorPeca(data.execucoes)
+  const situacaoDe = (e) => situacaoMdo(registrosDe[e?.guid], e)
   const resumo = resumoPorFuncionario(data.execucoes, data.modelo.elementos, data.funcionarios)
-  const doAndar = data.modelo.elementos.filter((e) => registroDe[e.guid] && (!pavimentoId || e.pavimentoId === pavimentoId))
-  const concluidas = doAndar.filter((e) => registroDe[e.guid].concluida).length
+  const doAndar = data.modelo.elementos.filter((e) => situacaoDe(e) && (!pavimentoId || e.pavimentoId === pavimentoId))
+  const concluidas = doAndar.filter((e) => situacaoDe(e) === 'concluida').length
 
   useEffect(() => {
     let vivo = true
@@ -77,9 +79,9 @@ function Mdo3D({ data, recarregar, usuario }) {
   // Concluída em verde, em execução em azul.
   useEffect(() => {
     viz.current?.pintar((id) => {
-      const r = registroDe[porId[id]?.guid]
-      if (!r) return null
-      return { cor: r.concluida ? COR_CONCLUIDA : COR_EXECUCAO, opacidade: 1 }
+      const s = situacaoDe(porId[id])
+      if (!s) return null
+      return { cor: s === 'concluida' ? COR_CONCLUIDA : COR_EXECUCAO, opacidade: 1 }
     })
   }, [estado, data])
   useEffect(() => { viz.current?.selecionar(sel) }, [sel, estado])
@@ -105,7 +107,7 @@ function Mdo3D({ data, recarregar, usuario }) {
         {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
         {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D.</p>}
       </div>
-      <p className="sub">Toque numa peça para registrar quem fez, o início, o término e se foi concretada.</p>
+      <p className="sub">Toque numa peça para registrar, por serviço (armação, concretagem), quem fez, o início, o término e se terminou. A peça fica verde quando é concretada.</p>
 
       <h2>Quem está em quê</h2>
       {resumo.length === 0
@@ -122,7 +124,7 @@ function Mdo3D({ data, recarregar, usuario }) {
         )}
 
       {sel && porId[sel] && (
-        <FichaMdo elemento={porId[sel]} nomePav={nomePav} modelo={data.modelo} funcionarios={data.funcionarios} registro={registroDe[porId[sel].guid]}
+        <FichaMdo elemento={porId[sel]} nomePav={nomePav} modelo={data.modelo} funcionarios={data.funcionarios} registros={registrosDe[porId[sel].guid] ?? []}
           aoFechar={() => setSel(null)} aoSalvar={(msg) => { avisar(msg); setSel(null); recarregar() }} />
       )}
       {relatorio && <GerarRelatorio data={data} nomePav={nomePav} usuario={usuario} avisar={avisar} aoFechar={() => setRelatorio(false)} />}
@@ -130,61 +132,15 @@ function Mdo3D({ data, recarregar, usuario }) {
   )
 }
 
-function FichaMdo({ elemento, nomePav, modelo, funcionarios, registro, aoFechar, aoSalvar }) {
+function FichaMdo({ elemento, nomePav, modelo, funcionarios, registros, aoFechar, aoSalvar }) {
   const ficha = fichaDoElemento(elemento, { precos: {}, nomePavimento: nomePav[elemento.pavimentoId], verValores: false })
-  const iguais = pecasIguais(modelo.elementos, elemento)
-  const [marcados, setMarcados] = useState(new Set(registro?.equipe ?? []))
-  const [inicio, setInicio] = useState(registro?.inicio ?? hojeISO())
-  const [fim, setFim] = useState(registro?.fim ?? '')
-  const [concluida, setConcluida] = useState(registro?.concluida ?? false)
-  const [todas, setTodas] = useState(false)
-  const [erro, setErro] = useState(null)
-  const [salvando, setSalvando] = useState(false)
-  const alternar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-
-  async function salvar() {
-    const invalido = validarExecucao({ inicio, fim, concluida })
-    if (invalido) return setErro(invalido)
-    if (salvando) return
-    setSalvando(true)
-    const guids = todas ? iguais.map((e) => e.guid) : [elemento.guid]
-    const r = await registrarExecucao(guids, [...marcados], { inicio, fim: fim || null, concluida })
-    setSalvando(false)
-    if (r.erro) return setErro(r.erro)
-    aoSalvar(`Registro salvo em ${guids.length} ${guids.length === 1 ? 'peça' : 'peças'}`)
-  }
-
   return (
     <Folha titulo={`${ficha.tipo} · ${ficha.nome}`} aoFechar={aoFechar}>
       <ul className="o3d-contagem">
         <li>Andar<b>{ficha.pavimento}</b></li>
         <li>Quantidade<b>{ficha.quantidade}</b></li>
-        {registro && <li>Registrado por<b>{registro.por}</b></li>}
       </ul>
-      <div className="o3d-datas" style={{ marginTop: 14 }}>
-        <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
-        <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
-      </div>
-      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />
-        Peça {['pilar', 'viga', 'laje', 'fundacao', 'escada'].includes(elemento.tipo) ? 'concretada' : 'concluída'}</label>
-
-      <p className="rotulo" style={{ margin: '18px 0 6px' }}>Equipe que fez esta peça</p>
-      {funcionarios.length === 0 && <p className="sub">Nenhum funcionário cadastrado nesta obra.</p>}
-      {porFuncao(funcionarios).map((g) => (
-        <fieldset key={g.funcao} className="mdo-funcao">
-          <legend>{g.funcao}</legend>
-          {g.funcionarios.map((f) => (
-            <label key={f.id} className="marcar-linha"><input type="checkbox" checked={marcados.has(f.id)} onChange={() => alternar(f.id)} />{f.nome}<small>{f.empresa}</small></label>
-          ))}
-        </fieldset>
-      ))}
-      {iguais.length > 1 && (
-        <label className="marcar-linha" style={{ marginTop: 10 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
-          Usar o mesmo registro nas {iguais.length} peças iguais ({ficha.tipo.toLowerCase()}) do {ficha.pavimento}</label>
-      )}
-      {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <p className="sub">{marcados.size} {marcados.size === 1 ? 'pessoa marcada' : 'pessoas marcadas'}. Salvar troca o registro anterior da peça.</p>
-      <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+      <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios} registros={registros} aoSalvar={aoSalvar} />
     </Folha>
   )
 }

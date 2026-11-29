@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cabecalho, Estados, Folha, Icone, Parametros, Selo, useCarregar, useAviso } from '../components/index.jsx'
+import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, ligarPecaOrcamento, obterOrcamentoModelo, salvarItemOrcamento, comecarCronogramaNoApp, importarCronogramaPdf, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, importarIfc, importarProject, listarFrentes,
+  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, ligarPecaOrcamento, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, importarIfc, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
 } from '../lib/dados.js'
 import { formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
-import { formatarReais, formatarReaisCurto } from '../lib/formato.js'
+import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
-import { CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, parametrosDoElemento } from '../lib/modelo3d.js'
+import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
+import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
-import { calcularOrcamento, itensDaPeca, lerPreco, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
+import { calcularOrcamento, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
 import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
 import { montarOrcamento4D, TIPOS } from '../lib/orcamento4d.js'
 import {
@@ -26,6 +27,7 @@ export function Obra3D({ goto }) {
   const avisar = useAviso()
   const { carregando, erro, data, recarregar } = useCarregar(() => buscarVarios({
     modelo: obterModeloIfc, texto: obterArquivoIfc, precos: obterPrecos, pavimentos: listarPavimentos, frentes: listarFrentes, cronograma: obterProject, orcamentoModelo: obterOrcamentoModelo,
+    pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes,
   }))
   const [lendo, setLendo] = useState(false)
   const [versao, setVersao] = useState(0) // modelo novo remonta o 3D do zero
@@ -64,8 +66,13 @@ export function Obra3D({ goto }) {
     salvarTarefa: async (uid, dados, opcoes) => { const r = await salvarTarefa(uid, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(uid ? 'Tarefa salva' : 'Tarefa criada'); recarregar() } return r },
     apagarTarefa: async (uid) => { const r = await apagarTarefaDoCronograma(uid); if (r.erro) return avisar(r.erro); avisar('Tarefa apagada'); recarregar() },
     comecarOrcamento: (porTipo) => ler(comecarOrcamentoModelo({ porTipo }), () => avisar(porTipo ? 'Orçamento começado com um item por tipo de peça' : 'Orçamento vazio começado: toque numa peça para criar o primeiro item')),
-    salvarItem: async (id, dados, opcoes) => { const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
+    salvarItem: async (id, dados, opcoes) => {
+      if (!id && !(await obterOrcamentoModelo()).data) await comecarOrcamentoModelo()
+      const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
+    salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
+    salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
+    mdoSalva: (msg) => { avisar(msg); recarregar() },
     ligarPecaOrc: async (guid, ids) => { const r = await ligarPecaOrcamento(guid, ids); if (r.erro) return avisar(r.erro); recarregar() },
     avisar,
   }
@@ -109,6 +116,7 @@ function Painel3D({ data, goto, carga }) {
   const [fichaAberta, setFichaAberta] = useState(false)
   const [conferindo, setConferindo] = useState(false)
   const [tarefaFixa, setTarefaFixa] = useState(null) // modo "ligar várias": cada peça tocada entra ou sai desta tarefa
+  const [itemFixo, setItemFixo] = useState(null) // modo "ligar peças ao item" do orçamento
   const aoTocar = useRef(null)
 
   const orc = montarOrcamento4D({ modelo: data.modelo, precos: data.precos, pavimentosObra: data.pavimentos, frentesObra: data.frentes })
@@ -152,7 +160,13 @@ function Painel3D({ data, goto, carga }) {
   useEffect(() => {
     aoTocar.current = (id, info) => {
       setSel(id ? { id, info } : null)
-      if (id && !tarefaFixa) setFichaAberta(true)
+      if (id && !tarefaFixa && !itemFixo) setFichaAberta(true)
+      if (itemFixo && id) {
+        if (!porId[id]?.guid) return carga.avisar('Esta peça não entra no orçamento (o tipo dela ainda não é reconhecido).')
+        const guid = porId[id].guid
+        const ids = data.orcamentoModelo?.pecas[guid] ?? []
+        return carga.ligarPecaOrc(guid, ids.includes(itemFixo) ? ids.filter((x) => x !== itemFixo) : [...ids, itemFixo])
+      }
       if (!tarefaFixa || !id) return
       if (!porId[id]?.guid) return carga.avisar('Esta peça não entra no 4D/5D (o orçamento não reconhece o tipo dela).')
       const atuais = tarefasDaPeca(ligacoes, id)
@@ -163,14 +177,16 @@ function Painel3D({ data, goto, carga }) {
   // Cada aba pinta o modelo do seu jeito (regras em lib/obra3d.js e lib/project.js).
   // No modo "ligar várias", as peças da tarefa ficam verdes e o resto apaga, para ver o que já entrou.
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
+  const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
-    viz.current?.pintar((id) => (tarefaFixa ? (pecasDaFixa.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+    viz.current?.pintar((id) => (itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : projeto && (aba === 'cronograma' || aba === 'acompanhamento')
       ? estiloPeloProject({ aba, peca: pecas[id], data: dataProj, hoje })
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas })))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo])
   useEffect(() => { viz.current?.selecionar(sel?.id ?? null) }, [sel, estado])
 
   const elemento = sel ? porId[sel.id] : null
@@ -195,6 +211,12 @@ function Painel3D({ data, goto, carga }) {
             </>
           ) : <span className="sub" style={{ margin: 0 }}>Arraste para girar, role ou faça pinça para aproximar, e toque numa peça.</span>}
         </div>
+        {itemFixo && (
+          <div className="o3d-modo" role="status">
+            <span>Ligando peças ao item <b>{data.orcamentoModelo?.itens.find((i) => i.id === itemFixo)?.descricao}</b>: toque numa peça para pôr ou tirar. {guidsDoFixo.size === 0 ? 'Ainda sem peça.' : guidsDoFixo.size === 1 ? 'Em verde, a peça dele.' : `Em verde, as ${guidsDoFixo.size} peças dele.`}</span>
+            <button className="btn" onClick={() => setItemFixo(null)}>Concluir</button>
+          </div>
+        )}
         {tarefaFixa && (
           <div className="o3d-modo" role="status">
             <span>Ligando à tarefa <b>{nomeTarefa[tarefaFixa]}</b>: toque numa peça para pôr ou tirar. Em verde, {pecasDaFixa.size === 1 ? "a peça" : `as ${pecasDaFixa.size} peças`} dela.</span>
@@ -211,7 +233,7 @@ function Painel3D({ data, goto, carga }) {
         {aba === 'orcamento' && (
           <>
             {orcMod
-              ? <AbaOrcamentoModelo orc={orcMod} vista={itemVisto} ver={(id) => { setItemVisto(id); setTarefaVista(null) }} />
+              ? <AbaOrcamentoModelo orc={orcMod} vista={itemVisto} ver={(id) => { setItemVisto(id); setTarefaVista(null) }} carga={carga} fixar={(id) => { setItemFixo(id); setItemVisto(null) }} />
               : <ComecarOrcamento carga={carga} />}
             {projeto && (
               <details className="o3d-secao" open={!orcMod}>
@@ -229,8 +251,8 @@ function Painel3D({ data, goto, carga }) {
           ? <AbaAcompanhamentoProject projeto={projeto} base={data.cronograma.linhaDeBase} ligacoes={ligacoes} pecas={pecas} hoje={hoje} />
           : <AbaAcompanhamento linhas={linhas} pavimentosObra={orc.pavimentos} goto={goto} />)}
       </aside>
-      {fichaAberta && sel && !tarefaFixa && (
-        <FichaDaPeca sel={sel} elemento={elemento} modelo={data.modelo} precos={data.precos} nomePav={nomePav} projeto={projeto} ligacoes={ligacoes} orcamento={data.orcamentoModelo}
+      {fichaAberta && sel && !tarefaFixa && !itemFixo && (
+        <FichaDaPeca key={`${sel.id}-${aba}`} abaInicial={aba === 'orcamento' ? 'orcamento' : aba === 'ifc' ? 'parametros' : 'cronograma'} pecasApp={data.pecasApp} funcionarios={data.funcionarios} execucoes={data.execucoes} sel={sel} elemento={elemento} modelo={data.modelo} precos={data.precos} nomePav={nomePav} projeto={projeto} ligacoes={ligacoes} orcamento={data.orcamentoModelo}
           manual={Boolean(elemento?.guid && data.cronograma?.pecas[elemento.guid])} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga}
           fixar={(uid) => { setTarefaFixa(uid); setFichaAberta(false) }} aoFechar={() => setFichaAberta(false)} />
       )}
@@ -484,30 +506,50 @@ function ConferirLigacao({ projeto, ligacoes, modelo, ajustar, aoFechar }) {
 
 // A janela da peça: tudo o que o IFC sabe dela e as tarefas do cronograma, para editar,
 // criar e ligar ali mesmo. É assim que o cronograma é construído em cima do modelo.
-function FichaDaPeca({ sel, elemento, modelo, precos, nomePav, projeto, ligacoes, orcamento, manual, nomeTarefa, hoje, carga, fixar, aoFechar }) {
+const ABAS_FICHA = { parametros: 'Parâmetros', orcamento: 'Orçamento', cronograma: 'Cronograma', medicao: 'Medição' }
+
+// Ficha da peça tocada no 3D, em abas: os parâmetros (do IFC, editáveis, e os acrescentados),
+// o orçamento, o cronograma e a medição de mão de obra (armação, concretagem…).
+function FichaDaPeca({ abaInicial, sel, elemento, modelo, precos, nomePav, projeto, ligacoes, orcamento, pecasApp, funcionarios, execucoes, manual, nomeTarefa, hoje, carga, fixar, aoFechar }) {
   const ficha = fichaDoElemento(elemento, { precos, nomePavimento: nomePav[elemento?.pavimentoId], verValores: true })
   const params = parametrosDoElemento(modelo.parametros?.[sel.id])
   const titulo = elemento ? `${ficha.tipo} · ${ficha.nome}` : `${sel.info?.classe ?? 'Peça'} · ${sel.info?.nome || 'sem nome'}`
   const atuais = elemento ? tarefasDaPeca(ligacoes, sel.id) : []
   const tarefaDe = Object.fromEntries((projeto?.tarefas ?? []).map((x) => [x.uid, x]))
+  const [aba, setAba] = useState(elemento?.guid ? abaInicial : 'parametros')
+  const doApp = elemento?.guid ? pecasApp?.[elemento.guid] : null
   return (
     <Folha titulo={titulo} aoFechar={aoFechar}>
-      <p className="rotulo" style={{ margin: '4px 0 6px' }}>Do modelo (IFC)</p>
-      {elemento ? (
-        <ul className="o3d-contagem">
-          <li>Pavimento<b>{ficha.pavimento}</b></li>
-          <li>Quantidade<b>{ficha.quantidade}</b></li>
-          {!orcamento && <li>Custo pelo preço do tipo<b>{ficha.valor != null ? formatarReais(ficha.valor) : '—'}</b></li>}
-          <li>Código no IFC (GlobalId)<b className="o3d-guid">{elemento.guid ?? '—'}</b></li>
-        </ul>
-      ) : <p className="sub">Esta peça ({sel.info?.classe ?? 'sem tipo'}) está no IFC, mas não entra no 4D/5D: o orçamento ainda não reconhece o tipo dela.</p>}
-      {params && <Parametros params={params} />}
-
-      {elemento?.guid && <OrcamentoDaPeca elemento={elemento} modelo={modelo} orcamento={orcamento} carga={carga} />}
-
       {elemento?.guid && (
+        <div className="segmentado" role="tablist" aria-label="Ficha da peça" style={{ marginTop: 0 }}>
+          {Object.entries(ABAS_FICHA).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => setAba(id)}>{nome}</button>)}
+        </div>
+      )}
+
+      {aba === 'parametros' && (
         <>
-          <p className="rotulo" style={{ margin: '22px 0 6px' }}>No cronograma{manual ? ' · ligada à mão' : ''}</p>
+          {elemento ? (
+            <ul className="o3d-contagem">
+              <li>Pavimento<b>{ficha.pavimento}</b></li>
+              <li>Quantidade no IFC<b>{ficha.quantidade}</b></li>
+              <li>Código no IFC (GlobalId)<b className="o3d-guid">{elemento.guid ?? '—'}</b></li>
+            </ul>
+          ) : <p className="sub">Esta peça ({sel.info?.classe ?? 'sem tipo'}) está no IFC, mas não entra no 4D/5D: o orçamento ainda não reconhece o tipo dela. Os parâmetros dela só podem ser vistos.</p>}
+          {elemento?.guid && (
+            <>
+              <p className="rotulo" style={{ margin: '18px 0 6px' }}>Medidas da peça (valem no orçamento)</p>
+              <MedidasDaPeca elemento={elemento} manual={doApp?.medidas ?? {}} unidades={['m³', 'm²', 'm']} carga={carga} />
+            </>
+          )}
+          <ParametrosEditaveis params={params} edicoes={doApp?.parametros ?? {}} guid={elemento?.guid ?? null} carga={carga} />
+        </>
+      )}
+
+      {aba === 'orcamento' && <OrcamentoDaPeca elemento={elemento} modelo={modelo} orcamento={orcamento} carga={carga} focado />}
+
+      {aba === 'cronograma' && (
+        <>
+          <p className="rotulo" style={{ margin: '14px 0 6px' }}>No cronograma{manual ? ' · ligada à mão' : ''}</p>
           {!projeto ? (
             <>
               <p className="sub" style={{ marginTop: 0 }}>Esta obra ainda não tem cronograma. Comece um aqui e crie as tarefas tocando nas peças do 3D, ou carregue o PDF/XML do Project em <b>Arquivos</b>.</p>
@@ -534,7 +576,93 @@ function FichaDaPeca({ sel, elemento, modelo, precos, nomePav, projeto, ligacoes
           )}
         </>
       )}
+
+      {aba === 'medicao' && (
+        <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios ?? []}
+          registros={(execucoes ?? []).filter((x) => x.guid === elemento.guid)} aoSalvar={carga.mdoSalva} />
+      )}
     </Folha>
+  )
+}
+
+// Todos os parâmetros da peça: os do IFC (o valor editado fica por cima, com o do IFC ao lado)
+// e os acrescentados no app. O arquivo IFC não muda.
+function ParametrosEditaveis({ params, edicoes, guid, carga }) {
+  const base = params ? [...params.conjuntos, { nome: 'Identificação no IFC', origem: 'atributos', itens: params.atributos }] : []
+  const grupos = parametrosComEdicoes(base.filter((c) => c.itens.length), edicoes)
+  const [editando, setEditando] = useState(null) // chave do parâmetro aberto
+  return (
+    <div className="parametros">
+      <p className="rotulo" style={{ marginTop: 18 }}>Parâmetros</p>
+      {params?.tipo && <p className="sub" style={{ margin: '2px 0 8px' }}>Tipo: <b>{params.tipo}</b></p>}
+      {grupos.length === 0 && <p className="sub">O IFC não traz quantidades nem propriedades para esta peça.</p>}
+      {guid && <p className="sub" style={{ margin: '0 0 8px' }}>Toque em <b>editar</b> para corrigir um valor. O arquivo IFC não muda: a correção fica guardada no app.</p>}
+      {grupos.map((g) => (
+        <details key={g.nome} open={g.origem === 'quantidades' || g.origem === 'app' || g.itens.some((i) => i.editado || i.chave === editando)}>
+          <summary>{g.nome}<span>{g.itens.length}</span></summary>
+          <dl>
+            {g.itens.map((it) => (
+              <div key={it.chave}>
+                <dt>{it.nome}{it.original && <small>{it.original}</small>}</dt>
+                {editando === it.chave
+                  ? <EditarParametro item={it} conjunto={g.nome} guid={guid} carga={carga} novo={g.origem === 'app'} fechar={() => setEditando(null)} />
+                  : (
+                    <dd>{it.valor === '' ? '—' : it.valor}
+                      {it.editado && it.valorIfc != null && <small> · IFC: {it.valorIfc}</small>}
+                      {guid && <button className="link" style={{ marginLeft: 8 }} onClick={() => setEditando(it.chave)}>editar</button>}
+                    </dd>
+                  )}
+              </div>
+            ))}
+          </dl>
+        </details>
+      ))}
+      {guid && <NovoParametro guid={guid} carga={carga} />}
+    </div>
+  )
+}
+
+function EditarParametro({ item, conjunto, guid, carga, novo, fechar }) {
+  const [valor, setValor] = useState(String(item.valor ?? ''))
+  const nome = item.original ?? item.nome
+  async function salvar(v) {
+    const r = await carga.salvarParametro(guid, { conjunto, nome, valor: v })
+    if (!r.erro) fechar()
+  }
+  return (
+    <dd>
+      <input type="text" value={valor} onChange={(e) => setValor(e.target.value)} aria-label={`Valor de ${item.nome}`} style={{ width: '100%' }} autoFocus />
+      <span className="gv-barra" style={{ marginTop: 6 }}>
+        <button className="btn" onClick={() => salvar(valor)}>Salvar</button>
+        <button className="btn leve" onClick={fechar}>Cancelar</button>
+        {item.editado && <button className="link" onClick={() => salvar(null)}>{novo ? 'Apagar parâmetro' : 'Voltar ao do IFC'}</button>}
+      </span>
+    </dd>
+  )
+}
+
+function NovoParametro({ guid, carga }) {
+  const [nome, setNome] = useState('')
+  const [valor, setValor] = useState('')
+  const [erro, setErro] = useState(null)
+  async function criar() {
+    const invalido = validarParametro({ nome, valor })
+    setErro(invalido)
+    if (invalido) return
+    const r = await carga.salvarParametro(guid, { conjunto: CONJUNTO_APP, nome, valor })
+    if (!r.erro) { setNome(''); setValor('') }
+  }
+  return (
+    <details className="o3d-nova" style={{ marginTop: 12 }}>
+      <summary>+ Acrescentar parâmetro</summary>
+      <div className="o3d-datas">
+        <label className="gv-campo" style={{ flex: '1 1 160px' }}>Nome<input type="text" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Fck" aria-invalid={Boolean(erro)} style={{ width: '100%' }} /></label>
+        <label className="gv-campo" style={{ flex: '1 1 160px' }}>Valor<input type="text" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex.: 30 MPa" style={{ width: '100%' }} /></label>
+      </div>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      <p className="sub" style={{ margin: '4px 0 0' }}>Volume, área e comprimento que valem no orçamento ficam em <b>Medidas da peça</b>, acima.</p>
+      <button className="btn" style={{ marginTop: 8 }} onClick={criar}>Acrescentar</button>
+    </details>
   )
 }
 
@@ -709,7 +837,7 @@ function ComecarOrcamento({ carga }) {
   return (
     <section className="o3d-comecar">
       <p className="rotulo" style={{ marginTop: 18 }}>Orçamento pelo modelo</p>
-      <p className="sub" style={{ marginTop: 0 }}>Monte o orçamento em cima do 3D: cada item (serviço, unidade e preço) é ligado às peças, e a quantidade sai do IFC. Toque numa peça para criar ou ligar itens.</p>
+      <p className="sub" style={{ marginTop: 0 }}>Monte o orçamento em cima do 3D: cada item (serviço, unidade, preço do material e da mão de obra) é ligado às peças, e a quantidade sai do IFC. Toque numa peça para criar ou ligar itens.</p>
       <div className="o3d-carregar">
         <button className="btn" onClick={() => carga.comecarOrcamento(true)} disabled={carga.lendo}>Começar com um item por tipo de peça</button>
         <button className="btn leve" onClick={() => carga.comecarOrcamento(false)} disabled={carga.lendo}>Começar vazio</button>
@@ -718,29 +846,51 @@ function ComecarOrcamento({ carga }) {
   )
 }
 
-function AbaOrcamentoModelo({ orc, vista, ver }) {
+// O orçamento na aba lateral: totais de material e de mão de obra, cada item editável ali
+// mesmo (código, serviço, unidade, preços, quantidade fora do modelo) e item novo.
+function AbaOrcamentoModelo({ orc, vista, ver, carga, fixar }) {
   return (
     <>
       <p className="rotulo" style={{ marginTop: 18 }}>Orçamento pelo modelo</p>
       <p className="o3d-total">{formatarReais(orc.total)}</p>
-      <p className="sub" style={{ marginTop: 0 }}>{orc.itens.length} {orc.itens.length === 1 ? 'item' : 'itens'}{orc.pecasSemItem ? ` · ${orc.pecasSemItem} peças ainda sem item` : ' · todas as peças orçadas'}. Toque num item para ver as peças dele; toque numa peça do 3D para criar ou ligar itens.</p>
+      <ul className="o3d-contagem">
+        <li>Material<b>{formatarReais(orc.totalMaterial)}</b></li>
+        <li>Mão de obra<b>{formatarReais(orc.totalMaoDeObra)}</b></li>
+      </ul>
+      <p className="sub">{orc.itens.length} {orc.itens.length === 1 ? 'item' : 'itens'}{orc.pecasSemItem ? ` · ${orc.pecasSemItem} peças ainda sem item` : ' · todas as peças orçadas'}. Toque num item para editar os preços e ver as peças dele no 3D.</p>
       <div className="o3d-lista">
-        {orc.itens.length === 0 && <p className="sub">Nenhum item ainda. Toque numa peça do 3D e crie o primeiro.</p>}
+        {orc.itens.length === 0 && <p className="sub">Nenhum item ainda. Crie o primeiro aqui embaixo ou tocando numa peça do 3D.</p>}
         {orc.itens.map((it) => (
-          <button key={it.id} className="o3d-linha" aria-pressed={vista === it.id} onClick={() => ver(vista === it.id ? null : it.id)}>
-            <span>{it.codigo ? `${it.codigo} · ` : ''}{it.descricao}
-              <small>{it.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {it.unidade} × {formatarReais(lerPreco(it.preco))} · {it.nPecas} {it.nPecas === 1 ? 'peça' : 'peças'}{it.semQuantidade ? ` · ${it.semQuantidade} sem quantidade no IFC` : ''}</small></span>
-            <b>{formatarReais(it.total)}</b>
-          </button>
+          <div key={it.id} className="o3d-item">
+            <button className="o3d-linha" aria-pressed={vista === it.id} aria-expanded={vista === it.id} onClick={() => ver(vista === it.id ? null : it.id)}>
+              <span>{it.codigo ? `${it.codigo} · ` : ''}{it.descricao}
+                <small>{it.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {it.unidade} × {formatarPreco(it.material + it.maoDeObra)} (material {formatarPreco(it.material)} + mão de obra {formatarPreco(it.maoDeObra)}) · {it.nPecas} {it.nPecas === 1 ? 'peça' : 'peças'}{it.semQuantidade ? ` · ${it.semQuantidade} sem quantidade no IFC` : ''}</small></span>
+              <b>{formatarReais(it.total)}</b>
+            </button>
+            {vista === it.id && (
+              <EditorItem key={`${it.id}-${it.descricao}-${it.unidade}-${it.material}-${it.maoDeObra}-${it.quantidadeAvulsa ?? ''}-${it.codigo}`} item={it} carga={carga}
+                resumo={`Do modelo: ${it.quantidadeModelo.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${it.unidade} em ${it.nPecas} ${it.nPecas === 1 ? 'peça' : 'peças'} · total ${formatarReais(it.total)}`}
+                ligar={() => fixar(it.id)} />
+            )}
+          </div>
         ))}
       </div>
       {vista && <button className="btn leve" style={{ marginTop: 10 }} onClick={() => ver(null)}>Mostrar o prédio inteiro</button>}
+      <NovoItem carga={carga} aoCriar={(id) => ver(id)} />
     </>
   )
 }
 
 // Os itens do orçamento desta peça: editar, tirar, ligar a um item que existe ou criar um novo.
-function OrcamentoDaPeca({ elemento, modelo, orcamento, carga }) {
+function OrcamentoDaPeca({ elemento, modelo, orcamento, carga, focado = false }) {
+  if (!orcamento && focado) {
+    return (
+      <>
+        <p className="sub" style={{ marginTop: 8 }}>Esta peça ainda não está no orçamento. Preencha o serviço e os preços por unidade: o orçamento começa com este item.</p>
+        <NovoItem elemento={elemento} modelo={modelo} carga={carga} aberto />
+      </>
+    )
+  }
   if (!orcamento) {
     return (
       <>
@@ -759,9 +909,10 @@ function OrcamentoDaPeca({ elemento, modelo, orcamento, carga }) {
   return (
     <>
       <p className="rotulo" style={{ margin: '22px 0 6px' }}>No orçamento · {formatarReais(total)}</p>
+      <MedidasDaPeca elemento={elemento} manual={orcamento.medidas?.[elemento.guid] ?? {}} unidades={daPeca.map((i) => i.unidade)} carga={carga} />
       {daPeca.length === 0 && <p className="sub" style={{ marginTop: 0 }}>Esta peça ainda não está em nenhum item do orçamento.</p>}
       {daPeca.map((it) => (
-        <EditorItem key={`${it.id}-${it.descricao}-${it.unidade}-${it.preco}-${it.codigo}`} item={it} carga={carga}
+        <EditorItem key={`${it.id}-${it.descricao}-${it.unidade}-${it.material}-${it.maoDeObra}-${it.preco}-${it.quantidadeAvulsa ?? ''}-${it.codigo}`} item={it} carga={carga}
           tirar={() => carga.ligarPecaOrc(elemento.guid, ids.filter((x) => x !== it.id))} />
       ))}
       {orcamento.itens.some((it) => !ids.includes(it.id)) && (
@@ -772,12 +923,47 @@ function OrcamentoDaPeca({ elemento, modelo, orcamento, carga }) {
           </select>
         </label>
       )}
-      <NovoItem elemento={elemento} modelo={modelo} carga={carga} />
+      <NovoItem elemento={elemento} modelo={modelo} carga={carga} aberto={focado && daPeca.length === 0} />
     </>
   )
 }
 
+// Volume (e área/comprimento, se algum item usa) desta peça: vem do IFC e o engenheiro pode
+// digitar outro. Vazio volta ao do IFC.
+function MedidasDaPeca({ elemento, manual, unidades, carga }) {
+  const usadas = [...new Set(['m³', ...unidades].map(medidaDaUnidade).filter(Boolean))]
+  const unidadeDe = { volume: 'm³', area: 'm²', comprimento: 'm' }
+  return (
+    <div className="o3d-datas" style={{ marginBottom: 8 }}>
+      {usadas.map((m) => <CampoMedida key={`${m}-${manual[m] ?? ''}`} nome={NOME_MEDIDA[m]} unidade={unidadeDe[m]} doIfc={elemento[m]} manual={manual[m]}
+        salvar={(v) => carga.salvarMedida(elemento.guid, unidadeDe[m], v)} />)}
+    </div>
+  )
+}
+
+function CampoMedida({ nome, unidade, doIfc, manual, salvar }) {
+  const [valor, setValor] = useState(manual == null ? '' : String(manual).replace('.', ','))
+  const ifc = Number.isFinite(doIfc) ? `${doIfc.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidade}` : 'sem medida'
+  const mudou = valor !== (manual == null ? '' : String(manual).replace('.', ','))
+  return (
+    <label className="gv-campo">{nome} desta peça ({unidade})
+      <input type="text" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder={Number.isFinite(doIfc) ? String(doIfc).replace('.', ',') : 'Digite'} />
+      <small className="sub" style={{ margin: 0 }}>{manual == null ? `Usando o do IFC (${ifc})` : `Digitado à mão · IFC: ${ifc}`}</small>
+      {mudou && <button className="btn" style={{ marginTop: 6 }} onClick={() => salvar(valor)}>Salvar {nome.toLowerCase()}</button>}
+      {manual != null && !mudou && <button className="link" onClick={() => salvar('')}>Voltar ao do IFC</button>}
+    </label>
+  )
+}
+
+// Valor guardado → texto do campo ("1850.5" → "1850,5"; zero e vazio ficam como estão).
+const paraCampo = (v) => (v == null ? '' : String(v).replace('.', ','))
+const formDoItem = (it) => {
+  const p = precosDoItem(it)
+  return { codigo: it.codigo ?? '', descricao: it.descricao, unidade: it.unidade, material: paraCampo(p.material), maoDeObra: paraCampo(p.maoDeObra), quantidadeAvulsa: it.quantidadeAvulsa ? paraCampo(it.quantidadeAvulsa) : '' }
+}
+
 function CamposItem({ form, mudar, erros }) {
+  const unitario = precoUnitario(form)
   return (
     <>
       <div className="o3d-datas">
@@ -786,44 +972,57 @@ function CamposItem({ form, mudar, erros }) {
       </div>
       <div className="o3d-datas">
         <label className="gv-campo">Unidade
-          <select value={form.unidade} onChange={(e) => mudar('unidade', e.target.value)} style={{ width: 100 }}>
+          <select value={form.unidade} onChange={(e) => mudar('unidade', e.target.value)} style={{ width: 90 }}>
             {UNIDADES_ITEM.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </label>
-        <label className="gv-campo">Preço unitário (R$)<input type="text" inputMode="decimal" value={form.preco} onChange={(e) => mudar('preco', e.target.value)} aria-invalid={Boolean(erros.preco)} /></label>
+        <label className="gv-campo">Material (R$ por {form.unidade})<input type="text" inputMode="decimal" value={form.material} onChange={(e) => mudar('material', e.target.value)} aria-invalid={Boolean(erros.material)} placeholder="0,00" /></label>
+        <label className="gv-campo">Mão de obra (R$ por {form.unidade})<input type="text" inputMode="decimal" value={form.maoDeObra} onChange={(e) => mudar('maoDeObra', e.target.value)} aria-invalid={Boolean(erros.maoDeObra)} placeholder="0,00" /></label>
+      </div>
+      <div className="o3d-datas">
+        <label className="gv-campo">Quantidade fora do modelo ({form.unidade})<input type="text" inputMode="decimal" value={form.quantidadeAvulsa} onChange={(e) => mudar('quantidadeAvulsa', e.target.value)} aria-invalid={Boolean(erros.quantidadeAvulsa)} placeholder="Ex.: aço em kg" /></label>
+        <p className="sub" style={{ margin: '0 0 4px', alignSelf: 'flex-end' }}>Preço unitário: <b>{formatarPreco(unitario)}</b></p>
       </div>
       {Object.values(erros)[0] && <p className="erro-campo" role="alert">{Object.values(erros)[0]}</p>}
     </>
   )
 }
 
-function EditorItem({ item, carga, tirar }) {
-  const [form, setForm] = useState({ codigo: item.codigo ?? '', descricao: item.descricao, unidade: item.unidade, preco: String(item.preco).replace('.', ',') })
+// Um item, editável. Na ficha da peça vem com "Tirar desta peça"; na aba, com "Ligar peças".
+function EditorItem({ item, carga, tirar, ligar, resumo }) {
+  const inicial = formDoItem(item)
+  const [form, setForm] = useState(inicial)
   const [erros, setErros] = useState({})
+  const [salvando, setSalvando] = useState(false)
   const mudar = (c, v) => setForm((f) => ({ ...f, [c]: v }))
-  const mudou = form.codigo !== (item.codigo ?? '') || form.descricao !== item.descricao || form.unidade !== item.unidade || lerPreco(form.preco) !== lerPreco(item.preco)
+  const mudou = Object.keys(inicial).some((k) => form[k] !== inicial[k])
   async function salvar() {
     const e = validarItem(form)
     setErros(e)
-    if (!Object.keys(e).length) await carga.salvarItem(item.id, form)
+    if (Object.keys(e).length || salvando) return
+    setSalvando(true)
+    await carga.salvarItem(item.id, form)
+    setSalvando(false)
   }
   return (
     <div className="o3d-tarefa">
-      <small className="sub" style={{ margin: 0 }}>Nesta peça: {item.quantidadeDaPeca == null ? `sem quantidade em ${item.unidade} no IFC` : `${item.quantidadeDaPeca.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${item.unidade} · ${formatarReais(item.custoDaPeca)}`}</small>
+      <small className="sub" style={{ margin: 0 }}>{resumo ?? (item.quantidadeDaPeca == null ? `Nesta peça: sem quantidade em ${item.unidade} no IFC` : `Nesta peça: ${item.quantidadeDaPeca.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${item.unidade} · ${formatarReais(item.custoDaPeca)}`)}</small>
       <CamposItem form={form} mudar={mudar} erros={erros} />
       <div className="gv-barra" style={{ marginTop: 4 }}>
-        <button className="btn" disabled={!mudou} onClick={salvar}>Salvar o item</button>
-        <button className="btn leve" onClick={tirar}>Tirar desta peça</button>
+        <button className="btn" disabled={!mudou || salvando} onClick={salvar}>{salvando ? 'Salvando…' : 'Salvar o item'}</button>
+        {tirar && <button className="btn leve" onClick={tirar}>Tirar desta peça</button>}
+        {ligar && <button className="btn leve" onClick={ligar}>Ligar peças tocando no 3D</button>}
         <button className="link" onClick={() => window.confirm(`Apagar o item "${item.descricao}" do orçamento? Ele sai de todas as peças.`) && carga.apagarItem(item.id)}>Apagar item</button>
       </div>
     </div>
   )
 }
 
-function NovoItem({ elemento, modelo, carga }) {
-  const sugestao = sugestaoDeItem(elemento)
-  const iguais = modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId)
-  const [form, setForm] = useState({ codigo: '', descricao: sugestao.descricao, unidade: sugestao.unidade, preco: String(sugestao.preco).replace('.', ',') })
+// Item novo: pela peça (já com as peças iguais) ou pela aba, ainda sem peça.
+function NovoItem({ elemento = null, modelo = null, carga, aoCriar, aberto = false }) {
+  const sugestao = elemento ? sugestaoDeItem(elemento) : { descricao: '', unidade: 'm³', material: '', maoDeObra: '' }
+  const iguais = elemento ? modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId) : []
+  const [form, setForm] = useState({ codigo: '', descricao: sugestao.descricao, unidade: sugestao.unidade, material: paraCampo(sugestao.material), maoDeObra: paraCampo(sugestao.maoDeObra), quantidadeAvulsa: '' })
   const [todas, setTodas] = useState(iguais.length > 1)
   const [erros, setErros] = useState({})
   const [salvando, setSalvando] = useState(false)
@@ -833,12 +1032,14 @@ function NovoItem({ elemento, modelo, carga }) {
     setErros(e)
     if (Object.keys(e).length || salvando) return
     setSalvando(true)
-    await carga.salvarItem(null, form, { guids: todas ? iguais.map((x) => x.guid) : [elemento.guid] })
+    const r = await carga.salvarItem(null, form, { guids: elemento ? (todas ? iguais.map((x) => x.guid) : [elemento.guid]) : [] })
     setSalvando(false)
+    if (!r.erro) { setForm((f) => ({ ...f, codigo: '', descricao: elemento ? f.descricao : '', quantidadeAvulsa: '' })); aoCriar?.(r.data.id) }
   }
   return (
-    <details className="o3d-nova">
-      <summary>+ Criar um item do orçamento para esta peça</summary>
+    <details className="o3d-nova" open={aberto || undefined}>
+      <summary>{elemento ? '+ Criar um item do orçamento para esta peça' : '+ Novo item do orçamento'}</summary>
+      {!elemento && <p className="sub" style={{ margin: 0 }}>Depois de criar, toque em <b>Ligar peças tocando no 3D</b> para pôr as peças nele (ou use a quantidade fora do modelo).</p>}
       <CamposItem form={form} mudar={mudar} erros={erros} />
       {iguais.length > 1 && (
         <label className="marcar-linha"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />Incluir as {iguais.length} peças iguais do mesmo andar</label>

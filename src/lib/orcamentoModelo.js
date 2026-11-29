@@ -1,10 +1,18 @@
-// Orçamento construído em cima do modelo IFC: itens (serviço, unidade, preço unitário) ligados
-// às peças. A quantidade de cada peça sai do IFC, na unidade do item (m³ = volume, m² = área,
-// m = comprimento, un = 1 por peça). Puras: sem React, sem banco, sem window.
+// Orçamento construído em cima do modelo IFC: itens (serviço, unidade, preço de MATERIAL e de
+// MÃO DE OBRA) ligados às peças. A quantidade de cada peça sai do IFC, na unidade do item
+// (m³ = volume, m² = área, m = comprimento, un = 1 por peça); o que o modelo não traz (aço em
+// kg, verba) entra como "quantidade fora do modelo". Puras: sem React, sem banco, sem window.
 import { TIPOS } from './orcamento4d.js'
 
 export const UNIDADES_ITEM = ['m³', 'm²', 'm', 'un', 'kg', 'vb']
 const MEDIDA = { 'm³': 'volume', 'm²': 'area', m: 'comprimento' }
+export const NOME_MEDIDA = { volume: 'Volume', area: 'Área', comprimento: 'Comprimento' }
+// Qual medida da peça a unidade usa (m³ → volume); null para un, kg e verba.
+export const medidaDaUnidade = (unidade) => MEDIDA[unidade] ?? null
+
+// A peça com as medidas digitadas à mão pelo engenheiro por cima das do IFC
+// (modelo sem volume, ou volume que ele mediu diferente).
+export const comMedidas = (elemento, medidas) => (medidas?.[elemento.guid] ? { ...elemento, ...medidas[elemento.guid] } : elemento)
 
 // Quantidade da peça na unidade do item; null quando o IFC não traz essa medida (kg, verba).
 export function quantidadeNaUnidade(elemento, unidade) {
@@ -23,59 +31,80 @@ export function lerPreco(v) {
   if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ''))
   return Number(s)
 }
+// Campo de preço vazio vale zero (item só de material ou só de mão de obra).
+const valor = (v) => (v == null || String(v).trim() === '' ? 0 : lerPreco(v))
 
-export function validarItem({ descricao, unidade, preco }) {
+// Material e mão de obra do item. Item antigo, com um preço só, conta tudo como material.
+export function precosDoItem(it) {
+  if (it.material === undefined && it.maoDeObra === undefined) return { material: valor(it.preco), maoDeObra: 0 }
+  return { material: valor(it.material), maoDeObra: valor(it.maoDeObra) }
+}
+export const precoUnitario = (it) => { const p = precosDoItem(it); return p.material + p.maoDeObra }
+
+export function validarItem(it) {
   const erros = {}
-  if (!descricao?.trim()) erros.descricao = 'Descreva o serviço.'
-  if (!UNIDADES_ITEM.includes(unidade)) erros.unidade = 'Escolha a unidade.'
-  const p = lerPreco(preco)
-  if (!Number.isFinite(p) || p < 0) erros.preco = 'Preço unitário: um número igual ou maior que zero.'
+  if (!it.descricao?.trim()) erros.descricao = 'Descreva o serviço.'
+  if (!UNIDADES_ITEM.includes(it.unidade)) erros.unidade = 'Escolha a unidade.'
+  const p = precosDoItem(it)
+  if (!Number.isFinite(p.material) || p.material < 0) erros.material = 'Material: um número igual ou maior que zero.'
+  if (!Number.isFinite(p.maoDeObra) || p.maoDeObra < 0) erros.maoDeObra = 'Mão de obra: um número igual ou maior que zero.'
+  const q = valor(it.quantidadeAvulsa)
+  if (!Number.isFinite(q) || q < 0) erros.quantidadeAvulsa = 'Quantidade fora do modelo: um número igual ou maior que zero.'
   return erros
 }
 
-// Sugestão para o item de uma peça: "Pilares", na unidade e com o preço de exemplo do tipo.
+// Sugestão para o item de uma peça: "Pilares", na unidade do tipo; o preço de exemplo entra
+// como material e a mão de obra fica para o engenheiro preencher.
 export function sugestaoDeItem(elemento) {
   const t = TIPOS[elemento.tipo]
-  return { descricao: t?.nome ?? elemento.tipo, unidade: t?.unidade ?? 'un', preco: t?.preco ?? 0 }
+  return { descricao: t?.nome ?? elemento.tipo, unidade: t?.unidade ?? 'un', material: t?.preco ?? 0, maoDeObra: 0 }
 }
 
 // Começo rápido: um item por tipo de peça que existe no modelo, já ligado a todas elas.
 export function itensPorTipo(elementos) {
   const tipos = [...new Set(elementos.filter((e) => e.guid && TIPOS[e.tipo]).map((e) => e.tipo))].sort((a, b) => Object.keys(TIPOS).indexOf(a) - Object.keys(TIPOS).indexOf(b))
-  const itens = tipos.map((t, i) => ({ id: `it-${t}`, codigo: `${String(i + 1).padStart(2, '0')}`, descricao: TIPOS[t].nome, unidade: TIPOS[t].unidade, preco: TIPOS[t].preco }))
+  const itens = tipos.map((t, i) => ({ id: `it-${t}`, codigo: `${String(i + 1).padStart(2, '0')}`, descricao: TIPOS[t].nome, unidade: TIPOS[t].unidade, material: TIPOS[t].preco, maoDeObra: 0 }))
   const pecas = {}
   for (const e of elementos) if (e.guid && TIPOS[e.tipo]) pecas[e.guid] = [`it-${e.tipo}`]
   return { itens, pecas }
 }
 
-// O orçamento calculado: quantidade e total de cada item, total geral, quanto custa cada peça
-// (para o 5D) e quantas peças ainda não estão em item nenhum.
-export function calcularOrcamento({ itens, pecas }, elementos) {
+const centavos = (v) => Math.round(v * 100) / 100
+
+// O orçamento calculado: quantidade e totais (material, mão de obra e geral) de cada item,
+// os totais da obra, quanto custa cada peça (para o 5D) e quantas peças ainda estão sem item.
+export function calcularOrcamento({ itens, pecas, medidas }, elementos) {
   const porGuid = Object.fromEntries(elementos.filter((e) => e.guid).map((e) => [e.guid, e]))
-  const linhas = itens.map((it) => ({ ...it, quantidade: 0, total: 0, nPecas: 0, semQuantidade: 0 }))
+  const linhas = itens.map((it) => ({ ...it, ...precosDoItem(it), quantidadeModelo: 0, quantidade: 0, nPecas: 0, semQuantidade: 0 }))
   const porItem = Object.fromEntries(linhas.map((l) => [l.id, l]))
   const custoPorPecaId = {}
   for (const [guid, ids] of Object.entries(pecas)) {
-    const e = porGuid[guid]
-    if (!e) continue
+    if (!porGuid[guid]) continue
+    const e = comMedidas(porGuid[guid], medidas)
     for (const id of ids) {
       const l = porItem[id]
       if (!l) continue
       l.nPecas++
       const q = quantidadeNaUnidade(e, l.unidade)
       if (q == null) { l.semQuantidade++; continue }
-      l.quantidade += q
-      custoPorPecaId[e.id] = (custoPorPecaId[e.id] ?? 0) + q * lerPreco(l.preco)
+      l.quantidadeModelo += q
+      custoPorPecaId[e.id] = (custoPorPecaId[e.id] ?? 0) + q * (l.material + l.maoDeObra)
     }
   }
   for (const l of linhas) {
-    l.quantidade = Math.round((l.quantidade + (Number(l.quantidadeAvulsa) || 0)) * 1000) / 1000
-    l.total = Math.round(l.quantidade * lerPreco(l.preco) * 100) / 100
+    l.quantidadeModelo = Math.round(l.quantidadeModelo * 1000) / 1000
+    l.quantidade = Math.round((l.quantidadeModelo + valor(l.quantidadeAvulsa)) * 1000) / 1000
+    l.totalMaterial = centavos(l.quantidade * l.material)
+    l.totalMaoDeObra = centavos(l.quantidade * l.maoDeObra)
+    l.total = centavos(l.totalMaterial + l.totalMaoDeObra)
   }
+  const soma = (campo) => centavos(linhas.reduce((s, l) => s + l[campo], 0))
   const comItem = new Set(Object.entries(pecas).filter(([, ids]) => ids.length).map(([g]) => g))
   return {
     itens: linhas,
-    total: Math.round(linhas.reduce((s, l) => s + l.total, 0) * 100) / 100,
+    totalMaterial: soma('totalMaterial'),
+    totalMaoDeObra: soma('totalMaoDeObra'),
+    total: soma('total'),
     custoPorPecaId,
     pecasSemItem: elementos.filter((e) => e.guid && !comItem.has(e.guid)).length,
   }
@@ -85,7 +114,7 @@ export function calcularOrcamento({ itens, pecas }, elementos) {
 export function itensDaPeca(orcamento, elemento) {
   const ids = orcamento.pecas[elemento.guid] ?? []
   return orcamento.itens.filter((it) => ids.includes(it.id)).map((it) => {
-    const q = quantidadeNaUnidade(elemento, it.unidade)
-    return { ...it, quantidadeDaPeca: q, custoDaPeca: q == null ? null : Math.round(q * lerPreco(it.preco) * 100) / 100 }
+    const q = quantidadeNaUnidade(comMedidas(elemento, orcamento.medidas), it.unidade)
+    return { ...it, quantidadeDaPeca: q, custoDaPeca: q == null ? null : centavos(q * precoUnitario(it)) }
   })
 }

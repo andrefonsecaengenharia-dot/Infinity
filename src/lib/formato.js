@@ -1,6 +1,10 @@
 const REAIS = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const NUMERO = new Intl.NumberFormat('pt-BR')
 
+// Preço unitário: com centavos (R$ 1.200,50), porque arredondar o unitário engana a conta.
+const PRECO = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const formatarPreco = (valor) => (valor == null || !Number.isFinite(valor) ? '—' : PRECO.format(valor))
+
 export function formatarReais(valor) {
   if (valor == null) return '—'
   return REAIS.format(valor)

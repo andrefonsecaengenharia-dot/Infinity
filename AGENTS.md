@@ -19,7 +19,7 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
 
 Única seção com histórico, a pedido do dono: reescreva-a a cada parada, não acumule.
 
-**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 529 testes):**
+**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 581 testes):**
 - Fundação (criar-app-v4, etapas 3 e 4): 13 telas (a aba Relatórios saiu em 28/11 a pedido do
   dono; o cliente fica só com a Conta; os dados de exemplo dos relatórios continuam no mock), três perfis com menus próprios, duas
   obras de exemplo, visual escuro com verde neon (`design/referencia-visual.jpg`). Login é de demonstração.
@@ -52,15 +52,20 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
   criar tarefa (com as peças iguais do pavimento e grupo novo) e apagar. O cronograma pode nascer
   no app, sem arquivo. Regras em `src/lib/cronogramaEdicao.js` (sempre devolve um cronograma novo,
   com os resumos recalculados pelas filhas).
+- Ficha da peça na Obra 3D (29/11), em abas: Parâmetros (os do IFC editáveis e os acrescentados,
+  guardados por GlobalId em `salvarParametroPeca`; o IFC não muda; volume/área/comprimento à mão em
+  `salvarMedidaPeca`, que o orçamento usa), Orçamento, Cronograma e Medição (`components/medicaoPeca.jsx`,
+  o mesmo da MDO). Editar peça é a permissão `editar_modelo` (só engenheiro).
 - Medições com duas abas (28/11): Boletins (o de antes) e MDO: o 3D andar por andar; tocar na
-  peça abre a ficha: equipe (por função), início, término e "concretada/concluída", também nas
-  peças iguais do andar. Daí sai o relatório de medição em PDF (janela de impressão; período,
+  peça abre a ficha: um registro por serviço (Armação e Concretagem no concreto, Execução no resto;
+  registro antigo sem serviço vale Concretagem/Execução), equipe (por função), início, término e
+  "concluído", também nas peças iguais do andar. Peça verde só com a concretagem concluída. Daí sai o relatório de medição em PDF (janela de impressão; período,
   peça, equipe, início, término, dias, assinaturas): `htmlRelatorioMedicao` em `src/lib/mdo.js`. Funcionários de obra são fictícios no mock e NÃO são usuários do app.
   Regras em `src/lib/mdo.js`; alocação pelo GlobalId; só o engenheiro aloca (`alocar_mdo`).
-- Orçamento pelo modelo (Obra 3D, 28/11): itens (código, serviço, unidade, preço) ligados às
+- Orçamento pelo modelo (Obra 3D, 28/11): itens (código, serviço, unidade, preço de material e de mão de obra; item antigo de preço único conta como material) ligados às
   peças pelo GlobalId; quantidade do IFC na unidade do item (m³ volume, m² área, m comprimento,
-  un 1 por peça; kg e verba sem quantidade do IFC). Começa vazio ou com um item por tipo; cria e
-  liga itens na ficha da peça; mesmo serviço na mesma unidade é recusado (duplicata). Quando
+  un 1 por peça; kg e verba sem quantidade do IFC). Começa vazio ou com um item por tipo; cria, edita e
+  liga itens na ficha da peça ou na própria aba (modo "ligar peças tocando no 3D"); na aba Orçamento o toque na peça abre a janela só do orçamento, com volume/área/comprimento digitado à mão por cima do IFC (`medidas` por GlobalId; vazio volta ao IFC); mesmo serviço na mesma unidade é recusado (duplicata). Quando
   existe, o 5D (custo por tarefa e até a data) usa o custo da peça dele. `src/lib/orcamentoModelo.js`.
 - Gestão à Vista (tela "plantas", 28/11): planta da obra com o avanço pintado. Marcação é vetor
   em pixels da imagem (`src/lib/plantas.js`), avançar de etapa cria registro novo com `substitui`,

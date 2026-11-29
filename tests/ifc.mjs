@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { lerIfc, lerArgumentos, escolherQuantidade } from '../src/lib/ifc.js'
 import { montarOrcamento4D, precosPadrao, indiceDoTerreo } from '../src/lib/orcamento4d.js'
-import { estaVisivel, fichaDoElemento, formatarParametro, parametrosDoElemento } from '../src/lib/modelo3d.js'
+import { CONJUNTO_APP, chaveParametro, estaVisivel, fichaDoElemento, formatarParametro, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../src/lib/modelo3d.js'
 
 let ok = 0
 let tot = 0
@@ -150,6 +150,29 @@ conferir('sem o nome, o térreo é o mais perto da altura zero', indiceDoTerreo(
 const mesesSubsolo = montarOrcamento4D({ modelo: comSubsolo, precos: precosPadrao(), pavimentosObra: [{ id: 'o0', ordem: 0 }, { id: 'o1', ordem: 1 }],
   frentesObra: [{ pavimento_id: 'o0', fim_previsto: '2027-01-10' }, { pavimento_id: 'o1', fim_previsto: '2027-02-10' }] }).pavimentos.map((p) => [p.nome, p.mes])
 conferir('com subsolo, térreo e 1º caem nos meses certos', mesesSubsolo, [['Subsolo', null], ['Térreo', '2027-01'], ['1º', '2027-02']])
+
+// Parâmetros editados e acrescentados no app
+const grupos = [{ nome: 'Pset_ColumnCommon', origem: 'propriedades', itens: [{ nome: 'Estrutural', original: 'LoadBearing', valor: 'Sim' }, { nome: 'Marca', original: null, valor: 'P1' }] }]
+const editados = parametrosComEdicoes(grupos, { [chaveParametro('Pset_ColumnCommon', 'Marca')]: 'P1-A', [chaveParametro(CONJUNTO_APP, 'Fck')]: '30 MPa', [chaveParametro(CONJUNTO_APP, 'Cobrimento')]: '3 cm' })
+conferir('parâmetro do IFC editado guarda o valor do IFC ao lado', editados[0].itens.map((i) => [i.nome, i.valor, i.editado, i.valorIfc]), [['Estrutural', 'Sim', false, 'Sim'], ['Marca', 'P1-A', true, 'P1']])
+conferir('a chave usa o nome original do IFC', editados[0].itens[0].chave, 'Pset_ColumnCommon::LoadBearing')
+conferir('acrescentados num grupo próprio, em ordem', [editados[1].nome, editados[1].itens.map((i) => [i.nome, i.valor])], [CONJUNTO_APP, [['Cobrimento', '3 cm'], ['Fck', '30 MPa']]])
+conferir('sem edição, sem grupo novo', parametrosComEdicoes(grupos).length, 1)
+conferir('parâmetro sem nome ou com "::" é recusado', [validarParametro({ nome: ' ', valor: 'x' }), validarParametro({ nome: 'a::b', valor: '' }), validarParametro({ nome: 'Fck', valor: '30' })], ['Dê um nome ao parâmetro.', 'O nome do parâmetro não pode ter "::".', null])
+
+// Camada de dados: parâmetros e medidas da peça
+const dadosP = await import('../src/lib/dados.js')
+const pecaP = modelo.elementos.find((e) => e.guid).guid
+dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('campo')).data); dadosP.definirObraAtual('o1')
+conferir('equipe de campo não edita parâmetro', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: 'Fck', valor: '30' })).erro, 'Só o engenheiro edita os dados das peças.')
+dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('engenheiro')).data)
+conferir('acrescenta parâmetro na peça', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: ' Fck ', valor: '30 MPa' })).data[pecaP].parametros, { [`${CONJUNTO_APP}::Fck`]: '30 MPa' })
+conferir('parâmetro sem nome é recusado', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: '', valor: '1' })).erro, 'Dê um nome ao parâmetro.')
+conferir('volume digitado fica na peça', (await dadosP.salvarMedidaPeca(pecaP, 'm³', '2,5')).data[pecaP].medidas, { volume: 2.5 })
+conferir('apagar tudo some com a peça', [(await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: 'Fck', valor: null })).data[pecaP].parametros, (await dadosP.salvarMedidaPeca(pecaP, 'm³', '')).data[pecaP]], [{}, undefined])
+dadosP.definirObraAtual('o2')
+conferir('outra obra não vê as edições', (await dadosP.obterDadosDasPecas()).data, {})
+dadosP.definirObraAtual('o1')
 
 console.log(`${ok}/${tot} — leitor de IFC, orçamento 4D e modelo 3D`)
 process.exit(ok === tot ? 0 : 1)

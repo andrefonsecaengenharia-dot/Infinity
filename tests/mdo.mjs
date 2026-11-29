@@ -1,8 +1,8 @@
 // MDO: quem fez cada peça do modelo, de quando a quando, e o relatório de medição.
 import { readFileSync } from 'node:fs'
 import {
-  equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, resumoPorFuncionario,
-  textoQuantidades, totaisDoRelatorio, validarExecucao,
+  equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
+  servicosDaPeca, situacaoMdo, textoQuantidades, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -45,6 +45,17 @@ const r = resumoPorFuncionario(ex, modelo.elementos, funcionarios)
 conferir('resumo: quem tem mais peças primeiro; peça fora do modelo não conta', r.map((x) => [x.nome, x.pecas]), [['Ana', 2], ['Beto', 2], ['Zé', 1]])
 conferir('texto das quantidades', [textoQuantidades({ 'm³': 1.5, 'm²': 12 }), textoQuantidades({})], ['1,5 m³ · 12 m²', '—'])
 
+// Serviços: armação e concretagem na mesma peça
+conferir('serviços de cada peça', [servicosDaPeca(laje), servicosDaPeca(parede)], [['Armação', 'Concretagem'], ['Execução']])
+const comArmacao = [...ex, { guid: laje.guid, servico: 'Armação', equipe: ['d'], inicio: '2026-11-03', fim: '2026-11-04', concluida: true }]
+conferir('equipe da peça soma os serviços', equipeDasPecas(comArmacao)[laje.guid], ['b', 'a', 'd'])
+conferir('mesma pessoa em dois serviços da peça conta uma peça', resumoPorFuncionario([...comArmacao, { guid: laje.guid, servico: 'Armação', equipe: ['b'], inicio: '2026-11-03' }], modelo.elementos, funcionarios).find((x) => x.nome === 'Ana').pecas, 2)
+const lajeSoArmada = [{ guid: laje.guid, servico: 'Armação', equipe: ['d'], inicio: '2026-11-03', fim: '2026-11-04', concluida: true }]
+conferir('laje só armada ainda está em execução; concretada, concluída', [situacaoMdo(lajeSoArmada, laje), situacaoMdo(registrosPorPeca(comArmacao)[laje.guid], laje), situacaoMdo([], laje)], ['execucao', 'concluida', null])
+const linhasArm = linhasDoRelatorio(comArmacao, modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
+conferir('relatório: armação e concretagem viram duas linhas', linhasArm.map((l) => [l.tipo, l.servico, l.situacao]), [['Lajes', 'Armação', 'Armada'], ['Pilares', 'Concretagem', 'Concretada'], ['Lajes', 'Concretagem', 'Concretada']])
+conferir('totais: a laje das duas linhas conta uma vez', [totaisDoRelatorio(linhasArm).pecas, totaisDoRelatorio(linhasArm).quantidades['m³']], [2, Math.round((pilar.volume + laje.volume) * 1000) / 1000])
+
 // Relatório
 const linhas = linhasDoRelatorio(ex, modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
 conferir('relatório: só as concluídas, em ordem de término', linhas.map((l) => [l.tipo, l.situacao, l.fim]), [['Pilares', 'Concretada', '2026-11-04'], ['Lajes', 'Concretada', '2026-11-12']])
@@ -65,17 +76,21 @@ conferir('equipe de campo não registra', (await dados.listarFuncionarios()).err
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
 const fs1 = (await dados.listarFuncionarios()).data
 conferir('obra 1 tem os seus funcionários', [fs1.length, fs1.every((f) => f.obra_id === 'o1')], [10, true])
-const r1 = await dados.registrarExecucao([pilar.guid], [fs1[0].id, fs1[1].id, fs1[0].id], { inicio: '2026-11-02' })
+const r1 = await dados.registrarExecucao([pilar.guid], [fs1[0].id, fs1[1].id, fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })
 conferir('registra a equipe sem repetir funcionário', r1.data[0].equipe, [fs1[0].id, fs1[1].id])
 const iguais = pecasIguais(modelo.elementos, pilar).map((e) => e.guid)
-const r2 = await dados.registrarExecucao(iguais, [fs1[3].id], { inicio: '2026-11-02', fim: '2026-11-04', concluida: true })
+const r2 = await dados.registrarExecucao(iguais, [fs1[3].id], { servico: 'Concretagem', inicio: '2026-11-02', fim: '2026-11-04', concluida: true })
 conferir('registrar de novo troca o registro das peças (não soma)', [r2.data.length, r2.data.every((x) => x.equipe[0] === fs1[3].id && x.concluida)], [6, true])
-conferir('concluída sem término é recusada', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { inicio: '2026-11-02', concluida: true })).erro, 'Para marcar a peça como concluída, informe o término.')
-conferir('equipe vazia e sem término apaga o registro', (await dados.registrarExecucao([pilar.guid], [], { inicio: '2026-11-02' })).data.length, 5)
-conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { inicio: '2026-11-02' })).erro, 'Peça inválida.')
+conferir('concluída sem término é recusada', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02', concluida: true })).erro, 'Para marcar a peça como concluída, informe o término.')
+conferir('equipe vazia e sem término apaga o registro', (await dados.registrarExecucao([pilar.guid], [], { servico: 'Concretagem', inicio: '2026-11-02' })).data.length, 5)
+conferir('serviço é obrigatório', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { servico: 'Pintura', inicio: '2026-11-02' })).erro, 'Escolha o serviço (armação, concretagem ou execução).')
+const arm = await dados.registrarExecucao([laje.guid], [fs1[1].id], { servico: 'Armação', inicio: '2026-11-03' })
+const conc = await dados.registrarExecucao([laje.guid], [fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05' })
+conferir('armação e concretagem da mesma peça ficam separadas', [arm.erro, conc.data.filter((x) => x.guid === laje.guid).map((x) => [x.servico, x.equipe[0]])], [null, [['Armação', fs1[1].id], ['Concretagem', fs1[2].id]]])
+conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Peça inválida.')
 dados.definirObraAtual('o2')
 conferir('obra 2 não vê os funcionários da obra 1', (await dados.listarFuncionarios()).data.some((f) => f.obra_id === 'o1'), false)
-conferir('obra 2 não registra funcionário da obra 1', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { inicio: '2026-11-02' })).erro, 'Funcionário não encontrado nesta obra.')
+conferir('obra 2 não registra funcionário da obra 1', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Funcionário não encontrado nesta obra.')
 conferir('obra 2 não vê os registros da obra 1', (await dados.listarExecucoes()).data.length, 0)
 
 console.log(`${ok}/${tot} — MDO por peça do modelo`)

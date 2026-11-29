@@ -26,6 +26,15 @@ export function situacaoMdo(registros, elemento) {
   const ultimo = servicosDaPeca(elemento).at(-1)
   return registros.some((x) => servicoDoRegistro(x, elemento) === ultimo && x.concluida) ? 'concluida' : 'execucao'
 }
+// Cada serviço da peça e onde ele está: "concluido", "execucao" ou "pendente" (sem registro).
+export function situacaoDosServicos(registros, elemento) {
+  return servicosDaPeca(elemento).map((servico) => {
+    const r = (registros ?? []).find((x) => servicoDoRegistro(x, elemento) === servico)
+    if (!r) return { servico, estado: 'pendente', inicio: null, fim: null, pessoas: 0 }
+    return { servico, estado: r.concluida ? 'concluido' : 'execucao', inicio: r.inicio, fim: r.fim, pessoas: r.equipe.length }
+  })
+}
+
 export function registrosPorPeca(execucoes) {
   const r = {}
   for (const x of execucoes) (r[x.guid] ??= []).push(x)

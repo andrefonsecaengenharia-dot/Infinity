@@ -486,3 +486,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-secao { margin-top: 22px; border-top: 1px solid var(--linha); padding-top: 8px; }
 .o3d-secao > summary { cursor: pointer; font-weight: 600; color: var(--destaque); min-height: 40px; display: flex; align-items: center; }
 .o3d-item .o3d-tarefa { padding: 10px 8px 14px; background: var(--papel-2); border-radius: 0 0 8px 8px; }
+.o3d-opcoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+.o3d-opcoes button { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; min-height: 104px; padding: 16px; border: 1px solid var(--linha-forte, var(--linha)); border-radius: 12px; background: var(--papel-2); color: var(--tinta); }
+.o3d-opcoes button b { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--acao); }
+.o3d-opcoes button small { font-size: 13px; color: var(--tinta-2); line-height: 1.35; }
+.o3d-opcoes button:hover, .o3d-opcoes button:focus-visible { border-color: var(--acao); }
+.o3d-abas-peca { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.o3d-abas-peca button { font-size: 14px; min-height: 44px; padding: 0 4px; }
+@media (max-width: 520px) { .o3d-abas-peca { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

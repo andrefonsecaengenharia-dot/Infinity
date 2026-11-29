@@ -19,7 +19,7 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
 
 Única seção com histórico, a pedido do dono: reescreva-a a cada parada, não acumule.
 
-**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 581 testes):**
+**Pronto (com dados fictícios, só no computador, `npm run check` em zero, 587 testes):**
 - Fundação (criar-app-v4, etapas 3 e 4): 13 telas (a aba Relatórios saiu em 28/11 a pedido do
   dono; o cliente fica só com a Conta; os dados de exemplo dos relatórios continuam no mock), três perfis com menus próprios, duas
   obras de exemplo, visual escuro com verde neon (`design/referencia-visual.jpg`). Login é de demonstração.
@@ -84,6 +84,9 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
   de 100%, corrigido com teste. Ficaram abertos: `marcarTarefa` sem `exigirContexto` (dá erro
   sem ninguém logado); contrato de valor zero dá porcentagem inválida em `fecharBoletim`.
   Revisão de 28/11 (2º envio): preço "1.850" virava R$ 1,85 em `lerPreco`, corrigido com teste.
+  Revisão de 29/11 (3º envio): volume "1.250"/"0.125" lido como milhar, corrigido com teste (`lerMedida`).
+  Abertos: a MDO e o relatório de medição usam o volume do IFC, não o digitado à mão; `custoPorPecaId`
+  sem arredondar pode diferir do total em centavos; `FichaDaPeca` com 19 props.
   Aberto: as funções novas de cronograma e orçamento pelo modelo em `dados.js` também não têm a
   trava `if (!USAR_MOCK)` (mesmo caso das de IFC); resolver tudo junto na Etapa 7.
 - **Página de testes não recebe marcas:** em três rodadas o dono disse "atualizei os

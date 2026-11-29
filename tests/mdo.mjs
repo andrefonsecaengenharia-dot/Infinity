@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
-  servicosDaPeca, situacaoMdo, textoQuantidades, totaisDoRelatorio, validarExecucao,
+  servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -52,6 +52,8 @@ conferir('equipe da peça soma os serviços', equipeDasPecas(comArmacao)[laje.gu
 conferir('mesma pessoa em dois serviços da peça conta uma peça', resumoPorFuncionario([...comArmacao, { guid: laje.guid, servico: 'Armação', equipe: ['b'], inicio: '2026-11-03' }], modelo.elementos, funcionarios).find((x) => x.nome === 'Ana').pecas, 2)
 const lajeSoArmada = [{ guid: laje.guid, servico: 'Armação', equipe: ['d'], inicio: '2026-11-03', fim: '2026-11-04', concluida: true }]
 conferir('laje só armada ainda está em execução; concretada, concluída', [situacaoMdo(lajeSoArmada, laje), situacaoMdo(registrosPorPeca(comArmacao)[laje.guid], laje), situacaoMdo([], laje)], ['execucao', 'concluida', null])
+conferir('controle de obra: armação concluída, concretagem pendente', situacaoDosServicos(lajeSoArmada, laje).map((s) => [s.servico, s.estado, s.pessoas]), [['Armação', 'concluido', 1], ['Concretagem', 'pendente', 0]])
+conferir('parede sem registro: execução pendente', situacaoDosServicos([], parede).map((s) => s.estado), ['pendente'])
 const linhasArm = linhasDoRelatorio(comArmacao, modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
 conferir('relatório: armação e concretagem viram duas linhas', linhasArm.map((l) => [l.tipo, l.servico, l.situacao]), [['Lajes', 'Armação', 'Armada'], ['Pilares', 'Concretagem', 'Concretada'], ['Lajes', 'Concretagem', 'Concretada']])
 conferir('totais: a laje das duas linhas conta uma vez', [totaisDoRelatorio(linhasArm).pecas, totaisDoRelatorio(linhasArm).quantidades['m³']], [2, Math.round((pilar.volume + laje.volume) * 1000) / 1000])

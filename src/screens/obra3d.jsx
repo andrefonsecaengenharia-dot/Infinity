@@ -9,7 +9,7 @@ import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
-import { registrosPorPeca } from '../lib/mdo.js'
+import { registrosPorPeca, situacaoDosServicos } from '../lib/mdo.js'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
 import { calcularOrcamento, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, UNIDADE_DA_MEDIDA, UNIDADES_COM_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
 import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
@@ -252,7 +252,7 @@ function Painel3D({ data, goto, carga }) {
           : <AbaAcompanhamento linhas={linhas} pavimentosObra={orc.pavimentos} goto={goto} />)}
       </aside>
       {fichaAberta && sel && !tarefaFixa && !itemFixo && (
-        <FichaDaPeca key={`${sel.id}-${aba}`} abaInicial={aba === 'orcamento' ? 'orcamento' : aba === 'ifc' ? 'parametros' : 'cronograma'} pecasApp={data.pecasApp} funcionarios={data.funcionarios} execucoes={data.execucoes} sel={sel} elemento={elemento} modelo={data.modelo} precos={data.precos} nomePav={nomePav} projeto={projeto} ligacoes={ligacoes} orcamento={data.orcamentoModelo}
+        <FichaDaPeca key={sel.id} pecasApp={data.pecasApp} funcionarios={data.funcionarios} execucoes={data.execucoes} sel={sel} elemento={elemento} modelo={data.modelo} precos={data.precos} nomePav={nomePav} projeto={projeto} ligacoes={ligacoes} orcamento={data.orcamentoModelo}
           manual={Boolean(elemento?.guid && data.cronograma?.pecas[elemento.guid])} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga}
           fixar={(uid) => { setTarefaFixa(uid); setFichaAberta(false) }} aoFechar={() => setFichaAberta(false)} />
       )}
@@ -506,28 +506,58 @@ function ConferirLigacao({ projeto, ligacoes, modelo, ajustar, aoFechar }) {
 
 // A janela da peça: tudo o que o IFC sabe dela e as tarefas do cronograma, para editar,
 // criar e ligar ali mesmo. É assim que o cronograma é construído em cima do modelo.
-const ABAS_FICHA = { parametros: 'Parâmetros', orcamento: 'Orçamento', cronograma: 'Cronograma', medicao: 'Medição' }
+// As quatro coisas que se fazem com uma peça tocada no 3D.
+const OPCOES_PECA = {
+  medicao: { nome: 'Medição', texto: 'Equipe da armação e da concretagem, início e término' },
+  controle: { nome: 'Controle de obra', texto: 'Situação da peça, parâmetros e medidas' },
+  orcamento: { nome: 'Orçamento', texto: 'Material e mão de obra por unidade' },
+  cronograma: { nome: 'Cronograma', texto: 'Tarefas, datas e avanço' },
+}
+const ESTADO_SERVICO = { concluido: 'Concluída', execucao: 'Em execução', pendente: 'Não começou' }
 
-// Ficha da peça tocada no 3D, em abas: os parâmetros (do IFC, editáveis, e os acrescentados),
-// o orçamento, o cronograma e a medição de mão de obra (armação, concretagem…).
-function FichaDaPeca({ abaInicial, sel, elemento, modelo, precos, nomePav, projeto, ligacoes, orcamento, pecasApp, funcionarios, execucoes, manual, nomeTarefa, hoje, carga, fixar, aoFechar }) {
+// Ficha da peça tocada no 3D: abre com as quatro opções; escolhida uma, as outras ficam
+// numa barra em cima para trocar sem voltar.
+function FichaDaPeca({ sel, elemento, modelo, precos, nomePav, projeto, ligacoes, orcamento, pecasApp, funcionarios, execucoes, manual, nomeTarefa, hoje, carga, fixar, aoFechar }) {
   const ficha = fichaDoElemento(elemento, { precos, nomePavimento: nomePav[elemento?.pavimentoId], verValores: true })
   const params = parametrosDoElemento(modelo.parametros?.[sel.id])
   const titulo = elemento ? `${ficha.tipo} · ${ficha.nome}` : `${sel.info?.classe ?? 'Peça'} · ${sel.info?.nome || 'sem nome'}`
   const atuais = elemento ? tarefasDaPeca(ligacoes, sel.id) : []
   const tarefaDe = Object.fromEntries((projeto?.tarefas ?? []).map((x) => [x.uid, x]))
-  const [aba, setAba] = useState(elemento?.guid ? abaInicial : 'parametros')
+  const [aba, setAba] = useState(elemento?.guid ? null : 'controle')
   const doApp = elemento?.guid ? pecasApp?.[elemento.guid] : null
+  const registros = elemento?.guid ? registrosPorPeca(execucoes ?? [])[elemento.guid] ?? [] : []
   return (
     <Folha titulo={titulo} aoFechar={aoFechar}>
-      {elemento?.guid && (
-        <div className="segmentado" role="tablist" aria-label="Ficha da peça" style={{ marginTop: 0 }}>
-          {Object.entries(ABAS_FICHA).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => setAba(id)}>{nome}</button>)}
+      {elemento && <p className="sub" style={{ margin: '0 0 10px' }}>{ficha.pavimento} · {ficha.quantidade}</p>}
+      {elemento?.guid && aba === null && (
+        <nav className="o3d-opcoes" aria-label="O que fazer com esta peça">
+          {Object.entries(OPCOES_PECA).map(([id, o]) => (
+            <button key={id} onClick={() => setAba(id)}><b>{o.nome}</b><small>{o.texto}</small></button>
+          ))}
+        </nav>
+      )}
+      {elemento?.guid && aba !== null && (
+        <div className="segmentado o3d-abas-peca" role="tablist" aria-label="Ficha da peça" style={{ marginTop: 0 }}>
+          {Object.entries(OPCOES_PECA).map(([id, o]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => setAba(id)}>{o.nome}</button>)}
         </div>
       )}
 
-      {aba === 'parametros' && (
+      {aba === 'controle' && (
         <>
+          {elemento?.guid && (
+            <>
+              <p className="rotulo" style={{ margin: '14px 0 6px' }}>Situação da peça</p>
+              <ul className="o3d-contagem">
+                {situacaoDosServicos(registros, elemento).map((s) => (
+                  <li key={s.servico}>{s.servico}<b>{ESTADO_SERVICO[s.estado]}{s.estado === 'concluido' && s.fim ? ` em ${formatarData(s.fim)}` : s.estado === 'execucao' ? ` desde ${formatarData(s.inicio)}` : ''}{s.pessoas ? ` · ${s.pessoas} ${s.pessoas === 1 ? 'pessoa' : 'pessoas'}` : ''}</b></li>
+                ))}
+                {atuais.filter((u) => tarefaDe[u]).map((u) => (
+                  <li key={u}>{tarefaDe[u].nome}<b>{tarefaDe[u].pct ?? 0}%{tarefaDe[u].inicio ? ` · ${formatarData(tarefaDe[u].inicio)} a ${formatarData(tarefaDe[u].fim)}` : ''}</b></li>
+                ))}
+                {projeto && atuais.length === 0 && <li>Cronograma<b>Nenhuma tarefa ligada</b></li>}
+              </ul>
+            </>
+          )}
           {elemento ? (
             <ul className="o3d-contagem">
               <li>Pavimento<b>{ficha.pavimento}</b></li>
@@ -579,7 +609,7 @@ function FichaDaPeca({ abaInicial, sel, elemento, modelo, precos, nomePav, proje
 
       {aba === 'medicao' && (
         <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios ?? []}
-          registros={registrosPorPeca(execucoes ?? [])[elemento.guid] ?? []} aoSalvar={carga.mdoSalva} />
+          registros={registros} aoSalvar={carga.mdoSalva} />
       )}
     </Folha>
   )

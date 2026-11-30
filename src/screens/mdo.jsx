@@ -22,8 +22,8 @@ export function AbaMdo({ goto, usuario }) {
   return (
     <Estados carregando={carregando} erro={erro} tentar={recarregar}>
       {data && !data.modelo && (
-        <Vazio icone="cubo" titulo="Nenhum modelo 3D nesta obra" texto="Carregue o IFC na Obra 3D para registrar a mão de obra peça por peça."
-          botao="Ir para a Obra 3D" aoClicar={() => goto('obra3d')} />
+        <Vazio icone="cubo" titulo="Nenhum modelo 3D nesta obra" texto="Carregue o IFC no Infinity 4D - 5D para registrar a mão de obra peça por peça."
+          botao="Ir para o Infinity 4D - 5D" aoClicar={() => goto('obra3d')} />
       )}
       {data?.modelo && data.texto && <Mdo3D data={data} recarregar={recarregar} usuario={usuario} />}
     </Estados>
@@ -32,6 +32,7 @@ export function AbaMdo({ goto, usuario }) {
 
 function Mdo3D({ data, recarregar, usuario }) {
   const avisar = useAviso()
+  const { obra } = useObra()
   const area = useRef(null)
   const viz = useRef(null)
   const aoTocar = useRef(null)
@@ -53,7 +54,7 @@ function Mdo3D({ data, recarregar, usuario }) {
     let vivo = true
     import('../components/visualizador3d.js')
       .then(({ criarVisualizador }) => criarVisualizador(area.current, {
-        texto: data.texto,
+        arquivos: data.texto,
         corDe: (id) => (porId[id] ? CORES_TIPO[porId[id].tipo] ?? COR_SEM_TIPO : null),
         transparente: (id) => porId[id]?.tipo === 'janela',
         corSelecao: COR_SELECAO,
@@ -73,7 +74,7 @@ function Mdo3D({ data, recarregar, usuario }) {
   })
   // Andar escolhido: só ele aparece, e a câmera enquadra.
   useEffect(() => {
-    viz.current?.definirVisiveis((id) => estaVisivel(id, { pavimentoDe, pavimentoId: pavimentoId || null }))
+    viz.current?.definirVisiveis((id) => estaVisivel(id, { pavimentoDe, pavimentoId: pavimentoId || null, escondidos: new Set(data.modelo.soDesenho ?? []) }))
     viz.current?.enquadrar()
   }, [estado, pavimentoId])
   // Concluída em verde, em execução em azul.
@@ -124,7 +125,7 @@ function Mdo3D({ data, recarregar, usuario }) {
         )}
 
       {sel && porId[sel] && (
-        <FichaMdo elemento={porId[sel]} nomePav={nomePav} modelo={data.modelo} funcionarios={data.funcionarios} registros={registrosDe[porId[sel].guid] ?? []}
+        <FichaMdo obra={obra?.nome ?? ''} fotoDaPeca={() => viz.current?.foto(sel) ?? null} elemento={porId[sel]} nomePav={nomePav} modelo={data.modelo} funcionarios={data.funcionarios} registros={registrosDe[porId[sel].guid] ?? []}
           aoFechar={() => setSel(null)} aoSalvar={(msg) => { avisar(msg); setSel(null); recarregar() }} />
       )}
       {relatorio && <GerarRelatorio data={data} nomePav={nomePav} usuario={usuario} avisar={avisar} aoFechar={() => setRelatorio(false)} />}
@@ -132,7 +133,7 @@ function Mdo3D({ data, recarregar, usuario }) {
   )
 }
 
-function FichaMdo({ elemento, nomePav, modelo, funcionarios, registros, aoFechar, aoSalvar }) {
+function FichaMdo({ elemento, nomePav, modelo, funcionarios, registros, aoFechar, aoSalvar, obra, fotoDaPeca }) {
   const ficha = fichaDoElemento(elemento, { precos: {}, nomePavimento: nomePav[elemento.pavimentoId], verValores: false })
   return (
     <Folha titulo={`${ficha.tipo} · ${ficha.nome}`} aoFechar={aoFechar}>
@@ -140,7 +141,7 @@ function FichaMdo({ elemento, nomePav, modelo, funcionarios, registros, aoFechar
         <li>Andar<b>{ficha.pavimento}</b></li>
         <li>Quantidade<b>{ficha.quantidade}</b></li>
       </ul>
-      <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios} registros={registros} aoSalvar={aoSalvar} />
+      <MedicaoDaPeca elemento={elemento} modelo={modelo} nomePavimento={ficha.pavimento} funcionarios={funcionarios} registros={registros} aoSalvar={aoSalvar} obra={obra} fotoDaPeca={fotoDaPeca} />
     </Folha>
   )
 }

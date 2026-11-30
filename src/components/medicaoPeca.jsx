@@ -1,11 +1,20 @@
 import { useState } from 'react'
 import { registrarExecucao } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
-import { pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao } from '../lib/mdo.js'
+import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
+import { htmlMedicaoDaPeca, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
+import { formatarPreco } from '../lib/formato.js'
+import { lerPreco } from '../lib/orcamentoModelo.js'
+import { TIPOS } from '../lib/orcamento4d.js'
 
 // A medição de mão de obra de uma peça: escolhe o serviço (armação, concretagem ou execução),
 // marca a equipe, o início, o término e se o serviço terminou. Usada na ficha da Obra 3D e na MDO.
-export function MedicaoDaPeca({ elemento, modelo, nomePavimento, funcionarios, registros, aoSalvar }) {
+// producao (opcional): { volumeDe(peça) → m³, precoMO → R$/m³ de mão de obra do orçamento } para já
+// preencher a medição de produção.
+// obra e fotoDaPeca (opcionais): para o relatório desta medição, com a foto da peça no 3D.
+// tarefas (opcional): [{ uid, nome, guids }] as tarefas do cronograma desta peça, para alocar a
+// mesma equipe em todas as peças da tarefa de uma vez.
+export function MedicaoDaPeca({ elemento, modelo, nomePavimento, funcionarios, registros, aoSalvar, producao = null, obra = '', fotoDaPeca = null, tarefas = [] }) {
   const servicos = servicosDaPeca(elemento)
   const [servico, setServico] = useState(servicos[0])
   const registro = registros.find((x) => servicoDoRegistro(x, elemento) === servico)
@@ -17,30 +26,59 @@ export function MedicaoDaPeca({ elemento, modelo, nomePavimento, funcionarios, r
           return <button key={s} role="tab" aria-selected={servico === s} onClick={() => setServico(s)}>{s}{r ? (r.concluida ? ' ✓' : ' ·') : ''}</button>
         })}
       </div>
-      <FormServico key={`${servico}-${registro?.inicio ?? ''}-${registro?.fim ?? ''}-${registro?.equipe.join(',') ?? ''}-${registro?.concluida ?? ''}`}
-        servico={servico} elemento={elemento} modelo={modelo} nomePavimento={nomePavimento} funcionarios={funcionarios} registro={registro} aoSalvar={aoSalvar} />
+      <FormServico key={`${servico}-${registro?.inicio ?? ''}-${registro?.fim ?? ''}-${registro?.equipe.join(',') ?? ''}-${registro?.concluida ?? ''}-${registro?.valor ?? ''}`}
+        servico={servico} elemento={elemento} modelo={modelo} nomePavimento={nomePavimento} funcionarios={funcionarios} registro={registro} aoSalvar={aoSalvar} producao={producao} obra={obra} fotoDaPeca={fotoDaPeca} tarefas={tarefas} />
     </>
   )
 }
 
-function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, registro, aoSalvar }) {
+const paraCampo = (v) => (v == null ? '' : String(v).replace('.', ','))
+
+function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, registro, aoSalvar, producao, obra, fotoDaPeca, tarefas }) {
   const iguais = pecasIguais(modelo.elementos, elemento)
   const [marcados, setMarcados] = useState(new Set(registro?.equipe ?? []))
   const [inicio, setInicio] = useState(registro?.inicio ?? hojeISO())
   const [fim, setFim] = useState(registro?.fim ?? '')
   const [concluida, setConcluida] = useState(registro?.concluida ?? false)
-  const [todas, setTodas] = useState(false)
+  const [alcance, setAlcance] = useState('peca') // 'peca' | 'iguais' | 'tarefa:<uid>'
+  const volumeDe = producao?.volumeDe ?? ((e) => e.volume ?? null)
+  const [quantidade, setQuantidade] = useState(paraCampo(registro?.quantidade ?? volumeDe(elemento)))
+  const [preco, setPreco] = useState(paraCampo(registro?.precoMO ?? producao?.precoMO ?? null))
+  const valor = valorDaMedicao(quantidade, preco)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const alternar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
+  // Relatório desta medição (peça + serviço), com a foto da peça no 3D. A janela abre no clique
+  // (senão o navegador bloqueia) e o conteúdo entra em seguida.
+  function relatorio() {
+    const janela = window.open('', '_blank')
+    if (!janela) return setErro('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
+    const porId = Object.fromEntries(funcionarios.map((f) => [f.id, f]))
+    const html = htmlMedicaoDaPeca({
+      obra,
+      peca: { tipo: TIPOS[elemento.tipo]?.nome ?? elemento.tipo, nome: elemento.nome || 'Sem nome no IFC', andar: nomePavimento ?? 'Sem pavimento' },
+      registro,
+      equipe: registro.equipe.map((id) => porId[id]).filter(Boolean),
+      foto: fotoDaPeca?.() ?? null,
+      geradoEm: new Date().toLocaleString('pt-BR'),
+    })
+    janela.document.write(html)
+    janela.document.close()
+    setTimeout(() => { janela.focus(); janela.print() }, 400)
+  }
+
   async function salvar() {
-    const invalido = validarExecucao({ inicio, fim, concluida })
+    const invalido = validarExecucao({ inicio, fim, concluida }) ?? validarProducao({ quantidade, preco })
     if (invalido) return setErro(invalido)
     if (salvando) return
     setSalvando(true)
-    const guids = todas ? iguais.map((e) => e.guid) : [elemento.guid]
-    const r = await registrarExecucao(guids, [...marcados], { servico, inicio, fim: fim || null, concluida })
+    const daTarefa = alcance.startsWith('tarefa:') ? tarefas.find((x) => `tarefa:${x.uid}` === alcance) : null
+    const guids = daTarefa ? daTarefa.guids : alcance === 'iguais' ? iguais.map((e) => e.guid) : [elemento.guid]
+    const porGuid = Object.fromEntries(modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e]))
+    // A peça tocada leva o m³ digitado; as iguais do andar, o volume de cada uma.
+    const quantidades = Object.fromEntries(guids.map((g) => [g, g === elemento.guid ? quantidade : paraCampo(porGuid[g] ? volumeDe(porGuid[g]) : null)]))
+    const r = await registrarExecucao(guids, [...marcados], { servico, inicio, fim: fim || null, concluida, quantidades, precoMO: preco })
     setSalvando(false)
     if (r.erro) return setErro(r.erro)
     setErro(null)
@@ -54,7 +92,16 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
         <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
         <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
       </div>
+      <p className="sub" style={{ margin: '6px 0 0' }}>Tempo: <b>{diasDeTrabalho(inicio, fim) ? `${diasDeTrabalho(inicio, fim)} ${diasDeTrabalho(inicio, fim) === 1 ? 'dia' : 'dias'}` : 'informe o término'}</b></p>
       <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />{ROTULO_CONCLUIDO[servico]}</label>
+
+      <p className="rotulo" style={{ margin: '18px 0 6px' }}>Produção e pagamento</p>
+      <div className="o3d-datas">
+        <label className="gv-campo">m³ produzido<input type="text" inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0,000" /></label>
+        <label className="gv-campo">Mão de obra (R$ por m³)<input type="text" inputMode="decimal" value={preco} onChange={(e) => setPreco(e.target.value)} placeholder="0,00" /></label>
+      </div>
+      <p className="mdo-valor">Valor a pagar: <b>{valor == null ? '—' : formatarPreco(valor)}</b>{valor != null && <small> = {quantidade} m³ × {formatarPreco(lerPreco(preco))}</small>}</p>
+      {!producao?.precoMO && !registro?.precoMO && <p className="sub" style={{ margin: '0 0 6px' }}>Sem mão de obra por m³ no orçamento desta peça: digite o valor combinado.</p>}
 
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Equipe da {servico.toLowerCase()}</p>
       {funcionarios.length === 0 && <p className="sub">Nenhum funcionário cadastrado nesta obra.</p>}
@@ -66,13 +113,19 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
           ))}
         </fieldset>
       ))}
-      {iguais.length > 1 && (
-        <label className="marcar-linha" style={{ marginTop: 10 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
-          Usar o mesmo registro nas {iguais.length} peças iguais do {nomePavimento}</label>
+      {(iguais.length > 1 || tarefas.length > 0) && (
+        <label className="gv-campo" style={{ marginTop: 10 }}>Salvar este registro em
+          <select value={alcance} onChange={(e) => setAlcance(e.target.value)}>
+            <option value="peca">Só nesta peça</option>
+            {iguais.length > 1 && <option value="iguais">Nas {iguais.length} peças iguais do {nomePavimento}</option>}
+            {tarefas.map((x) => <option key={x.uid} value={`tarefa:${x.uid}`}>Em todas as {x.guids.length} peças da tarefa {x.nome}</option>)}
+          </select>
+        </label>
       )}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       <p className="sub">{marcados.size} {marcados.size === 1 ? 'pessoa marcada' : 'pessoas marcadas'}. Salvar troca o registro anterior da {servico.toLowerCase()} desta peça.</p>
       <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : `Salvar ${servico.toLowerCase()}`}</button>
+      {registro && <button className="btn leve largo" style={{ marginTop: 8 }} onClick={relatorio}>Relatório desta medição (PDF, com foto 3D)</button>}
     </>
   )
 }

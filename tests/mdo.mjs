@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
-  servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totaisDoRelatorio, validarExecucao,
+  htmlMedicaoDaPeca, servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -58,6 +58,25 @@ const linhasArm = linhasDoRelatorio(comArmacao, modelo.elementos, funcionarios, 
 conferir('relatório: armação e concretagem viram duas linhas', linhasArm.map((l) => [l.tipo, l.servico, l.situacao]), [['Lajes', 'Armação', 'Armada'], ['Pilares', 'Concretagem', 'Concretada'], ['Lajes', 'Concretagem', 'Concretada']])
 conferir('totais: a laje das duas linhas conta uma vez', [totaisDoRelatorio(linhasArm).pecas, totaisDoRelatorio(linhasArm).quantidades['m³']], [2, Math.round((pilar.volume + laje.volume) * 1000) / 1000])
 
+// Medição de produção: m³ × R$/m³ de mão de obra
+conferir('valor a pagar = m³ × R$/m³ (vírgula e ponto)', [valorDaMedicao('14,4', '120,50'), valorDaMedicao(2.5, '1.200'), valorDaMedicao('', '100'), valorDaMedicao('3', '')], [1735.2, 3000, null, null])
+conferir('produção inválida é recusada; vazia passa', [validarProducao({ quantidade: '-1', preco: '10' }), validarProducao({ quantidade: '2', preco: 'abc' }), validarProducao({ quantidade: '', preco: '' })],
+  ['Quantidade produzida: um número igual ou maior que zero.', 'Mão de obra por m³: um número igual ou maior que zero.', null])
+conferir('total medido soma os serviços com valor', totalMedido([{ valor: 100.5 }, { valor: null }, { valor: 50 }]), 150.5)
+
+// Relatório de uma medição, com foto
+const regMed = { servico: 'Concretagem', inicio: '2026-11-20', fim: '2026-11-22', concluida: true, quantidade: 15, precoMO: 120, valor: 1800, por: 'André' }
+const fotoOk = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+const hMed = htmlMedicaoDaPeca({ obra: 'Obra <X>', peca: { tipo: 'Lajes', nome: 'L4', andar: '3º Pavimento' }, registro: regMed, equipe: [{ nome: 'Ana', funcao: 'Pedreiro', empresa: 'Fictícia' }], foto: fotoOk, geradoEm: '29/11/2026' })
+const txtMed = hMed.replace(/\s/g, ' ')
+conferir('relatório da peça: foto, equipe, m³, R$/m³, valor, dias e texto escapado', [hMed.includes(`<img src="${fotoOk}"`), txtMed.includes('Ana'), txtMed.includes('15 m³'), txtMed.includes('R$ 120,00'), txtMed.includes('R$ 1.800,00'), txtMed.includes('3 dias'), txtMed.includes('Concretada'), hMed.includes('Obra &lt;X&gt;')],
+  [true, true, true, true, true, true, true, true])
+conferir('foto que não é imagem do 3D fica de fora', htmlMedicaoDaPeca({ obra: 'X', peca: { tipo: 'T', nome: 'N', andar: 'A' }, registro: regMed, equipe: [], foto: 'javascript:alert(1)', geradoEm: '' }).includes('<img'), false)
+
+// Relatório da tarefa: o mesmo relatório, com título e resumo da tarefa
+const hTarefa = htmlRelatorioMedicao({ obra: 'X', de: '2026-11-01', ate: '2026-11-30', linhas: [], geradoEm: '', titulo: 'Relatório da tarefa: Lajes <3º>', resumo: '6 de 6 peças concluídas' })
+conferir('relatório da tarefa: título e resumo, escapados', [hTarefa.includes('Relatório da tarefa: Lajes &lt;3º&gt;'), hTarefa.includes('6 de 6 peças concluídas'), hTarefa.includes('Relatório de medição de mão de obra</h1>')], [true, true, false])
+
 // Relatório
 const linhas = linhasDoRelatorio(ex, modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
 conferir('relatório: só as concluídas, em ordem de término', linhas.map((l) => [l.tipo, l.situacao, l.fim]), [['Pilares', 'Concretada', '2026-11-04'], ['Lajes', 'Concretada', '2026-11-12']])
@@ -68,8 +87,11 @@ conferir('com as em execução: a parede entra como "Em execução"', todas.map(
 const totais = totaisDoRelatorio(linhas)
 conferir('totais: peças, m³ e pessoas diferentes', [totais.pecas, totais.quantidades['m³'], totais.pessoas], [2, Math.round((pilar.volume + laje.volume) * 1000) / 1000, 3])
 const html = htmlRelatorioMedicao({ obra: 'Obra <teste>', de: '2026-11-01', ate: '2026-11-30', linhas, geradoEm: '28/11/2026 10:00', responsavel: 'André' })
+const comValor = linhasDoRelatorio([{ guid: laje.guid, servico: 'Concretagem', equipe: ['b'], inicio: '2026-11-05', fim: '2026-11-12', concluida: true, quantidade: 14.4, precoMO: 120.5, valor: 1735.2 }], modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
+const htmlValor = htmlRelatorioMedicao({ obra: 'X', de: '2026-11-01', ate: '2026-11-30', linhas: comValor, geradoEm: '' })
+conferir('relatório traz m³ medido, valor e total a pagar', [comValor[0].medido, comValor[0].valor, totaisDoRelatorio(comValor).valor, htmlValor.includes('14,4 m³'), htmlValor.includes('Valor a pagar (mão de obra)'), htmlValor.replace(/\s/g, ' ').includes('R$ 1.735,20')], [14.4, 1735.2, 1735.2, true, true, true])
 conferir('o PDF tem cabeçalho, elementos, equipe e datas, com o texto escapado', [html.includes('Obra &lt;teste&gt;'), html.includes('Relatório de medição de mão de obra'), html.includes('Concretada'), html.includes('Ana <small>(Pedreiro)</small>'), html.includes('04/11/2026'), html.includes('A4 landscape')], [true, true, true, true, true, true])
-conferir('sem peças, o PDF avisa', htmlRelatorioMedicao({ obra: 'X', de: '2026-01-01', ate: '2026-01-31', linhas: [], geradoEm: '' }).includes('Nenhuma peça concluída neste período.'), true)
+conferir('sem peças, o PDF avisa', htmlRelatorioMedicao({ obra: 'X', de: '2026-01-01', ate: '2026-01-31', linhas: [], geradoEm: '' }).includes('Nenhuma peça com medição neste período.'), true)
 
 // Camada de dados
 const dados = await import('../src/lib/dados.js')
@@ -85,10 +107,13 @@ const r2 = await dados.registrarExecucao(iguais, [fs1[3].id], { servico: 'Concre
 conferir('registrar de novo troca o registro das peças (não soma)', [r2.data.length, r2.data.every((x) => x.equipe[0] === fs1[3].id && x.concluida)], [6, true])
 conferir('concluída sem término é recusada', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02', concluida: true })).erro, 'Para marcar a peça como concluída, informe o término.')
 conferir('equipe vazia e sem término apaga o registro', (await dados.registrarExecucao([pilar.guid], [], { servico: 'Concretagem', inicio: '2026-11-02' })).data.length, 5)
+const med = await dados.registrarExecucao([laje.guid], [fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05', quantidades: { [laje.guid]: '14,4' }, precoMO: '120,50' })
+conferir('registra m³ produzido, preço e valor a pagar', med.data.filter((x) => x.guid === laje.guid && x.servico === 'Concretagem').map((x) => [x.quantidade, x.precoMO, x.valor]), [[14.4, 120.5, 1735.2]])
+conferir('m³ negativo é recusado', (await dados.registrarExecucao([laje.guid], [fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05', quantidades: { [laje.guid]: '-2' }, precoMO: '10' })).erro, 'Quantidade produzida: um número igual ou maior que zero.')
 conferir('serviço é obrigatório', (await dados.registrarExecucao([pilar.guid], [fs1[0].id], { servico: 'Pintura', inicio: '2026-11-02' })).erro, 'Escolha o serviço (armação, concretagem ou execução).')
 const arm = await dados.registrarExecucao([laje.guid], [fs1[1].id], { servico: 'Armação', inicio: '2026-11-03' })
 const conc = await dados.registrarExecucao([laje.guid], [fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05' })
-conferir('armação e concretagem da mesma peça ficam separadas', [arm.erro, conc.data.filter((x) => x.guid === laje.guid).map((x) => [x.servico, x.equipe[0]])], [null, [['Armação', fs1[1].id], ['Concretagem', fs1[2].id]]])
+conferir('armação e concretagem da mesma peça ficam separadas', [arm.erro, conc.data.filter((x) => x.guid === laje.guid).map((x) => [x.servico, x.equipe[0]]).sort()], [null, [['Armação', fs1[1].id], ['Concretagem', fs1[2].id]]])
 conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Peça inválida.')
 dados.definirObraAtual('o2')
 conferir('obra 2 não vê os funcionários da obra 1', (await dados.listarFuncionarios()).data.some((f) => f.obra_id === 'o1'), false)

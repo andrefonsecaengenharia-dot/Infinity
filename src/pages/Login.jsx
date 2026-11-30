@@ -9,7 +9,7 @@ export default function Login({ aoEntrar, erro }) {
       <p className="sub">Toque em Infinity para abrir.</p>
       <div className="perfis">
         <button onClick={() => aoEntrar('engenheiro')}>
-          <b>Infinity</b><span>Obra 3D, cronograma, orçamento e acompanhamento</span>
+          <b>Infinity</b><span>Infinity 4D - 5D: modelo, cronograma, orçamento e acompanhamento</span>
         </button>
       </div>
       {erro && <p className="erro-tela" role="alert">{erro}</p>}

@@ -5,12 +5,25 @@ import { TIPOS, quantidadeDoElemento } from './orcamento4d.js'
 export const CORES_TIPO = {
   fundacao: '#8C9499', pilar: '#9AA3A8', viga: '#A9B1B5', laje: '#C3C9CC', escada: '#B0B7BA',
   parede: '#E3DDD3', cobertura: '#9C6B4E', revestimento: '#D8D2C6', guarda_corpo: '#5D6A72',
-  porta: '#8A5A3B', janela: '#7FB8D6',
+  porta: '#8A5A3B', janela: '#7FB8D6', outro: '#A79BB5',
 }
 export const COR_SEM_TIPO = '#BFC5C8'
 export const COR_SELECAO = '#00A3B4'
 
 // Visível = do pavimento escolhido (ou todos), não escondido, e dentro do isolamento se houver.
+// Vista por andar: os pavimentos que aparecem quando se escolhe um andar. "so" = só ele;
+// "ate" = ele e os de baixo (o prédio cortado acima do andar). null = prédio inteiro.
+export function pavimentosNaVista(pavimentos, escolhidoId, modo = 'so') {
+  if (!escolhidoId) return null
+  const escolhido = pavimentos.find((p) => p.id === escolhidoId)
+  if (!escolhido) return null
+  if (modo !== 'ate' || !Number.isFinite(escolhido.elevacao)) return new Set([escolhidoId])
+  return new Set(pavimentos.filter((p) => p.id === escolhidoId || (Number.isFinite(p.elevacao) && p.elevacao <= escolhido.elevacao)).map((p) => p.id))
+}
+
+// Pavimentos de baixo para cima (para a lista do seletor seguir o prédio).
+export const pavimentosEmOrdem = (pavimentos) => [...pavimentos].sort((a, b) => (a.elevacao ?? 0) - (b.elevacao ?? 0))
+
 export function estaVisivel(id, { pavimentoDe, pavimentoId = null, escondidos = new Set(), isolados = null }) {
   if (escondidos.has(id)) return false
   if (isolados && isolados.size > 0 && !isolados.has(id)) return false

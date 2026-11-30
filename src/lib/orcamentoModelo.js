@@ -129,3 +129,16 @@ export function itensDaPeca(orcamento, elemento) {
     return { ...it, quantidadeDaPeca: q, custoDaPeca: q == null ? null : centavos(q * precoUnitario(it)) }
   })
 }
+
+// Custo de uma peça separado em material e mão de obra (soma dos itens dela).
+export function custosDaPeca(orcamento, elemento) {
+  let material = 0
+  let maoDeObra = 0
+  for (const it of itensDaPeca(orcamento, elemento)) {
+    if (it.quantidadeDaPeca == null) continue
+    const p = precosDoItem(it)
+    material += it.quantidadeDaPeca * p.material
+    maoDeObra += it.quantidadeDaPeca * p.maoDeObra
+  }
+  return { material: centavos(material), maoDeObra: centavos(maoDeObra), total: centavos(material + maoDeObra) }
+}

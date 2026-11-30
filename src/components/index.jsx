@@ -34,7 +34,7 @@ export function Icone({ nome }) {
 }
 
 export const TELAS_INFO = {
-  obra3d: { nome: 'Obra 3D', icone: 'cubo' },
+  obra3d: { nome: 'Infinity 4D - 5D', curto: 'Infinity 4D-5D', icone: 'cubo' },
   inicio: { nome: 'Painel do dia', icone: 'inicio' },
   frentes: { nome: 'Frentes', icone: 'frentes' },
   diario: { nome: 'Diário', icone: 'diario' },
@@ -232,40 +232,23 @@ export function SeletorObra({ classe = '' }) {
   )
 }
 
-// ── Moldura: menu lateral (tela larga) e barra inferior (celular, até 5 itens) ──
+// ── Moldura: só a barra inferior no celular (até 5 itens). Sem menu lateral: o dono pediu a
+// ferramenta compacta em 29/11/2026, com a tela inteira para o 3D. ──
 export function itensDaBarra(perfil) {
   const telas = TELAS_POR_PERFIL[perfil] ?? []
   return telas.length <= 5 ? telas : [...telas.slice(0, 4), 'mais']
 }
 
 export function Moldura({ usuario, telaAtual, goto, children }) {
-  const telas = TELAS_POR_PERFIL[usuario.perfil] ?? []
   const barra = itensDaBarra(usuario.perfil)
   const naBarra = (t) => t === telaAtual || (t === 'mais' && !barra.includes(telaAtual))
   return (
     <div className="app">
-      <aside className="lateral" aria-label="Menu principal">
-        <div className="marca"><span className="infinito" aria-hidden="true">∞</span>Infinity</div>
-        <SeletorObra />
-        <nav>
-          {telas.filter((t) => t !== 'conta').map((t, i) => (
-            <span key={t} style={{ display: 'contents' }}>
-              {i === 4 && <div className="sep" />}
-              <button aria-current={t === telaAtual ? 'page' : undefined} onClick={() => goto(t)}>
-                <Icone nome={TELAS_INFO[t].icone} />{TELAS_INFO[t].nome}
-              </button>
-            </span>
-          ))}
-        </nav>
-        <button className="quem" style={{ textAlign: 'left', minHeight: 64 }} onClick={() => goto('conta')} aria-current={telaAtual === 'conta' ? 'page' : undefined}>
-          <b>Infinity</b>
-        </button>
-      </aside>
       <main className="conteudo" id="conteudo" tabIndex={-1}>{children}</main>
       <nav className="barra" aria-label="Menu principal">
         {barra.map((t) => (
           <button key={t} aria-current={naBarra(t) ? 'page' : undefined} onClick={() => goto(t)}>
-            <Icone nome={TELAS_INFO[t].icone} />{t === 'conta' ? 'Conta' : TELAS_INFO[t].nome}
+            <Icone nome={TELAS_INFO[t].icone} />{t === 'conta' ? 'Conta' : TELAS_INFO[t].curto ?? TELAS_INFO[t].nome}
           </button>
         ))}
       </nav>

@@ -14,6 +14,9 @@ export const TIPOS = {
   guarda_corpo: { nome: 'Guarda-corpos', medida: 'comprimento', unidade: 'm', preco: 350 },
   porta: { nome: 'Portas', medida: null, unidade: 'un', preco: 1200 },
   janela: { nome: 'Janelas', medida: null, unidade: 'un', preco: 1600 },
+  // Família genérica do Revit (IFCBUILDINGELEMENTPROXY) e chapas: entram por unidade, sem preço
+  // de exemplo; o engenheiro dá o item e o preço no orçamento.
+  outro: { nome: 'Outros elementos', medida: null, unidade: 'un', preco: 0 },
 }
 
 export function precosPadrao() {

@@ -5,12 +5,24 @@
 // shortcut: não lê .ifczip nem IFC-XML, e os valores de propriedades (Pset) aparecem na
 // unidade do arquivo; se o dono precisar deles convertidos, aplicar o mesmo fator.
 
+// Classes do IFC → tipo de peça. As *STANDARDCASE, membros, estacas e as "famílias genéricas"
+// (IFCBUILDINGELEMENTPROXY) vêm muito do Revit: sem elas, a peça aparecia no 3D mas não podia
+// ser ligada ao cronograma nem ao orçamento (achado de 29/11/2026).
 const CLASSES_IFC = {
-  IFCCOLUMN: 'pilar', IFCBEAM: 'viga', IFCSLAB: 'laje', IFCFOOTING: 'fundacao',
-  IFCSTAIR: 'escada', IFCSTAIRFLIGHT: 'escada', IFCWALL: 'parede', IFCWALLSTANDARDCASE: 'parede',
-  IFCDOOR: 'porta', IFCWINDOW: 'janela', IFCROOF: 'cobertura', IFCRAILING: 'guarda_corpo',
-  IFCCOVERING: 'revestimento',
+  IFCCOLUMN: 'pilar', IFCCOLUMNSTANDARDCASE: 'pilar',
+  IFCBEAM: 'viga', IFCBEAMSTANDARDCASE: 'viga', IFCMEMBER: 'viga', IFCMEMBERSTANDARDCASE: 'viga',
+  IFCSLAB: 'laje', IFCSLABSTANDARDCASE: 'laje', IFCSLABELEMENTEDCASE: 'laje',
+  IFCFOOTING: 'fundacao', IFCPILE: 'fundacao',
+  IFCSTAIR: 'escada', IFCSTAIRFLIGHT: 'escada', IFCRAMP: 'escada', IFCRAMPFLIGHT: 'escada',
+  IFCWALL: 'parede', IFCWALLSTANDARDCASE: 'parede', IFCWALLELEMENTEDCASE: 'parede',
+  IFCDOOR: 'porta', IFCDOORSTANDARDCASE: 'porta',
+  IFCWINDOW: 'janela', IFCWINDOWSTANDARDCASE: 'janela', IFCCURTAINWALL: 'janela',
+  IFCROOF: 'cobertura', IFCRAILING: 'guarda_corpo', IFCCOVERING: 'revestimento',
+  IFCBUILDINGELEMENTPROXY: 'outro', IFCPLATE: 'outro',
 }
+// Coisas do IFC que não são obra (espaços, aberturas, eixos, anotações, mobília): não contam
+// como "peça sem tipo".
+const NAO_E_OBRA = /^IFC(SPACE|OPENINGELEMENT|GRID|ANNOTATION|FURNISHINGELEMENT|FURNITURE|VIRTUALELEMENT|SITE|BUILDING|BUILDINGSTOREY|DISTRIBUTIONPORT|SYSTEMFURNITUREELEMENT)$/
 
 // Texto do IFC: '' é aspas, \X2\00E9\X0\ é "é" (UTF-16 em hexadecimal).
 function decodificar(s) {
@@ -192,6 +204,7 @@ export function lerIfc(conteudo) {
     return null
   }
 
+  const semTipo = {} // classe → quantas peças dos pavimentos o app ainda não reconhece
   for (const e of ent.values()) {
     if (e.classe === 'IFCRELDEFINESBYPROPERTIES') {
       const [, , , , objetos, definicao] = args(e)
@@ -213,7 +226,10 @@ export function lerIfc(conteudo) {
     if (e.classe === 'IFCRELCONTAINEDINSPATIALSTRUCTURE') {
       const [, , , , contidos, estrutura] = args(e)
       if (!ent.get(estrutura) || ent.get(estrutura).classe !== 'IFCBUILDINGSTOREY') continue
-      for (const ref of contidos ?? []) if (elementos.has(ref)) elementos.get(ref).pavimentoId = estrutura
+      for (const ref of contidos ?? []) {
+        if (elementos.has(ref)) elementos.get(ref).pavimentoId = estrutura
+        else if (ent.get(ref) && !NAO_E_OBRA.test(ent.get(ref).classe)) semTipo[ent.get(ref).classe] = (semTipo[ent.get(ref).classe] ?? 0) + 1
+      }
     }
   }
 
@@ -241,5 +257,5 @@ export function lerIfc(conteudo) {
 
   pavimentos.sort((a, b) => a.elevacao - b.elevacao)
   for (const id of elementos.keys()) fichaDe(id) // toda peça do orçamento tem ficha, mesmo sem Pset
-  return { projeto, pavimentos, elementos: [...elementos.values()].filter((e) => !e.agrupa), parametros }
+  return { projeto, pavimentos, elementos: [...elementos.values()].filter((e) => !e.agrupa), parametros, semTipo }
 }

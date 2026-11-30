@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { lerIfc, lerArgumentos, escolherQuantidade } from '../src/lib/ifc.js'
 import { montarOrcamento4D, precosPadrao, indiceDoTerreo } from '../src/lib/orcamento4d.js'
-import { CONJUNTO_APP, chaveParametro, estaVisivel, fichaDoElemento, formatarParametro, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../src/lib/modelo3d.js'
+import { CONJUNTO_APP, chaveParametro, estaVisivel, pavimentosEmOrdem, pavimentosNaVista, fichaDoElemento, formatarParametro, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../src/lib/modelo3d.js'
 
 let ok = 0
 let tot = 0
@@ -173,6 +173,34 @@ conferir('apagar tudo some com a peça', [(await dadosP.salvarParametroPeca(peca
 dadosP.definirObraAtual('o2')
 conferir('outra obra não vê as edições', (await dadosP.obterDadosDasPecas()).data, {})
 dadosP.definirObraAtual('o1')
+
+// Classes que o Revit exporta: reconhecidas; o que não é obra não conta; o resto aparece em semTipo
+const revit = `ISO-10303-21;
+DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCPROJECT('aaaaaaaaaaaaaaaaaaaaaa',$,'Revit',$,$,$,$,$,#2);
+#4=IFCBUILDINGSTOREY('bbbbbbbbbbbbbbbbbbbbbb',$,'T\\X2\\00E9\\X0\\rreo',$,$,$,$,$,.ELEMENT.,0.);
+#5=IFCCOLUMNSTANDARDCASE('cccccccccccccccccccccc',$,'P1',$,$,$,$,$);
+#6=IFCBEAMSTANDARDCASE('dddddddddddddddddddddd',$,'V1',$,$,$,$,$);
+#7=IFCSLABSTANDARDCASE('eeeeeeeeeeeeeeeeeeeeee',$,'L1',$,$,$,$,$,$);
+#8=IFCBUILDINGELEMENTPROXY('ffffffffffffffffffffff',$,'Familia generica',$,$,$,$,$,$);
+#9=IFCPILE('gggggggggggggggggggggg',$,'E1',$,$,$,$,$,$,$);
+#10=IFCSPACE('hhhhhhhhhhhhhhhhhhhhhh',$,'Sala',$,$,$,$,$,$,$,$);
+#11=IFCFLOWTERMINAL('iiiiiiiiiiiiiiiiiiiiii',$,'Tomada',$,$,$,$,$);
+#12=IFCRELCONTAINEDINSPATIALSTRUCTURE('jjjjjjjjjjjjjjjjjjjjjj',$,$,$,(#5,#6,#7,#8,#9,#10,#11),#4);
+ENDSEC;
+END-ISO-10303-21;`
+const mRevit = lerIfc(revit)
+conferir('Revit: STANDARDCASE, estaca e família genérica viram peças com tipo e pavimento', mRevit.elementos.map((e) => [e.nome, e.tipo, Boolean(e.pavimentoId), Boolean(e.guid)]),
+  [['P1', 'pilar', true, true], ['V1', 'viga', true, true], ['L1', 'laje', true, true], ['Familia generica', 'outro', true, true], ['E1', 'fundacao', true, true]])
+conferir('o que não é obra (sala) não conta; instalação aparece como sem tipo', mRevit.semTipo, { IFCFLOWTERMINAL: 1 })
+conferir('IFC de exemplo: nada sem tipo', modelo.semTipo, {})
+
+// Vista por andar
+const pavs = [{ id: 'a', nome: '2º', elevacao: 5.76 }, { id: 'b', nome: 'Térreo', elevacao: 0 }, { id: 'c', nome: '1º', elevacao: 2.88 }, { id: 'd', nome: 'Sem altura' }]
+conferir('andares de baixo para cima', pavimentosEmOrdem(pavs).map((p) => p.id), ['b', 'd', 'c', 'a'])
+conferir('só o andar / até o andar / prédio inteiro', [[...pavimentosNaVista(pavs, 'c', 'so')], [...pavimentosNaVista(pavs, 'c', 'ate')].sort(), pavimentosNaVista(pavs, '', 'so'), pavimentosNaVista(pavs, 'x', 'so')], [['c'], ['b', 'c'], null, null])
 
 console.log(`${ok}/${tot} — leitor de IFC, orçamento 4D e modelo 3D`)
 process.exit(ok === tot ? 0 : 1)

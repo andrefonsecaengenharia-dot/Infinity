@@ -1,9 +1,9 @@
 // Cronograma do MS Project ligado ao IFC: o 4D por peça.
 // Lê o XML que o Project salva (Arquivo → Salvar como → Formato XML), sem biblioteca.
 // Puras: sem React, sem banco, sem window (roda no Node para os testes).
-import { somarDias } from './datas.js'
+import { diasEntre, somarDias } from './datas.js'
 import { quantidadeDoElemento } from './orcamento4d.js'
-import { COR_DESTAQUE, COR_FANTASMA, SITUACOES } from './obra3d.js'
+import { COR_FANTASMA, SITUACOES } from './obra3d.js'
 
 // ── Leitura do XML ──
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
@@ -142,6 +142,24 @@ export function resumoDaLigacao(ligacoes, modelo) {
   }
 }
 
+// O que falta para o cronograma e o 3D ficarem integrados: tarefas de execução (sem resumo
+// nem marco, com data) que não constroem nenhuma peça, e peças que nenhuma tarefa constrói.
+export function pendenciasDaLigacao(projeto, ligacoes, modelo) {
+  const pecasDe = Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas]))
+  const ligadas = new Set(ligacoes.flatMap((l) => l.pecas))
+  const tarefas = projeto.tarefas.filter((x) => !x.resumo && !x.marco && x.inicio)
+  const tarefasSemPeca = tarefas.filter((x) => !(pecasDe[x.uid]?.length)).sort((a, b) => a.inicio.localeCompare(b.inicio))
+  const pecasSemTarefa = modelo.elementos.filter((e) => !ligadas.has(e.id))
+  const pecas = modelo.elementos.length
+  return {
+    tarefas: tarefas.length,
+    tarefasSemPeca,
+    pecas,
+    pecasSemTarefa,
+    pct: pecas ? Math.round(((pecas - pecasSemTarefa.length) / pecas) * 100) : 0,
+  }
+}
+
 // ── O 4D por peça ──
 // Peça com várias tarefas (forma, armação, concretagem da mesma laje): começa na primeira,
 // termina na última, e o % é a média das tarefas dela.
@@ -161,14 +179,6 @@ export function cronogramaDasPecas(projeto, ligacoes) {
   }
   for (const p of Object.values(pecas)) { p.pct = Math.round(p.somaPct / p.tarefas.length); delete p.somaPct }
   return pecas
-}
-
-// Numa data do cronograma: a peça já terminou, está sendo feita, ainda vem, ou não tem tarefa.
-export function estadoNaData(peca, data) {
-  if (!peca) return 'sem_tarefa'
-  if (peca.fim < data) return 'pronto'
-  if (peca.inicio <= data) return 'executando'
-  return 'depois'
 }
 
 // Situação real (pelo % do Project) na data de hoje, nas cores da legenda.
@@ -206,21 +216,6 @@ export function custoAteData(elementos, pecas, precos, data, custoPeca = null) {
   }, 0))
 }
 
-// Cor de cada peça no 3D com o cronograma do Project ({ cor, opacidade }; null = cor do modelo).
-// cronograma: pronta mantém a cor, em execução fica verde neon, o resto apaga.
-// acompanhamento: a peça na cor da situação real; sem tarefa, apagada.
-const APAGADA = { cor: COR_FANTASMA, opacidade: 0.12 }
-export function estiloPeloProject({ aba, peca, data, hoje }) {
-  if (aba === 'cronograma') {
-    const e = estadoNaData(peca, data)
-    if (e === 'pronto') return null
-    if (e === 'executando') return { cor: COR_DESTAQUE, opacidade: 1 }
-    return APAGADA
-  }
-  if (aba === 'acompanhamento') return peca ? { cor: SITUACOES[situacaoPeloProject(peca, hoje)].cor, opacidade: 1 } : APAGADA
-  return null
-}
-
 // ── 5D: o custo de cada tarefa ──
 // Custo da peça = quantidade do IFC × preço unitário do tipo. Peça em mais de uma tarefa
 // (forma, armação e concreto da mesma laje) tem o custo dividido igualmente entre elas,
@@ -238,7 +233,9 @@ export function custoPorTarefa(ligacoes, elementos, precos, custoPeca = null) {
 // ── Linha de base e reprogramação ──
 // Chave que acha a mesma tarefa em duas versões do cronograma: o UID do Project (não muda
 // quando a tarefa é renomeada); no PDF não há UID, então vale o caminho "Estrutura › 2º › Lajes".
-export const chaveDaTarefa = (projeto, t) => (projeto.fonte === 'pdf' ? [...t.acima, t.nome].join(' › ') : `uid:${t.uid}`)
+// PDF e CSV sem Id exclusivo não têm número fixo por tarefa: a ligação vale pelo caminho do nome.
+export const chavesPeloNome = (projeto) => projeto.fonte === 'pdf' || (projeto.fonte === 'csv' && !projeto.uidEstavel)
+export const chaveDaTarefa = (projeto, t) => (chavesPeloNome(projeto) ? [...t.acima, t.nome].join(' › ') : `uid:${t.uid}`)
 
 // A linha de base que veio dentro do arquivo do Project (null se o planejador não salvou).
 export function linhaDeBaseDoArquivo(projeto) {
@@ -266,10 +263,141 @@ export function desvioDaTarefa(projeto, t, base) {
 // (só entre dois XML: no PDF o número da linha muda quando entra uma tarefa no meio).
 export function trocarCronograma(anterior, projetoNovo) {
   const existe = new Set(projetoNovo.tarefas.filter((t) => !t.resumo).map((t) => t.uid))
-  const mesmaFonte = Boolean(anterior) && projetoNovo.fonte !== 'pdf' && (anterior.projeto.fonte ?? 'xml') === projetoNovo.fonte
+  const mesmaFonte = Boolean(anterior) && !chavesPeloNome(projetoNovo) && (anterior.projeto.fonte ?? 'xml') === projetoNovo.fonte
   const ajustes = mesmaFonte ? Object.fromEntries(Object.entries(anterior.ajustes ?? {}).filter(([uid]) => existe.has(uid))) : {}
   const pecas = mesmaFonte ? Object.fromEntries(Object.entries(anterior.pecas ?? {}).map(([g, uids]) => [g, uids.filter((u) => existe.has(u))])) : {}
   return { ajustes, pecas, linhaDeBase: linhaDeBaseDoArquivo(projetoNovo) ?? anterior?.linhaDeBase ?? null }
 }
 
 export const tarefasNaData = (projeto, data) => projeto.tarefas.filter((t) => !t.resumo && t.inicio && t.fim && t.inicio <= data && t.fim >= data)
+
+// Curva S (5D): custo acumulado semana a semana. Previsto = peças que o cronograma manda
+// terminar até a data; real = peças que terminaram de fato (fimReal: { id: data }) até a data,
+// só até hoje (o futuro ainda não aconteceu).
+export function curvaS({ semanas, elementos, pecas, precos, custoPeca = null, fimReal = {}, hoje }) {
+  const custo = Object.fromEntries(elementos.map((e) => [e.id, custoDaPeca(e, precos, custoPeca)]))
+  const total = Math.round(elementos.reduce((s, e) => s + (pecas[e.id] || fimReal[e.id] ? custo[e.id] : 0), 0))
+  // Acumulado por data: as peças em ordem de término, somadas uma vez só enquanto as semanas
+  // avançam (antes eram todas as peças para cada semana; com milhares de peças pesava).
+  const acumulado = (fimDe) => {
+    const lista = elementos.filter((e) => fimDe(e)).map((e) => [fimDe(e), custo[e.id]]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    let i = 0
+    let soma = 0
+    return (data) => { while (i < lista.length && lista[i][0] <= data) soma += lista[i++][1]; return soma }
+  }
+  const previstoAte = acumulado((e) => pecas[e.id]?.fim)
+  const realAte = acumulado((e) => fimReal[e.id])
+  const pontos = [...semanas].sort().map((data) => ({ data, previsto: Math.round(previstoAte(data)), real: data > hoje ? null : Math.round(realAte(data)) }))
+  const porData = Object.fromEntries(pontos.map((p) => [p.data, p]))
+  return { pontos: semanas.map((d) => porData[d]), total }
+}
+
+// ── Executado × projetado ──
+// Quanto do prazo já devia estar feito numa data: 0 antes do início, 100 depois do término,
+// e a fração dos dias corridos no meio (o primeiro e o último dia contam).
+export function pctProjetado(inicio, fim, data) {
+  if (!inicio || !fim || data < inicio) return 0
+  if (data >= fim) return 100
+  return Math.round(((diasEntre(inicio, data) + 1) / (diasEntre(inicio, fim) + 1)) * 100)
+}
+
+// Situação pelo desvio (executado − projetado, em pontos): 5 pontos de folga para cada lado.
+export const situacaoDoDesvio = (desvio) => (desvio >= 5 ? 'adiantada' : desvio <= -5 ? 'atrasada' : 'no_prazo')
+
+// Obra e cada tarefa: o que o cronograma mandava ter feito até a data (projetado) e o que
+// terminou de fato (executado: peças com fimReal até a data), pesado pelo custo das peças
+// (sem custo, cada peça vale 1). inicioReal/fimReal: { id da peça: data }.
+export function executadoXProjetado({ projeto, ligacoes, elementos, pecas, precos, custoPeca = null, inicioReal = {}, fimReal = {}, data }) {
+  const porId = Object.fromEntries(elementos.map((e) => [e.id, e]))
+  const custos = Object.fromEntries(elementos.map((e) => [e.id, custoDaPeca(e, precos, custoPeca)]))
+  const usarCusto = elementos.some((e) => custos[e.id] > 0)
+  const peso = (id) => (usarCusto ? custos[id] ?? 0 : 1)
+  const feita = (id) => Boolean(fimReal[id] && fimReal[id] <= data)
+  const pct = (parte, todo) => (todo ? Math.round((parte / todo) * 1000) / 10 : 0)
+
+  const noCronograma = Object.keys(pecas).filter((id) => porId[id])
+  const pesoTotal = noCronograma.reduce((s, id) => s + peso(id), 0)
+  const fracao = new Map() // "inicio|fim" → % do prazo na data: as peças de uma tarefa têm as mesmas datas
+  const projetadoDe = (id) => {
+    const k = `${pecas[id].inicio}|${pecas[id].fim}`
+    if (!fracao.has(k)) fracao.set(k, pctProjetado(pecas[id].inicio, pecas[id].fim, data))
+    return fracao.get(k)
+  }
+  const obra = {
+    projetado: pct(noCronograma.reduce((s, id) => s + peso(id) * (projetadoDe(id) / 100), 0), pesoTotal),
+    executado: pct(noCronograma.filter(feita).reduce((s, id) => s + peso(id), 0), pesoTotal),
+  }
+  obra.desvio = Math.round((obra.executado - obra.projetado) * 10) / 10
+  obra.situacao = situacaoDoDesvio(obra.desvio)
+
+  const pecasDe = Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas.filter((id) => porId[id])]))
+  const tarefas = projeto.tarefas
+    .filter((x) => !x.resumo && !x.marco && x.inicio && x.fim)
+    .map((x) => {
+      const ids = pecasDe[x.uid] ?? []
+      // Tarefa fora do orçamento (nenhuma peça com custo): mede pela quantidade de peças, como pesoNaTarefa.
+      const pesoT = ids.some((id) => peso(id) > 0) ? peso : () => 1
+      const todo = ids.reduce((s, id) => s + pesoT(id), 0)
+      const feitas = ids.filter(feita)
+      const projetado = pctProjetado(x.inicio, x.fim, data)
+      const executado = ids.length ? pct(feitas.reduce((s, id) => s + pesoT(id), 0), todo) : null
+      const inicios = ids.map((id) => inicioReal[id] ?? fimReal[id]).filter(Boolean).sort()
+      const terminou = ids.length > 0 && feitas.length === ids.length
+      const desvio = executado == null ? null : Math.round((executado - projetado) * 10) / 10
+      return {
+        uid: x.uid, nome: x.nome, acima: x.acima, inicio: x.inicio, fim: x.fim, pecas: ids.length, feitas: feitas.length,
+        projetado, executado, desvio, situacao: desvio == null ? null : situacaoDoDesvio(desvio),
+        inicioReal: inicios[0] ?? null, fimReal: terminou ? feitas.map((id) => fimReal[id]).sort().at(-1) : null,
+      }
+    })
+    .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.nome.localeCompare(b.nome, 'pt-BR'))
+  return { obra, tarefas }
+}
+
+// ── Avanço do cronograma no 3D ──
+// Situação de uma peça numa data (a da régua ou da simulação), juntando o plano e o real:
+// executado (terminou até a data) · andamento (começou e não terminou) · atrasado (até hoje,
+// o plano mandava terminar antes e não terminou) · programado (o plano manda fazer nessa data
+// e não começou) · pronto_no_plano (data futura: o plano diz que estará pronta) · futuro · sem_tarefa.
+// Cores do 4D no 3D (pedido do dono em 30/11): vinculada ao cronograma e próxima execução em
+// amarelo, em andamento laranja, concluída verde; atrasada continua vermelha.
+export const CORES_4D = { vinculada: '#F5C518', andamento: '#FF8A1F', concluida: SITUACOES.concluido.cor, atrasada: SITUACOES.atrasado.cor }
+
+export const SITUACOES_AVANCO = {
+  executado: { nome: 'Concluída', cor: CORES_4D.concluida },
+  andamento: { nome: 'Em andamento', cor: CORES_4D.andamento },
+  atrasado: { nome: 'Atrasada', cor: CORES_4D.atrasada },
+  programado: { nome: 'Próxima execução', cor: CORES_4D.vinculada },
+  pronto_no_plano: { nome: 'Pronta pelo plano (futuro)', cor: null },
+  futuro: { nome: 'Vinculada, vem depois', cor: CORES_4D.vinculada },
+  sem_tarefa: { nome: 'Sem tarefa', cor: COR_FANTASMA },
+}
+
+export function situacaoNoAvanco({ planejado = null, inicioReal = null, fimReal = null, data, hoje }) {
+  if (fimReal && fimReal <= data) return 'executado'
+  if (inicioReal && inicioReal <= data) return data <= hoje && planejado?.fim && planejado.fim < data ? 'atrasado' : 'andamento'
+  if (!planejado) return 'sem_tarefa'
+  if (planejado.fim < data) return data <= hoje ? 'atrasado' : 'pronto_no_plano'
+  if (planejado.inicio <= data) return 'programado'
+  return 'futuro'
+}
+
+// Cor no 3D de cada situação (null = cor do próprio modelo).
+export function estiloDoAvanco(situacao) {
+  if (situacao === 'pronto_no_plano') return null
+  if (situacao === 'sem_tarefa') return { cor: COR_FANTASMA, opacidade: 0.1 }
+  if (situacao === 'futuro') return { cor: CORES_4D.vinculada, opacidade: 0.45 }
+  return { cor: SITUACOES_AVANCO[situacao].cor, opacidade: 1 }
+}
+
+// Quanto a peça representa da tarefa: pelo custo das peças da tarefa (orçamento pelo modelo
+// ou preço do tipo); sem custo nenhum, pela quantidade de peças. null se a peça não é da tarefa.
+export function pesoNaTarefa({ ligacoes, elementos, precos, custoPeca = null, uid, id }) {
+  const ids = ligacoes.find((l) => l.uid === uid)?.pecas ?? []
+  if (!ids.includes(id)) return null
+  const porId = Object.fromEntries(elementos.map((e) => [e.id, e]))
+  const custos = Object.fromEntries(ids.map((i) => [i, porId[i] ? custoDaPeca(porId[i], precos, custoPeca) : 0]))
+  const total = Object.values(custos).reduce((s, v) => s + v, 0)
+  const pct = total > 0 ? (custos[id] / total) * 100 : 100 / ids.length
+  return { pct: Math.round(pct * 10) / 10, base: total > 0 ? 'custo' : 'pecas', pecas: ids.length, custo: total > 0 ? Math.round(custos[id] * 100) / 100 : null }
+}

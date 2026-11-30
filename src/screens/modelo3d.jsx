@@ -53,7 +53,7 @@ function Visor({ data, usuario, goto }) {
     let vivo = true
     import('../components/visualizador3d.js')
       .then(({ criarVisualizador }) => criarVisualizador(area.current, {
-        texto: data.texto,
+        arquivos: data.texto,
         corDe: (id) => (porId[id] ? CORES_TIPO[porId[id].tipo] ?? COR_SEM_TIPO : null),
         transparente: (id) => porId[id]?.tipo === 'janela',
         corSelecao: COR_SELECAO,
@@ -65,7 +65,8 @@ function Visor({ data, usuario, goto }) {
   }, [])
 
   useEffect(() => {
-    viz.current?.definirVisiveis((id) => estaVisivel(id, { pavimentoDe, pavimentoId: pavimentoId || null, escondidos, isolados }))
+    // A estrutura repetida da arquitetura (só desenho) não aparece: a do arquivo de Estrutura vale.
+    viz.current?.definirVisiveis((id) => estaVisivel(id, { pavimentoDe, pavimentoId: pavimentoId || null, escondidos: new Set([...escondidos, ...(data.modelo.soDesenho ?? [])]), isolados }))
   }, [estado, pavimentoId, escondidos, isolados])
 
   useEffect(() => { viz.current?.selecionar(selId) }, [selId, estado])

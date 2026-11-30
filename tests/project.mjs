@@ -1,7 +1,7 @@
 // MS Project (XML) ligado ao IFC: leitura, ligação pelo nome, 4D por peça.
 import { readFileSync } from 'node:fs'
 import {
-  custoAteData, custoPorTarefa, cronogramaDasPecas, estadoNaData, estiloPeloProject, ligarTarefas, lerProjectXml, normalizar, pavimentoCitado,
+  custoAteData, custoPorTarefa, cronogramaDasPecas, ligarTarefas, lerProjectXml, normalizar, pavimentoCitado,
   desvioDaTarefa, fotografarLinhaDeBase, linhaDeBaseDoArquivo, resumoDaLigacao, semanasDoProjeto, trocarCronograma, situacaoPeloProject, tarefasDaPeca, tarefasNaData, tiposCitados, SEM_PAVIMENTO,
 } from '../src/lib/project.js'
 import { lerIfc } from '../src/lib/ifc.js'
@@ -81,8 +81,6 @@ conferir('laje do térreo: datas e % da tarefa dela', pecas[lajeTerreo], { inici
 const duasTarefas = cronogramaDasPecas({ tarefas: [{ uid: 'a', inicio: '2026-01-05', fim: '2026-01-09', pct: 100 }, { uid: 'b', inicio: '2026-01-12', fim: '2026-01-20', pct: 0 }] },
   [{ uid: 'a', pecas: ['#x'] }, { uid: 'b', pecas: ['#x'] }])
 conferir('peça com duas tarefas: da primeira à última, % médio', duasTarefas['#x'], { inicio: '2026-01-05', fim: '2026-01-20', tarefas: ['a', 'b'], pct: 50 })
-conferir('estado na data', ['2026-01-04', '2026-01-10', '2026-01-21'].map((d) => estadoNaData(duasTarefas['#x'], d)), ['depois', 'executando', 'pronto'])
-conferir('peça sem tarefa', estadoNaData(undefined, '2026-01-10'), 'sem_tarefa')
 
 const hoje = '2026-11-28'
 conferir('situação pelo Project', [
@@ -97,9 +95,6 @@ conferir('tarefas em andamento numa data', tarefasNaData(projeto, '2026-12-01').
 
 // Cores no 3D
 const pecaX = duasTarefas['#x']
-conferir('cronograma: em execução fica verde, pronta mantém a cor, futura apaga', ['2026-01-10', '2026-01-21', '2026-01-01'].map((d) => estiloPeloProject({ aba: 'cronograma', peca: pecaX, data: d })), [{ cor: '#2EE668', opacidade: 1 }, null, { cor: '#55625B', opacidade: 0.12 }])
-conferir('acompanhamento: peça atrasada em vermelho, sem tarefa apagada', [estiloPeloProject({ aba: 'acompanhamento', peca: pecaX, hoje: '2026-02-01' }).cor, estiloPeloProject({ aba: 'acompanhamento', peca: undefined, hoje }).opacidade], ['#FF5A52', 0.12])
-conferir('outras abas não mudam a cor', estiloPeloProject({ aba: 'orcamento', peca: pecaX, hoje }), null)
 
 // 5D: custo por tarefa
 const precos = precosPadrao()

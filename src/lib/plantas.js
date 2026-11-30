@@ -1,6 +1,7 @@
 // Gestão à Vista: a planta da obra com o avanço pintado por cima.
 // Regras puras (sem React, sem banco, sem window): a marcação é vetor em pixels da IMAGEM,
 // avançar de etapa cria registro novo (`substitui`), e caminhão de concreto é atributo.
+import { esc } from './html.js'
 import { somarDias } from './datas.js'
 
 // ── Pavimentos e peças na ordem da obra, não do dicionário ──
@@ -264,7 +265,7 @@ export function detectarContorno(bin, w, h, px, py, limite = 0.12) {
 }
 
 // ── Impressão ──
-export const escaparHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const escaparHtml = esc // o escape mora em html.js; o nome antigo fica para quem já usa
 
 export const orientacaoDaFolha = (largura, altura) => (largura >= altura ? 'landscape' : 'portrait')
 

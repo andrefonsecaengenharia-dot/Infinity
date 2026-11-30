@@ -7,11 +7,15 @@ import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
-import { apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
-import { SERVICOS, validarExecucao } from './mdo.js'
+import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
+import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
+import { SERVICOS, validarExecucao, validarProducao, valorDaMedicao } from './mdo.js'
+import { validarExecucaoPeca } from './acompanhamentoObra.js'
+import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
 import { itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
+import { montarCronogramaDoCsv } from './cronogramaCsv.js'
 import { precosPadrao } from './orcamento4d.js'
 import { conferirBoletim } from './medicoes.js'
 import {
@@ -116,26 +120,72 @@ export function marcarTarefa(id, concluida) {
 
 // ── Orçamento 4D a partir do IFC (só o engenheiro: tem valores) ──
 // No mock, o modelo e os preços ficam na memória, um por obra, até recarregar a página.
-const modelos = {}
-const arquivos = {} // o texto do IFC, para o Modelo 3D desenhar a geometria
+// Vários IFCs por obra (arquitetura do Revit + estrutura do TQS…): cada um com o texto (para o
+// 3D desenhar), o modelo lido e a disciplina. O modelo que as telas usam é a junção deles,
+// guardada até um arquivo mudar.
+const ifcsDaObra = {} // obra → [{ id: 'm1', arquivo, disciplina, texto, modelo }]
+const juntados = {}
 const precos = {}
+// O modelo juntado é congelado (não muda depois de pronto): as telas o recebem sem cópia, o
+// que deixa cada clique leve com milhares de peças; se algum código tentar alterá-lo, dá erro na
+// hora em vez de estragar o dado em silêncio. Um arquivo novo, removido ou de outra disciplina
+// refaz a junção.
+const congelar = (x) => {
+  if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); for (const v of Object.values(x)) congelar(v) }
+  return x
+}
+function modeloDaObra() {
+  const lista = ifcsDaObra[obraAtualId]
+  if (!lista?.length) return null
+  return (juntados[obraAtualId] ??= congelar(juntarModelos(lista)))
+}
 
 function exigirValores() {
   return exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_valores') ? null : 'Só o engenheiro vê o orçamento.')
 }
 
-export function importarIfc(texto, arquivo) {
+// acrescentar: junta este IFC aos que a obra já tem (ex.: a estrutura do TQS ao Revit);
+// sem ele, este arquivo troca todos.
+export function importarIfc(texto, arquivo, { acrescentar = false } = {}) {
   const erro = exigirValores()
   if (erro) return falha(erro)
   try {
     const modelo = lerIfc(texto)
     if (modelo.elementos.length === 0) return falha('O arquivo abriu, mas não tem pilares, vigas, lajes, paredes, portas nem janelas.')
-    modelos[obraAtualId] = { arquivo, ...modelo }
-    arquivos[obraAtualId] = texto
-    return ok(copia(modelos[obraAtualId]))
+    const lista = acrescentar ? (ifcsDaObra[obraAtualId] ?? []) : []
+    const id = `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
+    ifcsDaObra[obraAtualId] = [...lista, { id, arquivo, disciplina: adivinharDisciplina(arquivo, modelo), texto, modelo }]
+    delete juntados[obraAtualId]
+    return ok(copia(modeloDaObra()))
   } catch (e) {
     return falha(`Não deu para ler o IFC: ${e.message}`)
   }
+}
+
+// Arquitetura, Estrutura ou Outra: com um arquivo de Estrutura, a estrutura dos outros fica só no desenho.
+export function definirDisciplinaIfc(id, disciplina) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  if (!DISCIPLINAS[disciplina]) return falha('Escolha Arquitetura, Estrutura ou Outra.')
+  const m = (ifcsDaObra[obraAtualId] ?? []).find((x) => x.id === id)
+  if (!m) return falha('Arquivo não encontrado nesta obra.')
+  m.disciplina = disciplina
+  delete juntados[obraAtualId]
+  return ok(copia(modeloDaObra()))
+}
+
+// Tira um arquivo da obra. As ligações (cronograma, orçamento, medição) são pelo GlobalId:
+// voltam sozinhas se o mesmo arquivo for carregado de novo.
+export function removerIfc(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const lista = ifcsDaObra[obraAtualId] ?? []
+  if (!lista.some((x) => x.id === id)) return falha('Arquivo não encontrado nesta obra.')
+  ifcsDaObra[obraAtualId] = lista.filter((x) => x.id !== id)
+  delete juntados[obraAtualId]
+  return ok(modeloDaObra() ? copia(modeloDaObra()) : null)
 }
 
 export async function carregarIfcExemplo() {
@@ -151,14 +201,16 @@ export async function carregarIfcExemplo() {
 export function obterModeloIfc() {
   const erro = exigirValores()
   if (erro) return falha(erro)
-  return ok(modelos[obraAtualId] ? copia(modelos[obraAtualId]) : null)
+  return ok(modeloDaObra())
 }
 
-// Texto inteiro do IFC (pode ter dezenas de MB): devolvido sem cópia.
+// Os textos dos IFCs (podem ter dezenas de MB), sem cópia, cada um com o prefixo dos ids das
+// peças dele no 3D. null sem nenhum arquivo.
 export function obterArquivoIfc() {
   const erro = exigirValores()
   if (erro) return falha(erro)
-  return ok(arquivos[obraAtualId] ?? null)
+  const lista = ifcsDaObra[obraAtualId] ?? []
+  return ok(lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto })) : null)
 }
 
 export function obterPrecos() {
@@ -604,6 +656,20 @@ export function importarCronogramaPdf(paginas, arquivo) {
   }
 }
 
+// Cronograma em CSV (MS Project "Salvar como CSV" ou Excel): mesmo caminho do PDF.
+export function importarCronogramaCsv(texto, arquivo) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  try {
+    const projeto = montarCronogramaDoCsv(texto, arquivo)
+    cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
+    return ok(copia(cronogramas[obraAtualId]))
+  } catch (e) {
+    return falha(e.message)
+  }
+}
+
 export async function carregarProjectExemplo() {
   try {
     const resposta = await fetch('/exemplo-cronograma.xml')
@@ -686,7 +752,7 @@ export function salvarTarefa(uid, dados, { guids = [] } = {}) {
     if (uid) c.projeto = editarTarefa(c.projeto, uid, dados)
     else ({ projeto: c.projeto, uid: tarefaUid } = criarTarefa(c.projeto, dados))
     if (guids.length) {
-      const modelo = modelos[obraAtualId]
+      const modelo = modeloDaObra()
       const ligacoes = modelo ? ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas) : []
       for (const guid of guids) {
         if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
@@ -696,6 +762,37 @@ export function salvarTarefa(uid, dados, { guids = [] } = {}) {
       }
     }
     return ok({ uid: tarefaUid, cronograma: copia(c) })
+  } catch (e) {
+    return falha(e.message)
+  }
+}
+
+// Prazo das peças vindo do orçamento: a tarefa "Serviço · Pavimento" dentro do grupo do
+// pavimento ganha estas datas (nasce se faltar) e as peças passam a ser dela. Sem cronograma,
+// começa um no app: é assim que o cronograma vai sendo construído peça a peça.
+export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  const invalidos = validarTarefa({ nome, inicio, fim, pct: 0 })
+  if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
+  if (!cronogramas[obraAtualId]) {
+    const nomeObra = banco.obras.find((o) => o.id === obraAtualId)?.nome
+    cronogramas[obraAtualId] = { arquivo: 'criado no app', projeto: cronogramaVazio(nomeObra), ajustes: {}, pecas: {}, linhaDeBase: null }
+  }
+  const c = cronogramas[obraAtualId]
+  try {
+    const r = agendarTarefa(c.projeto, { grupo, nome, inicio, fim })
+    c.projeto = r.projeto
+    const modelo = modeloDaObra()
+    const ligacoes = modelo ? ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas) : []
+    for (const guid of guids) {
+      const id = modelo?.elementos.find((e) => e.guid === guid)?.id
+      const atuais = id ? tarefasDaPeca(ligacoes, id) : (c.pecas[guid] ?? [])
+      c.pecas[guid] = [...new Set([...atuais, r.uid])]
+    }
+    return ok({ uid: r.uid, criada: r.criada, cronograma: copia(c) })
   } catch (e) {
     return falha(e.message)
   }
@@ -746,7 +843,8 @@ export function listarExecucoes() {
 
 // Registra a equipe, o início, o término e se a peça foi concluída, numa ou em várias peças
 // (troca o registro anterior). Equipe vazia sem término apaga o registro da peça.
-export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim = null, concluida = false }) {
+// quantidades: { guid: m³ produzido } e precoMO: R$ por m³ de mão de obra → valor a pagar de cada peça.
+export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim = null, concluida = false, quantidades = {}, precoMO = null }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
@@ -754,15 +852,124 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
   const daObraIds = new Set(daObra(banco.funcionarios).filter((f) => f.ativo).map((f) => f.id))
   if (!Array.isArray(funcionarioIds) || funcionarioIds.some((id) => !daObraIds.has(id))) return falha('Funcionário não encontrado nesta obra.')
   if (!SERVICOS.includes(servico)) return falha('Escolha o serviço (armação, concretagem ou execução).')
-  const invalida = validarExecucao({ inicio, fim, concluida })
+  const invalida = validarExecucao({ inicio, fim, concluida }) ?? guids.map((g) => validarProducao({ quantidade: quantidades[g], preco: precoMO })).find(Boolean)
   if (invalida) return falha(invalida)
+  const preco = String(precoMO ?? '').trim() === '' ? null : lerPreco(precoMO)
   const daObraAtual = (execucoes[obraAtualId] ??= {})
   for (const guid of guids) {
     const chave = `${guid}|${servico}`
     if (funcionarioIds.length === 0 && !fim && !concluida) { delete daObraAtual[chave]; continue }
-    daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), por: usuarioAtual.nome }
+    const quantidade = String(quantidades[guid] ?? '').trim() === '' ? null : lerMedida(quantidades[guid])
+    daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), quantidade, precoMO: preco, valor: valorDaMedicao(quantidade, preco), por: usuarioAtual.nome }
   }
   return ok(copia(Object.values(daObraAtual)))
+}
+
+// ── Acompanhamento da obra: início e término real de cada peça ──
+// Um registro por peça (GlobalId): { guid, inicio, fim, por }. Engenheiro e equipe de campo
+// marcam (quem está na obra vê a peça pronta). No mock fica na memória, por obra, até recarregar.
+const execucaoObra = {}
+
+export function listarExecucaoObra() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirContexto()
+  if (erro) return falha(erro)
+  return ok(copia(Object.values(execucaoObra[obraAtualId] ?? {})))
+}
+
+// Marca o início e o término (ou só o início) de uma ou várias peças. Datas vazias limpam.
+// manterInicio (marcar várias como concluídas ou não): cada peça guarda o início que já tinha;
+// concluir sem início usa o término como início; "não concluída" tira só o término (e a hora dele).
+// horaInicio/horaFim (HH:MM), m3 (concreto lançado), m3Solicitado e aco (kg) são opcionais; volumes e aço só
+// valem para uma peça. Campo não informado (undefined) fica como estava; null ou '' limpa.
+export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = false, horaInicio, horaFim, m3, m3Solicitado, aco }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'acompanhar_obra') ? null : 'Só o engenheiro e a equipe de campo marcam o andamento da obra.')
+  if (erro) return falha(erro)
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  const daObra = (execucaoObra[obraAtualId] ??= {})
+  if (manterInicio) {
+    if (fim && !/^\d{4}-\d{2}-\d{2}$/.test(fim)) return falha('Data de término inválida.')
+    for (const guid of guids) {
+      const ini = daObra[guid]?.inicio ?? inicio ?? fim
+      if (!ini) { delete daObra[guid]; continue }
+      daObra[guid] = { ...daObra[guid], guid, inicio: fim && ini > fim ? fim : ini, fim: fim || null, horaFim: fim ? daObra[guid]?.horaFim ?? null : null, por: usuarioAtual.nome }
+    }
+    return ok(copia(Object.values(daObra)))
+  }
+  const limpar = !inicio && !fim
+  if (!limpar) {
+    const invalida = validarExecucaoPeca({ inicio, fim, horaInicio, horaFim, m3, m3Solicitado, aco })
+    if (invalida) return falha(invalida)
+    if ((m3 != null || m3Solicitado != null || aco != null) && guids.length > 1) return falha('Os volumes e o aço são de uma peça só: marque as peças uma por vez.')
+  }
+  const ou = (novo, antigo) => (novo === undefined ? antigo ?? null : novo === '' ? null : novo)
+  for (const guid of guids) {
+    const a = daObra[guid]
+    if (limpar) delete daObra[guid]
+    else daObra[guid] = { guid, inicio, horaInicio: ou(horaInicio, a?.horaInicio), fim: fim || null, horaFim: fim ? ou(horaFim, a?.horaFim) : null, m3: ou(m3, a?.m3), m3Solicitado: ou(m3Solicitado, a?.m3Solicitado), aco: ou(aco, a?.aco), por: usuarioAtual.nome }
+  }
+  return ok(copia(Object.values(daObra)))
+}
+
+// ── Qualidade do concreto na peça ──
+// Cada caminhão da concretagem: { id, guid, data, chegada, saida, slump, rompimentos: [{ id, idade, mpa: [CP1, CP2] }] }
+// (um rompimento por idade de IDADES_CP; a data sai de concretagem + idade).
+// Engenheiro e equipe de campo registram (`registrar_qualidade`). No mock fica na memória, por obra.
+const concretagens = {}
+const erroQualidade = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'registrar_qualidade') ? null : 'Só o engenheiro e a equipe de campo registram a qualidade.')
+
+export function listarConcretagens() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirContexto()
+  if (erro) return falha(erro)
+  return ok(copia(concretagens[obraAtualId] ?? []))
+}
+
+// Cria (sem id) ou edita (com id) um caminhão; editar mantém os rompimentos.
+export function salvarCaminhao(guid, { id, data, chegada, saida, slump }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  const campos = { data, chegada, saida: saida || null, slump }
+  const invalido = validarCaminhao(campos)
+  if (invalido) return falha(invalido)
+  const lista = (concretagens[obraAtualId] ??= [])
+  const atual = id ? lista.find((c) => c.id === id) : null
+  if (id && !atual) return falha('Caminhão não encontrado.')
+  if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
+  else lista.push({ id: `cc-${crypto.randomUUID()}`, guid, ...campos, rompimentos: [], por: usuarioAtual.nome })
+  return ok(copia(lista))
+}
+
+// Grava os MPa dos dois corpos de prova de uma idade; a mesma idade de novo troca os valores (não duplica).
+export function registrarRompimento(caminhaoId, { idade, mpa }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const caminhao = (concretagens[obraAtualId] ?? []).find((c) => c.id === caminhaoId)
+  if (!caminhao) return falha('Caminhão não encontrado.')
+  const invalido = validarRompimento({ idade, mpa })
+  if (invalido) return falha(invalido)
+  const atual = caminhao.rompimentos.find((r) => r.idade === idade)
+  if (atual) Object.assign(atual, { mpa: [...mpa], por: usuarioAtual.nome })
+  else caminhao.rompimentos.push({ id: `rp-${crypto.randomUUID()}`, idade, mpa: [...mpa], por: usuarioAtual.nome })
+  caminhao.rompimentos.sort((a, b) => a.idade - b.idade)
+  return ok(copia(concretagens[obraAtualId]))
+}
+
+// Apaga um rompimento (com rompimentoId) ou o caminhão inteiro.
+export function apagarRegistroConcreto(caminhaoId, rompimentoId = null) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const caminhao = lista.find((c) => c.id === caminhaoId)
+  if (!caminhao) return falha('Caminhão não encontrado.')
+  if (rompimentoId) caminhao.rompimentos = caminhao.rompimentos.filter((r) => r.id !== rompimentoId)
+  else lista.splice(lista.indexOf(caminhao), 1)
+  return ok(copia(lista))
 }
 
 // ── Orçamento construído pelo modelo ──
@@ -786,8 +993,8 @@ export function comecarOrcamentoModelo({ porTipo = false } = {}) {
   const erro = exigirValores()
   if (erro) return falha(erro)
   if (orcamentosModelo[obraAtualId]) return falha('Esta obra já tem um orçamento pelo modelo.')
-  if (porTipo && !modelos[obraAtualId]) return falha('Carregue o IFC antes.')
-  orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modelos[obraAtualId].elementos) : { itens: [], pecas: {} }
+  if (porTipo && !modeloDaObra()) return falha('Carregue o IFC antes.')
+  orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modeloDaObra().elementos) : { itens: [], pecas: {} }
   return ok(copia(orcamentosModelo[obraAtualId]))
 }
 
@@ -820,6 +1027,48 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
   }
   for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]
   return ok({ id: item.id, orcamento: copia(o) })
+}
+
+// Itens vindos da planilha da empresa. Mesmo serviço na mesma unidade de um item que já existe
+// atualiza os preços dele (reimportar não duplica); o resto entra novo. ligacoes: { índice do
+// item: [guid] } peças a ligar (a sugestão por tipo, conferida na tela). Sem orçamento, começa um.
+export function importarPlanilhaOrcamento(itens, { ligacoes = {} } = {}) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  if (!Array.isArray(itens) || itens.length === 0) return falha('A planilha não tem itens para importar.')
+  for (const it of itens) {
+    const invalidos = validarItem(it)
+    if (Object.keys(invalidos).length) return falha(`${it.descricao || 'Item sem descrição'}: ${Object.values(invalidos)[0]}`)
+  }
+  const guids = Object.values(ligacoes).flat()
+  if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
+  let criados = 0
+  let atualizados = 0
+  const pecasLigadas = new Set()
+  itens.forEach((it, i) => {
+    const { material, maoDeObra } = precosDoItem(it)
+    const limpo = { codigo: String(it.codigo ?? '').trim(), descricao: it.descricao.trim(), unidade: it.unidade, material, maoDeObra, quantidadePlanilha: Number.isFinite(it.quantidadePlanilha) ? it.quantidadePlanilha : null, daPlanilha: true }
+    // kg e verba: o modelo não tem essa medida, então a quantidade da planilha vale como "fora do modelo".
+    if (!medidaDaUnidade(limpo.unidade) && limpo.unidade !== 'un' && limpo.quantidadePlanilha != null) limpo.quantidadeAvulsa = limpo.quantidadePlanilha
+    let item = o.itens.find((x) => x.unidade === limpo.unidade && x.descricao.toLowerCase() === limpo.descricao.toLowerCase())
+    if (item) { Object.assign(item, limpo); delete item.preco; atualizados++ } else { item = { id: `it-${crypto.randomUUID()}`, quantidadeAvulsa: 0, ...limpo }; o.itens.push(item); criados++ }
+    for (const g of ligacoes[i] ?? []) { o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]; pecasLigadas.add(g) }
+  })
+  return ok({ criados, atualizados, pecasLigadas: pecasLigadas.size, orcamento: copia({ ...o, medidas: medidasDaObra() }) })
+}
+
+// Liga um item às peças tocadas, sem tirar os itens que elas já tinham.
+export function adicionarItemAsPecas(itemId, guids) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const o = orcamentosModelo[obraAtualId]
+  if (!o || !itemDaObra(itemId)) return falha('Item não encontrado no orçamento.')
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), itemId])]
+  return ok(copia(o))
 }
 
 export function apagarItemOrcamento(id) {

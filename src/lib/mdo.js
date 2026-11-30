@@ -3,8 +3,10 @@
 // de novo). Um registro por peça e por serviço: { guid, servico, equipe: [ids], inicio, fim, concluida, por }.
 // Registro antigo, sem serviço, vale como Concretagem (peça de concreto) ou Execução (o resto).
 // Puras: sem React, sem banco, sem window.
+import { esc, FOTO_VALIDA } from './html.js'
 import { diasEntre } from './datas.js'
 import { quantidadeDoElemento, TIPOS } from './orcamento4d.js'
+import { lerMedida, lerPreco } from './orcamentoModelo.js'
 
 export const FUNCOES = ['Pedreiro', 'Armador', 'Carpinteiro', 'Eletricista', 'Encanador', 'Servente', 'Encarregado']
 // Peças de concreto: no relatório aparecem como "Concretada"; as outras, "Concluída".
@@ -59,6 +61,27 @@ export function validarExecucao({ inicio, fim, concluida }) {
   return null
 }
 
+// ── Medição de produção: quanto o serviço produziu (m³) × R$ por m³ de mão de obra = valor a pagar.
+const vazio = (v) => v == null || String(v).trim() === ''
+const numeroOuNada = (v, ler) => (vazio(v) ? null : typeof v === 'number' ? v : ler(v))
+
+export function valorDaMedicao(quantidade, preco) {
+  const q = numeroOuNada(quantidade, lerMedida)
+  const p = numeroOuNada(preco, lerPreco)
+  return q == null || p == null || !Number.isFinite(q) || !Number.isFinite(p) ? null : Math.round(q * p * 100) / 100
+}
+
+export function validarProducao({ quantidade, preco }) {
+  const q = numeroOuNada(quantidade, lerMedida)
+  const p = numeroOuNada(preco, lerPreco)
+  if (q != null && !(q >= 0)) return 'Quantidade produzida: um número igual ou maior que zero.'
+  if (p != null && !(p >= 0)) return 'Mão de obra por m³: um número igual ou maior que zero.'
+  return null
+}
+
+// Soma do valor a pagar de todos os registros (cada serviço medido conta).
+export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100
+
 // Quem trabalhou em cada peça, somando os serviços (armação + concretagem).
 export function equipeDasPecas(execucoes) {
   const r = {}
@@ -111,7 +134,7 @@ export function linhasDoRelatorio(execucoes, elementos, funcionarios, nomePav, {
       const q = quantidadeDoElemento(e)
       const servico = servicoDoRegistro(x, e)
       return {
-        guid: x.guid, servico, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
+        guid: x.guid, servico, medido: x.quantidade ?? null, precoMO: x.precoMO ?? null, valor: x.valor ?? null, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
         quantidade: q, unidade: TIPOS[e.tipo]?.unidade ?? 'un',
         situacao: x.concluida ? FEITO[servico] ?? 'Concluída' : 'Em execução',
         equipe: x.equipe.map((id) => porId[id]).filter(Boolean).map((f) => ({ nome: f.nome, funcao: f.funcao })),
@@ -127,18 +150,22 @@ export function totaisDoRelatorio(linhas) {
   const umaPorPeca = [...new Map(linhas.map((l) => [l.guid, l])).values()]
   for (const l of umaPorPeca) if (l.quantidade != null) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
   const pessoas = new Set(linhas.flatMap((l) => l.equipe.map((p) => p.nome)))
-  return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size }
+  const valor = Math.round(linhas.reduce((s, l) => s + (l.valor ?? 0), 0) * 100) / 100
+  return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size, valor }
 }
 
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const reais = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
 
 // O relatório pronto para imprimir (o navegador salva como PDF). Papel branco, sem as cores do app.
-export function htmlRelatorioMedicao({ obra, de, ate, linhas, geradoEm, responsavel }) {
+// titulo/resumo (opcionais): o mesmo relatório para uma tarefa do cronograma ("Relatório da
+// tarefa: Lajes · 3º Pavimento", "6 de 6 peças concluídas").
+export function htmlRelatorioMedicao({ obra, de, ate, linhas, geradoEm, responsavel, titulo = 'Relatório de medição de mão de obra', resumo = null }) {
   const t = totaisDoRelatorio(linhas)
   const corpo = linhas.map((l, i) => `<tr>
 <td>${i + 1}</td><td><b>${esc(l.tipo)}</b> · ${esc(l.servico)}<br>${esc(l.nome)}</td><td>${esc(l.andar)}</td>
-<td class="n">${l.quantidade == null ? '—' : `${l.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${esc(l.unidade)}`}</td>
+<td class="n">${l.medido != null ? `${l.medido.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³` : l.quantidade == null ? '—' : `${l.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${esc(l.unidade)}`}</td>
+<td class="n">${l.valor == null ? '—' : `${reais(l.valor)}${l.precoMO != null ? `<br><small>${reais(l.precoMO)}/m³</small>` : ''}`}</td>
 <td>${esc(l.situacao)}</td>
 <td>${l.equipe.map((p) => `${esc(p.nome)} <small>(${esc(p.funcao)})</small>`).join('<br>') || '—'}</td>
 <td class="n">${dataBr(l.inicio)}</td><td class="n">${dataBr(l.fim)}</td><td class="n">${l.dias ?? '—'}</td></tr>`).join('\n')
@@ -164,16 +191,70 @@ small { color: #555; }
 footer { margin-top: 18px; font-size: 9px; color: #555; }
 .vazio { padding: 20px; text-align: center; color: #555; border: 1px dashed #aaa; margin-top: 10px; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Relatório de medição de mão de obra</h1></div>
-<div style="text-align:right">${esc(obra)}<br>Período: ${dataBr(de)} a ${dataBr(ate)}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>${esc(titulo)}</h1></div>
+<div style="text-align:right">${esc(obra)}<br>Período: ${dataBr(de)} a ${dataBr(ate)}${resumo ? `<br>${esc(resumo)}` : ''}</div></header>
 <div class="dados">
 <div>Peças<b>${t.pecas}</b></div>
 <div>Quantidade<b>${textoQuantidades(t.quantidades)}</b></div>
 <div>Pessoas envolvidas<b>${t.pessoas}</b></div>
+<div>Valor a pagar (mão de obra)<b>${reais(t.valor)}</b></div>
 </div>
-${linhas.length ? `<table><thead><tr><th>#</th><th>Elemento</th><th>Andar</th><th>Quantidade</th><th>Situação</th><th>Equipe</th><th>Início</th><th>Término</th><th>Dias</th></tr></thead>
-<tbody>${corpo}</tbody></table>` : '<div class="vazio">Nenhuma peça concluída neste período.</div>'}
+${linhas.length ? `<table><thead><tr><th>#</th><th>Elemento</th><th>Andar</th><th>Quantidade</th><th>Valor (MO)</th><th>Situação</th><th>Equipe</th><th>Início</th><th>Término</th><th>Dias</th></tr></thead>
+<tbody>${corpo}</tbody></table>` : '<div class="vazio">Nenhuma peça com medição neste período.</div>'}
 <div class="assinaturas"><div>${esc(responsavel ?? 'Engenheiro responsável')}</div><div>Encarregado / empreiteiro</div></div>
-<footer>Gerado pelo Infinity em ${esc(geradoEm)}. Quantidades lidas do modelo IFC.</footer>
+<footer>Gerado pelo Infinity em ${esc(geradoEm)}. Quantidade medida na obra (m³) ou, sem medição, lida do modelo IFC. Valor = m³ × mão de obra por m³.</footer>
+</body></html>`
+}
+
+// Só aceita a foto que o próprio 3D gera (imagem em data URL); qualquer outra coisa fica de fora.
+
+// Relatório de uma medição: a peça (com a foto dela no 3D), o serviço, as datas e os dias, a
+// equipe, o m³ produzido, o R$/m³ e o valor a pagar, com as assinaturas. Papel branco, A4 em pé.
+export function htmlMedicaoDaPeca({ obra, peca, registro, equipe, foto = null, geradoEm, responsavel }) {
+  const dias = registro.fim ? diasEntre(registro.inicio, registro.fim) + 1 : null
+  const situacao = registro.concluida ? FEITO[registro.servico] ?? 'Concluída' : 'Em execução'
+  const linhasEquipe = equipe.map((p) => `<tr><td>${esc(p.nome)}</td><td>${esc(p.funcao)}</td><td>${esc(p.empresa ?? '')}</td></tr>`).join('')
+  const m3 = registro.quantidade == null ? '—' : `${registro.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³`
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Medição - ${esc(peca.tipo)} ${esc(peca.nome)} - ${esc(obra)}</title>
+<style>
+@page { size: A4; margin: 14mm; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 12px/1.4 Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #0B3D1E; padding-bottom: 6px; }
+h1 { font-size: 18px; margin: 0; }
+.marca { font-size: 13px; letter-spacing: .3em; font-weight: bold; color: #0B3D1E; }
+.foto { margin: 12px 0; text-align: center; }
+.foto img { max-width: 100%; max-height: 330px; border: 1px solid #ccc; border-radius: 4px; }
+.grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; margin: 10px 0; }
+.grade div { border-bottom: 1px solid #ddd; padding: 4px 0; }
+.grade b { display: block; font-size: 14px; }
+.valor { margin: 14px 0; padding: 12px 14px; border: 2px solid #0B3D1E; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }
+.valor b { font-size: 22px; }
+table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+th { background: #0B3D1E; color: #fff; text-align: left; padding: 5px 6px; font-size: 11px; }
+td { border-bottom: 1px solid #ccc; padding: 5px 6px; }
+.assinaturas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 48px; }
+.assinaturas div { border-top: 1px solid #111; padding-top: 4px; text-align: center; }
+footer { margin-top: 18px; font-size: 9px; color: #555; }
+</style></head><body>
+<header><div><div class="marca">∞ INFINITY</div><h1>Medição de mão de obra · ${esc(registro.servico)}</h1></div>
+<div style="text-align:right">${esc(obra)}<br>${esc(peca.tipo)} · ${esc(peca.nome)} · ${esc(peca.andar)}</div></header>
+${foto && FOTO_VALIDA.test(foto) ? `<div class="foto"><img src="${foto}" alt="A peça no modelo 3D"></div>` : ''}
+<div class="grade">
+<div>Peça<b>${esc(peca.tipo)} · ${esc(peca.nome)}</b></div>
+<div>Andar<b>${esc(peca.andar)}</b></div>
+<div>Situação<b>${esc(situacao)}</b></div>
+<div>Início<b>${dataBr(registro.inicio)}</b></div>
+<div>Término<b>${dataBr(registro.fim)}</b></div>
+<div>Tempo<b>${dias == null ? '—' : `${dias} ${dias === 1 ? 'dia' : 'dias'}`}</b></div>
+<div>Produzido<b>${m3}</b></div>
+<div>Mão de obra por m³<b>${registro.precoMO == null ? '—' : reais(registro.precoMO)}</b></div>
+<div>Registrado por<b>${esc(registro.por ?? '—')}</b></div>
+</div>
+<div class="valor"><span>Valor a pagar (${m3} × ${registro.precoMO == null ? '—' : reais(registro.precoMO)})</span><b>${registro.valor == null ? '—' : reais(registro.valor)}</b></div>
+<p style="margin:14px 0 4px;font-weight:bold">Equipe (${equipe.length} ${equipe.length === 1 ? 'pessoa' : 'pessoas'})</p>
+${equipe.length ? `<table><thead><tr><th>Nome</th><th>Função</th><th>Empresa</th></tr></thead><tbody>${linhasEquipe}</tbody></table>` : '<p>Nenhum funcionário marcado.</p>'}
+<div class="assinaturas"><div>${esc(responsavel ?? 'Engenheiro responsável')}</div><div>Encarregado / empreiteiro</div></div>
+<footer>Gerado pelo Infinity em ${esc(geradoEm)}. Foto: vista da peça no modelo IFC. Valor = m³ produzido × mão de obra por m³.</footer>
 </body></html>`
 }

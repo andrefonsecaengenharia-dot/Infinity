@@ -88,3 +88,23 @@ export function apagarTarefa(projeto, uid) {
 
 // Nome sugerido para a tarefa de uma peça: "Pilares · 2º Pavimento".
 export const nomeSugerido = (nomeDoTipo, nomeDoPavimento) => [nomeDoTipo, nomeDoPavimento].filter(Boolean).join(' · ')
+
+// Prazo dado à peça no orçamento: vira a tarefa "Serviço · Pavimento" dentro do grupo do
+// pavimento (nível 1). Se a tarefa já existe nesse grupo (mesmo nome), as datas dela passam a
+// ser as novas; senão ela nasce (e o grupo também, se faltar). Assim o cronograma vai sendo
+// construído peça a peça. Devolve { projeto, uid, criada }.
+export function agendarTarefa(projeto, { grupo = null, nome, inicio, fim }) {
+  const igual = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const ehGrupo = (x) => x.resumo || (x.criadaNoApp && !x.inicio)
+  let p = projeto
+  let pai = grupo ? p.tarefas.find((x) => x.nivel === 1 && ehGrupo(x) && igual(x.nome, grupo)) : null
+  if (grupo && !pai) {
+    const r = criarTarefa(p, { nome: grupo, grupo: true })
+    p = r.projeto
+    pai = p.tarefas.find((x) => x.uid === r.uid)
+  }
+  const existente = p.tarefas.find((x) => !ehGrupo(x) && igual(x.nome, nome) && (pai ? ehDescendente(x, pai.estrutura) : x.nivel === 1))
+  if (existente) return { projeto: editarTarefa(p, existente.uid, { inicio, fim }), uid: existente.uid, criada: false }
+  const r = criarTarefa(p, { nome, inicio, fim, pct: 0, paiUid: pai?.uid ?? null })
+  return { projeto: r.projeto, uid: r.uid, criada: true }
+}

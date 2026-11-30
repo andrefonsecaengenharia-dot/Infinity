@@ -1,6 +1,6 @@
 // Editar o cronograma no app: criar, mudar e apagar tarefas, e começar do zero.
 import { readFileSync } from 'node:fs'
-import { apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, nomeSugerido, recalcularResumos, validarTarefa } from '../src/lib/cronogramaEdicao.js'
+import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, nomeSugerido, recalcularResumos, validarTarefa } from '../src/lib/cronogramaEdicao.js'
 import { lerProjectXml } from '../src/lib/project.js'
 
 let ok = 0
@@ -101,6 +101,33 @@ dados.definirObraAtual('o2')
 conferir('a outra obra não vê este cronograma', (await dados.obterProject()).data, null)
 dados.definirObraAtual('o1')
 await dados.removerProject()
+
+// Prazo da peça no orçamento constrói o cronograma
+const a1 = agendarTarefa(cronogramaVazio('X'), { grupo: '3º Pavimento', nome: 'Lajes · 3º Pavimento', inicio: '2026-12-01', fim: '2026-12-10' })
+conferir('primeiro prazo cria o grupo do pavimento e a tarefa dentro', [a1.criada, a1.projeto.tarefas.map((x) => [x.nome, x.estrutura, x.inicio, x.fim])],
+  [true, [['3º Pavimento', '1', '2026-12-01', '2026-12-10'], ['Lajes · 3º Pavimento', '1.1', '2026-12-01', '2026-12-10']]])
+const a2 = agendarTarefa(a1.projeto, { grupo: '3º pavimento', nome: 'lajes · 3º pavimento', inicio: '2026-12-05', fim: '2026-12-15' })
+conferir('mesmo serviço no mesmo pavimento muda as datas da mesma tarefa', [a2.criada, a2.uid === a1.uid, a2.projeto.tarefas.length, a2.projeto.tarefas[1].inicio, a2.projeto.tarefas[0].fim], [false, true, 2, '2026-12-05', '2026-12-15'])
+const a3 = agendarTarefa(a2.projeto, { grupo: '3º Pavimento', nome: 'Pilares · 3º Pavimento', inicio: '2026-11-20', fim: '2026-11-28' })
+conferir('outro serviço entra no mesmo grupo e o grupo cobre os dois', [a3.criada, a3.projeto.tarefas.map((x) => x.estrutura), a3.projeto.tarefas[0].inicio, a3.projeto.tarefas[0].fim], [true, ['1', '1.1', '1.2'], '2026-11-20', '2026-12-15'])
+const a4 = agendarTarefa(a3.projeto, { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-10-01', fim: '2026-10-10' })
+conferir('outro pavimento vira outro grupo', a4.projeto.tarefas.filter((x) => x.nivel === 1).map((x) => x.nome), ['3º Pavimento', 'Térreo'])
+conferir('sem pavimento a tarefa fica no primeiro nível', agendarTarefa(cronogramaVazio('X'), { nome: 'Guarda-corpos', inicio: '2026-12-01', fim: '2026-12-02' }).projeto.tarefas.map((x) => [x.nome, x.nivel]), [['Guarda-corpos', 1]])
+
+// Camada de dados: o prazo nasce o cronograma quando não há
+const dadosA = await import('../src/lib/dados.js')
+const modeloA = lerIfc(readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'))
+const lajeA = modeloA.elementos.find((e) => e.tipo === 'laje' && e.guid)
+dadosA.definirUsuarioAtual((await dadosA.entrarComoDemo('campo')).data); dadosA.definirObraAtual('o2')
+conferir('campo não agenda no cronograma', (await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-12-01', fim: '2026-12-05' })).erro, 'Só o engenheiro carrega o cronograma.')
+dadosA.definirUsuarioAtual((await dadosA.entrarComoDemo('engenheiro')).data)
+await dadosA.importarIfc(readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'), 'exemplo.ifc')
+conferir('datas erradas são recusadas', (await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-12-05', fim: '2026-12-01' })).erro, 'O término não pode ser antes do início.')
+const ag = await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-12-01', fim: '2026-12-05' })
+conferir('sem cronograma, o primeiro prazo começa um e liga a peça', [ag.erro, ag.data.cronograma.arquivo, ag.data.cronograma.pecas[lajeA.guid], ag.data.cronograma.projeto.tarefas.length], [null, 'criado no app', [ag.data.uid], 2])
+const ag2 = await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-12-02', fim: '2026-12-09' })
+conferir('de novo: mesma tarefa, datas novas, sem ligar duas vezes', [ag2.data.uid === ag.data.uid, ag2.data.cronograma.pecas[lajeA.guid], ag2.data.cronograma.projeto.tarefas[1].fim], [true, [ag.data.uid], '2026-12-09'])
+await dadosA.removerProject()
 
 console.log(`${ok}/${tot} — editar o cronograma no app`)
 process.exit(ok === tot ? 0 : 1)

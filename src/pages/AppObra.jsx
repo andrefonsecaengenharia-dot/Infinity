@@ -28,7 +28,7 @@ export default function AppObra({ usuario, aoSair }) {
   const { obras, obraId, erro } = useObra()
   if (erro) return <p className="erro-tela" role="alert" style={{ margin: 20 }}>{erro}</p>
   if (!obras) return <p className="carregando" style={{ padding: 20 }}>Carregando suas obras…</p>
-  if (!obraId) return <p className="carregando" style={{ padding: 20 }}>Você ainda não foi incluído em nenhuma obra. Peça ao engenheiro para te incluir.</p>
+  if (!obraId) return <p className="carregando" style={{ padding: 20 }}>{obras.length ? 'Abrindo a obra…' : 'Você ainda não foi incluído em nenhuma obra. Peça ao engenheiro para te incluir.'}</p>
   return <Navegacao key={obraId} usuario={usuario} aoSair={aoSair} />
 }
 

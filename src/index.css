@@ -605,3 +605,5 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gantt-plano { position: absolute; top: 1px; height: 9px; border-radius: 3px; overflow: hidden; }
 .gantt-plano span { display: block; height: 100%; background: rgba(160, 175, 168, .8); }
 .gantt-real { position: absolute; top: 12px; height: 9px; border-radius: 3px; }
+.form-entrar { display: grid; gap: 14px; margin-top: 20px; }
+.form-entrar label { display: grid; gap: 6px; }

@@ -18,12 +18,26 @@ import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
 import { precosPadrao } from './orcamento4d.js'
 import { conferirBoletim } from './medicoes.js'
+import { supabase } from './supabase.js'
 import {
   ACOES_NC, acrescentarObservacao, agoraLocal, conferirAcaoNc, conferirMudancaStatus, limparModeloFvs, progressoVistoria,
   proximoCodigo, proximoNumero, textoTimeline, validarModeloFvs, validarNc, validarPendencia,
 } from './qualidade.js'
 
 export const USAR_MOCK = true
+// Com o Supabase ligado (.env.local / Vercel), o login é de verdade e o 4D-5D da obra fica
+// guardado no servidor (tabela obra_estado + pasta "ifc"). As regras continuam as daqui.
+export const NUVEM = Boolean(supabase)
+// No ar (build de produção) o login é sempre o de verdade, mesmo se faltar a chave do servidor.
+const PRODUCAO = Boolean(import.meta.env?.PROD)
+export const LOGIN_REAL = NUVEM || PRODUCAO
+// O cliente do servidor; os testes trocam por um de mentira (usarServidorDeTeste).
+let servidor = supabase
+const nuvem = () => Boolean(servidor)
+export function usarServidorDeTeste(cliente) { servidor = cliente }
+let obrasDaNuvem = []
+// As telas que ainda não gravam no servidor recusam com aviso (em vez de perder na hora do F5).
+const soNoComputador = () => falha('Esta parte ainda não grava no servidor. Por enquanto, use o Infinity 4D-5D.')
 
 const banco = criarMock(hojeISO())
 let obraAtualId = null
@@ -45,16 +59,52 @@ function exigirContexto() {
 export function definirUsuarioAtual(usuario) { usuarioAtual = usuario }
 export function definirObraAtual(obraId) { obraAtualId = obraId }
 
-// Login de demonstração: entra como o primeiro usuário daquele perfil.
+// Login de demonstração: entra como o primeiro usuário daquele perfil. Nunca com o servidor ligado.
 export function entrarComoDemo(perfil) {
   if (!USAR_MOCK) return semBanco()
+  if (LOGIN_REAL) return falha('Entre com o seu e-mail e senha.')
   const u = banco.usuarios.find((x) => x.perfil === perfil)
   return u ? ok(copia(u)) : falha('Perfil não encontrado.')
 }
 
-export function listarMinhasObras() {
-  if (!USAR_MOCK) return semBanco()
+async function perfilDe(user) {
+  const { data, error } = await servidor.from('profiles').select('id, nome, perfil, cargo').eq('id', user.id).maybeSingle()
+  if (error || !data) return falha('Não achei o seu perfil no servidor. Fale com o engenheiro responsável.')
+  return ok({ ...data, nome: data.nome || user.email })
+}
+
+// Login de verdade (Supabase). Só entra quem foi convidado: o cadastro público fica desligado.
+export async function entrarComSenha(email, senha) {
+  if (!nuvem()) return semBanco()
+  if (!String(email ?? '').trim() || !senha) return falha('Preencha o e-mail e a senha.')
+  const { data, error } = await servidor.auth.signInWithPassword({ email: String(email).trim(), password: senha })
+  if (error) return falha(error.message === 'Invalid login credentials' ? 'E-mail ou senha errados.' : `Não deu para entrar: ${error.message}`)
+  return perfilDe(data.user)
+}
+
+// Quem já entrou neste aparelho continua dentro ao abrir de novo.
+export async function sessaoSalva() {
+  if (!nuvem()) return ok(null)
+  const { data } = await servidor.auth.getSession()
+  return data.session ? perfilDe(data.session.user) : ok(null)
+}
+
+export async function sairDaConta() {
+  if (nuvem()) await servidor.auth.signOut()
+  return ok(true)
+}
+
+const nomeDaObra = () => [...banco.obras, ...obrasDaNuvem].find((o) => o.id === obraAtualId)?.nome
+
+export async function listarMinhasObras() {
   if (!usuarioAtual) return falha('Faça login para continuar.')
+  if (nuvem()) {
+    const { data, error } = await servidor.from('obras').select('id, nome').order('nome')
+    if (error) return falha(`Não deu para buscar as suas obras: ${error.message}`)
+    obrasDaNuvem = data
+    return ok(data)
+  }
+  if (!USAR_MOCK) return semBanco()
   const ids = banco.membros.filter((m) => m.user_id === usuarioAtual.id).map((m) => m.obra_id)
   return ok(copia(banco.obras.filter((o) => ids.includes(o.id))))
 }
@@ -100,6 +150,7 @@ export async function buscarVarios(mapa) {
 // ── Gravações (no mock, ficam só na memória até recarregar a página) ──
 // O diário chega montado por montarDiario (lib/diario.js); a obra e o autor vêm daqui.
 export function lancarDiario(diario) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirContexto()
   if (erro) return falha(erro)
@@ -111,6 +162,7 @@ export function lancarDiario(diario) {
 }
 
 export function marcarTarefa(id, concluida) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const t = daObra(banco.tarefas).find((x) => x.id === id)
   if (!t || !tarefaVisivelPara(t, usuarioAtual) || !pode(usuarioAtual.perfil, 'concluir_tarefa')) return falha('Você não pode alterar esta tarefa.')
@@ -134,10 +186,10 @@ const congelar = (x) => {
   if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); for (const v of Object.values(x)) congelar(v) }
   return x
 }
-function modeloDaObra() {
-  const lista = ifcsDaObra[obraAtualId]
+function modeloDaObra(obra = obraAtualId) {
+  const lista = ifcsDaObra[obra]
   if (!lista?.length) return null
-  return (juntados[obraAtualId] ??= congelar(juntarModelos(lista)))
+  return (juntados[obra] ??= congelar(juntarModelos(lista)))
 }
 
 function exigirValores() {
@@ -146,20 +198,38 @@ function exigirValores() {
 
 // acrescentar: junta este IFC aos que a obra já tem (ex.: a estrutura do TQS ao Revit);
 // sem ele, este arquivo troca todos.
-export function importarIfc(texto, arquivo, { acrescentar = false } = {}) {
+export async function importarIfc(texto, arquivo, { acrescentar = false } = {}) {
   const erro = exigirValores()
   if (erro) return falha(erro)
+  let modelo
   try {
-    const modelo = lerIfc(texto)
-    if (modelo.elementos.length === 0) return falha('O arquivo abriu, mas não tem pilares, vigas, lajes, paredes, portas nem janelas.')
-    const lista = acrescentar ? (ifcsDaObra[obraAtualId] ?? []) : []
-    const id = `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
-    ifcsDaObra[obraAtualId] = [...lista, { id, arquivo, disciplina: adivinharDisciplina(arquivo, modelo), texto, modelo }]
-    delete juntados[obraAtualId]
-    return ok(copia(modeloDaObra()))
+    modelo = lerIfc(texto)
   } catch (e) {
     return falha(`Não deu para ler o IFC: ${e.message}`)
   }
+  if (modelo.elementos.length === 0) return falha('O arquivo abriu, mas não tem pilares, vigas, lajes, paredes, portas nem janelas.')
+  const obra = obraAtualId
+  const anteriores = ifcsDaObra[obra] ?? []
+  const lista = acrescentar ? anteriores : []
+  const id = `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
+  let caminho = null
+  if (nuvem()) {
+    caminho = `${obra}/${id}-${Date.now()}.ifc`
+    const { error } = await servidor.storage.from('ifc').upload(caminho, new Blob([texto], { type: 'application/octet-stream' }), { cacheControl: '31536000' })
+    if (error) return falha(/exceeded|too large|maximum/i.test(error.message) ? 'O IFC passa de 50 MB, o limite do servidor no plano gratuito. Exporte por disciplina ou por pavimento.' : `Não deu para guardar o IFC no servidor: ${error.message}`)
+  }
+  ifcsDaObra[obra] = [...lista, { id, arquivo, disciplina: adivinharDisciplina(arquivo, modelo), texto, modelo, caminho }]
+  delete juntados[obra]
+  const r = await salvo('ifcs', copia(modeloDaObra(obra)), obra)
+  if (r.erro) { if (caminho) await apagarArquivos([{ caminho }]); return r }
+  if (nuvem() && !acrescentar) await apagarArquivos(anteriores)
+  return r
+}
+
+// Arquivo que sobrar por falha aqui só ocupa espaço (nenhuma linha aponta para ele).
+async function apagarArquivos(ifcs) {
+  const caminhos = ifcs.map((m) => m.caminho).filter(Boolean)
+  if (caminhos.length) await servidor.storage.from('ifc').remove(caminhos)
 }
 
 // Arquitetura, Estrutura ou Outra: com um arquivo de Estrutura, a estrutura dos outros fica só no desenho.
@@ -168,16 +238,16 @@ export function definirDisciplinaIfc(id, disciplina) {
   const erro = exigirValores()
   if (erro) return falha(erro)
   if (!DISCIPLINAS[disciplina]) return falha('Escolha Arquitetura, Estrutura ou Outra.')
-  const m = (ifcsDaObra[obraAtualId] ?? []).find((x) => x.id === id)
-  if (!m) return falha('Arquivo não encontrado nesta obra.')
-  m.disciplina = disciplina
+  const lista = ifcsDaObra[obraAtualId] ?? []
+  if (!lista.some((x) => x.id === id)) return falha('Arquivo não encontrado nesta obra.')
+  ifcsDaObra[obraAtualId] = lista.map((x) => (x.id === id ? { ...x, disciplina } : x)) // lista nova: a do servidor fica intacta para desfazer
   delete juntados[obraAtualId]
-  return ok(copia(modeloDaObra()))
+  return salvo('ifcs', copia(modeloDaObra()))
 }
 
 // Tira um arquivo da obra. As ligações (cronograma, orçamento, medição) são pelo GlobalId:
 // voltam sozinhas se o mesmo arquivo for carregado de novo.
-export function removerIfc(id) {
+export async function removerIfc(id) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
@@ -185,7 +255,9 @@ export function removerIfc(id) {
   if (!lista.some((x) => x.id === id)) return falha('Arquivo não encontrado nesta obra.')
   ifcsDaObra[obraAtualId] = lista.filter((x) => x.id !== id)
   delete juntados[obraAtualId]
-  return ok(modeloDaObra() ? copia(modeloDaObra()) : null)
+  const r = await salvo('ifcs', modeloDaObra() ? copia(modeloDaObra()) : null)
+  if (!r.erro && nuvem()) await apagarArquivos(lista.filter((x) => x.id === id))
+  return r
 }
 
 export async function carregarIfcExemplo() {
@@ -225,7 +297,7 @@ export function salvarPreco(tipo, valor) {
   if (!(tipo in precosPadrao())) return falha('Tipo de elemento desconhecido.')
   if (!Number.isFinite(valor) || valor < 0) return falha('O preço precisa ser um número igual ou maior que zero.')
   precos[obraAtualId] = { ...precos[obraAtualId], [tipo]: valor }
-  return ok(valor)
+  return salvo('precos', valor)
 }
 
 // ── Qualidade · Pendências ──
@@ -243,6 +315,7 @@ export function listarPendencias() {
 }
 
 export function criarPendencia(form) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -262,6 +335,7 @@ export function criarPendencia(form) {
 }
 
 export function mudarStatusPendencia(id, status, { foto_evidencia } = {}) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -277,6 +351,7 @@ export function mudarStatusPendencia(id, status, { foto_evidencia } = {}) {
 }
 
 export function anotarPendencia(id, nota) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -288,6 +363,7 @@ export function anotarPendencia(id, nota) {
 }
 
 export function excluirPendencia(id) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -311,6 +387,7 @@ export function listarFvs() {
 }
 
 export function salvarModeloFvs(modelo) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -332,6 +409,7 @@ export function salvarModeloFvs(modelo) {
 
 // A vistoria guarda uma cópia dos itens do modelo: editar o modelo depois não muda a ficha já feita.
 export function iniciarVistoria({ modelo_id, ambiente }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -357,6 +435,7 @@ function conferirVistoriaAberta(v, item_id) {
 
 // OK e N.A. Marcar NC é só por registrarNc, que cria a não conformidade junto.
 export function responderItem(vistoria_id, item_id, resposta) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -370,6 +449,7 @@ export function responderItem(vistoria_id, item_id, resposta) {
 }
 
 export function registrarNc(vistoria_id, item_id, form) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -392,6 +472,7 @@ export function registrarNc(vistoria_id, item_id, form) {
 }
 
 export function finalizarVistoria(id) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -406,6 +487,7 @@ export function finalizarVistoria(id) {
 }
 
 export function mudarStatusNc(id, acao, { motivo } = {}) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirQualidade()
   if (erro) return falha(erro)
@@ -424,6 +506,7 @@ export function mudarStatusNc(id, acao, { motivo } = {}) {
 // Boletim de medição: a regra de 100% (lib/medicoes.js) é conferida aqui também, para que
 // nenhuma tela consiga gravar uma medição acima do contratado.
 export function registrarMedicao({ contrato_id, periodo_inicio, periodo_fim, itens, percentual }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
@@ -483,6 +566,7 @@ export function abrirPlanta(id) {
 }
 
 export function criarPlanta({ nome, pavimento, imagem_url, largura, altura, textos = null }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas('gerenciar_plantas')
   if (erro) return falha(erro)
@@ -494,6 +578,7 @@ export function criarPlanta({ nome, pavimento, imagem_url, largura, altura, text
 }
 
 export function editarPlanta(id, { nome, pavimento }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas('gerenciar_plantas')
   if (erro) return falha(erro)
@@ -507,6 +592,7 @@ export function editarPlanta(id, { nome, pavimento }) {
 
 // Apaga a planta e as marcações dela (no banco, on delete cascade).
 export function apagarPlanta(id) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas('gerenciar_plantas')
   if (erro) return falha(erro)
@@ -517,6 +603,7 @@ export function apagarPlanta(id) {
 }
 
 export function salvarEtapaPlanta({ id, nome, cor, ordem, ativa = true, meta = null, unidade = 'un' }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas('gerenciar_plantas')
   if (erro) return falha(erro)
@@ -541,6 +628,7 @@ export function salvarEtapaPlanta({ id, nome, cor, ordem, ativa = true, meta = n
 
 // As marcações antigas continuam na planta com o nome que tinham (voltam como etapa "legado").
 export function apagarEtapaPlanta(id) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas('gerenciar_plantas')
   if (erro) return falha(erro)
@@ -573,6 +661,7 @@ function novaMarcacao(planta_id, dados) {
 }
 
 export function criarMarcacao(planta_id, dados) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas()
   if (erro) return falha(erro)
@@ -587,6 +676,7 @@ export function criarMarcacao(planta_id, dados) {
 // Avançar de etapa nunca sobrescreve: nasce um registro novo apontando o anterior,
 // com a mesma forma, nome, rotação e espessura.
 export function avancarMarcacao(id, { etapa, cor, data, quantidade = null, lote, nota, lote_cor }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas()
   if (erro) return falha(erro)
@@ -603,6 +693,7 @@ export function avancarMarcacao(id, { etapa, cor, data, quantidade = null, lote,
 }
 
 export function editarMarcacao(id, { rotulo, quantidade }) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas()
   if (erro) return falha(erro)
@@ -616,6 +707,7 @@ export function editarMarcacao(id, { rotulo, quantidade }) {
 
 // Apagar a etapa mais nova de uma peça faz a anterior voltar para a planta.
 export function apagarMarcacao(id) {
+  if (nuvem()) return soNoComputador()
   if (!USAR_MOCK) return semBanco()
   const erro = exigirPlantas()
   if (erro) return falha(erro)
@@ -637,7 +729,7 @@ export function importarProject(texto, arquivo) {
   try {
     const projeto = lerProjectXml(texto)
     cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
-    return ok(copia(cronogramas[obraAtualId]))
+    return salvo('cronograma', copia(cronogramas[obraAtualId]))
   } catch (e) {
     return falha(e.message)
   }
@@ -650,7 +742,7 @@ export function importarCronogramaPdf(paginas, arquivo) {
   try {
     const projeto = montarCronogramaDoPdf(paginas, arquivo)
     cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
-    return ok(copia(cronogramas[obraAtualId]))
+    return salvo('cronograma', copia(cronogramas[obraAtualId]))
   } catch (e) {
     return falha(e.message)
   }
@@ -664,7 +756,7 @@ export function importarCronogramaCsv(texto, arquivo) {
   try {
     const projeto = montarCronogramaDoCsv(texto, arquivo)
     cronogramas[obraAtualId] = { arquivo, projeto, ...trocarCronograma(cronogramas[obraAtualId], projeto) }
-    return ok(copia(cronogramas[obraAtualId]))
+    return salvo('cronograma', copia(cronogramas[obraAtualId]))
   } catch (e) {
     return falha(e.message)
   }
@@ -696,7 +788,7 @@ export function ajustarLigacao(uid, ajuste) {
   if (ajuste && !(Array.isArray(ajuste.tipos))) return falha('Escolha os tipos de peça.')
   if (ajuste) c.ajustes[uid] = { pavimentoId: ajuste.pavimentoId || null, tipos: [...ajuste.tipos] }
   else delete c.ajustes[uid]
-  return ok(copia(c.ajustes))
+  return salvo('cronograma', copia(c.ajustes))
 }
 
 // Ligação feita clicando na peça do 3D, guardada pelo GlobalId do IFC (não muda quando o modelo
@@ -707,11 +799,11 @@ export function ligarPeca(guid, uids) {
   const c = cronogramas[obraAtualId]
   if (!c) return falha('Carregue o cronograma antes.')
   if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
-  if (uids === null) { delete c.pecas[guid]; return ok(copia(c.pecas)) }
+  if (uids === null) { delete c.pecas[guid]; return salvo('cronograma', copia(c.pecas)) }
   const validas = new Set(c.projeto.tarefas.filter((x) => !x.resumo).map((x) => x.uid))
   if (!Array.isArray(uids) || uids.some((u) => !validas.has(u))) return falha('Tarefa não encontrada no cronograma.')
   c.pecas[guid] = [...new Set(uids)]
-  return ok(copia(c.pecas))
+  return salvo('cronograma', copia(c.pecas))
 }
 
 // Guarda o cronograma de agora como linha de base (substitui a anterior, inclusive a do arquivo).
@@ -721,7 +813,7 @@ export function salvarLinhaDeBase() {
   const c = cronogramas[obraAtualId]
   if (!c) return falha('Carregue o cronograma antes.')
   c.linhaDeBase = fotografarLinhaDeBase(c.projeto, hojeISO())
-  return ok(copia(c.linhaDeBase))
+  return salvo('cronograma', copia(c.linhaDeBase))
 }
 
 // ── Construir e editar o cronograma no app ──
@@ -730,9 +822,9 @@ export function comecarCronogramaNoApp() {
   const erro = exigirCronograma()
   if (erro) return falha(erro)
   if (cronogramas[obraAtualId]) return falha('Esta obra já tem um cronograma. Edite o que está aí, ou remova antes de começar outro.')
-  const nome = banco.obras.find((o) => o.id === obraAtualId)?.nome
+  const nome = nomeDaObra()
   cronogramas[obraAtualId] = { arquivo: 'criado no app', projeto: cronogramaVazio(nome), ajustes: {}, pecas: {}, linhaDeBase: null }
-  return ok(copia(cronogramas[obraAtualId]))
+  return salvo('cronograma', copia(cronogramas[obraAtualId]))
 }
 
 // Cria (uid nulo) ou edita uma tarefa. `guids`: peças (GlobalId) que entram nesta tarefa, sem
@@ -761,7 +853,7 @@ export function salvarTarefa(uid, dados, { guids = [] } = {}) {
         c.pecas[guid] = [...new Set([...atuais, tarefaUid])]
       }
     }
-    return ok({ uid: tarefaUid, cronograma: copia(c) })
+    return salvo('cronograma', { uid: tarefaUid, cronograma: copia(c) })
   } catch (e) {
     return falha(e.message)
   }
@@ -778,7 +870,7 @@ export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
   const invalidos = validarTarefa({ nome, inicio, fim, pct: 0 })
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
   if (!cronogramas[obraAtualId]) {
-    const nomeObra = banco.obras.find((o) => o.id === obraAtualId)?.nome
+    const nomeObra = nomeDaObra()
     cronogramas[obraAtualId] = { arquivo: 'criado no app', projeto: cronogramaVazio(nomeObra), ajustes: {}, pecas: {}, linhaDeBase: null }
   }
   const c = cronogramas[obraAtualId]
@@ -792,7 +884,7 @@ export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
       const atuais = id ? tarefasDaPeca(ligacoes, id) : (c.pecas[guid] ?? [])
       c.pecas[guid] = [...new Set([...atuais, r.uid])]
     }
-    return ok({ uid: r.uid, criada: r.criada, cronograma: copia(c) })
+    return salvo('cronograma', { uid: r.uid, criada: r.criada, cronograma: copia(c) })
   } catch (e) {
     return falha(e.message)
   }
@@ -811,14 +903,14 @@ export function apagarTarefaDoCronograma(uid) {
   }
   delete c.ajustes[uid]
   for (const g of Object.keys(c.pecas)) c.pecas[g] = c.pecas[g].filter((u) => u !== uid)
-  return ok(copia(c))
+  return salvo('cronograma', copia(c))
 }
 
 export function removerProject() {
   const erro = exigirCronograma()
   if (erro) return falha(erro)
   delete cronogramas[obraAtualId]
-  return ok(true)
+  return salvo('cronograma', true)
 }
 
 // ── MDO: quem fez cada peça do modelo, de quando a quando ──
@@ -862,7 +954,7 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
     const quantidade = String(quantidades[guid] ?? '').trim() === '' ? null : lerMedida(quantidades[guid])
     daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), quantidade, precoMO: preco, valor: valorDaMedicao(quantidade, preco), por: usuarioAtual.nome }
   }
-  return ok(copia(Object.values(daObraAtual)))
+  return salvo('execucoes_mdo', copia(Object.values(daObraAtual)))
 }
 
 // ── Acompanhamento da obra: início e término real de cada peça ──
@@ -895,7 +987,7 @@ export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = f
       if (!ini) { delete daObra[guid]; continue }
       daObra[guid] = { ...daObra[guid], guid, inicio: fim && ini > fim ? fim : ini, fim: fim || null, horaFim: fim ? daObra[guid]?.horaFim ?? null : null, por: usuarioAtual.nome }
     }
-    return ok(copia(Object.values(daObra)))
+    return salvo('execucao_obra', copia(Object.values(daObra)))
   }
   const limpar = !inicio && !fim
   if (!limpar) {
@@ -909,7 +1001,7 @@ export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = f
     if (limpar) delete daObra[guid]
     else daObra[guid] = { guid, inicio, horaInicio: ou(horaInicio, a?.horaInicio), fim: fim || null, horaFim: fim ? ou(horaFim, a?.horaFim) : null, m3: ou(m3, a?.m3), m3Solicitado: ou(m3Solicitado, a?.m3Solicitado), aco: ou(aco, a?.aco), por: usuarioAtual.nome }
   }
-  return ok(copia(Object.values(daObra)))
+  return salvo('execucao_obra', copia(Object.values(daObra)))
 }
 
 // ── Qualidade do concreto na peça ──
@@ -940,7 +1032,7 @@ export function salvarCaminhao(guid, { id, data, chegada, saida, slump }) {
   if (id && !atual) return falha('Caminhão não encontrado.')
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else lista.push({ id: `cc-${crypto.randomUUID()}`, guid, ...campos, rompimentos: [], por: usuarioAtual.nome })
-  return ok(copia(lista))
+  return salvo('concretagens', copia(lista))
 }
 
 // Grava os MPa dos dois corpos de prova de uma idade; a mesma idade de novo troca os valores (não duplica).
@@ -956,7 +1048,7 @@ export function registrarRompimento(caminhaoId, { idade, mpa }) {
   if (atual) Object.assign(atual, { mpa: [...mpa], por: usuarioAtual.nome })
   else caminhao.rompimentos.push({ id: `rp-${crypto.randomUUID()}`, idade, mpa: [...mpa], por: usuarioAtual.nome })
   caminhao.rompimentos.sort((a, b) => a.idade - b.idade)
-  return ok(copia(concretagens[obraAtualId]))
+  return salvo('concretagens', copia(concretagens[obraAtualId]))
 }
 
 // Apaga um rompimento (com rompimentoId) ou o caminhão inteiro.
@@ -969,7 +1061,7 @@ export function apagarRegistroConcreto(caminhaoId, rompimentoId = null) {
   if (!caminhao) return falha('Caminhão não encontrado.')
   if (rompimentoId) caminhao.rompimentos = caminhao.rompimentos.filter((r) => r.id !== rompimentoId)
   else lista.splice(lista.indexOf(caminhao), 1)
-  return ok(copia(lista))
+  return salvo('concretagens', copia(lista))
 }
 
 // ── Orçamento construído pelo modelo ──
@@ -995,7 +1087,7 @@ export function comecarOrcamentoModelo({ porTipo = false } = {}) {
   if (orcamentosModelo[obraAtualId]) return falha('Esta obra já tem um orçamento pelo modelo.')
   if (porTipo && !modeloDaObra()) return falha('Carregue o IFC antes.')
   orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modeloDaObra().elementos) : { itens: [], pecas: {} }
-  return ok(copia(orcamentosModelo[obraAtualId]))
+  return salvo('orcamento_modelo', copia(orcamentosModelo[obraAtualId]))
 }
 
 // Cria (id nulo) ou edita um item. guids: peças que entram no item, sem sair dos itens que já tinham.
@@ -1026,7 +1118,7 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
     o.itens.push(item)
   }
   for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]
-  return ok({ id: item.id, orcamento: copia(o) })
+  return salvo('orcamento_modelo', { id: item.id, orcamento: copia(o) })
 }
 
 // Itens vindos da planilha da empresa. Mesmo serviço na mesma unidade de um item que já existe
@@ -1056,7 +1148,7 @@ export function importarPlanilhaOrcamento(itens, { ligacoes = {} } = {}) {
     if (item) { Object.assign(item, limpo); delete item.preco; atualizados++ } else { item = { id: `it-${crypto.randomUUID()}`, quantidadeAvulsa: 0, ...limpo }; o.itens.push(item); criados++ }
     for (const g of ligacoes[i] ?? []) { o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]; pecasLigadas.add(g) }
   })
-  return ok({ criados, atualizados, pecasLigadas: pecasLigadas.size, orcamento: copia({ ...o, medidas: medidasDaObra() }) })
+  return salvo('orcamento_modelo', { criados, atualizados, pecasLigadas: pecasLigadas.size, orcamento: copia({ ...o, medidas: medidasDaObra() }) })
 }
 
 // Liga um item às peças tocadas, sem tirar os itens que elas já tinham.
@@ -1068,7 +1160,7 @@ export function adicionarItemAsPecas(itemId, guids) {
   if (!o || !itemDaObra(itemId)) return falha('Item não encontrado no orçamento.')
   if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
   for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), itemId])]
-  return ok(copia(o))
+  return salvo('orcamento_modelo', copia(o))
 }
 
 export function apagarItemOrcamento(id) {
@@ -1079,7 +1171,7 @@ export function apagarItemOrcamento(id) {
   if (!o || !itemDaObra(id)) return falha('Item não encontrado no orçamento.')
   o.itens = o.itens.filter((it) => it.id !== id)
   for (const g of Object.keys(o.pecas)) o.pecas[g] = o.pecas[g].filter((x) => x !== id)
-  return ok(copia(o))
+  return salvo('orcamento_modelo', copia(o))
 }
 
 // Itens de uma peça (troca a lista). [] = a peça fica fora do orçamento.
@@ -1092,7 +1184,7 @@ export function ligarPecaOrcamento(guid, itemIds) {
   if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
   if (!Array.isArray(itemIds) || itemIds.some((id) => !itemDaObra(id))) return falha('Item não encontrado no orçamento.')
   o.pecas[guid] = [...new Set(itemIds)]
-  return ok(copia(o))
+  return salvo('orcamento_modelo', copia(o))
 }
 
 // ── Dados da peça editados no app ──
@@ -1108,7 +1200,7 @@ function mexerNaPeca(guid, mudar) {
   mudar(p)
   if (Object.keys(p.parametros).length || Object.keys(p.medidas).length) daObra[guid] = p
   else delete daObra[guid]
-  return ok(copia(daObra))
+  return salvo('pecas_app', copia(daObra))
 }
 
 export function obterDadosDasPecas() {
@@ -1152,5 +1244,102 @@ export function removerOrcamentoModelo() {
   const erro = exigirValores()
   if (erro) return falha(erro)
   delete orcamentosModelo[obraAtualId]
-  return ok(true)
+  return salvo('orcamento_modelo', true)
+}
+
+// ── Guardar o 4D-5D no servidor ──
+// Cada assunto da obra é uma linha de obra_estado com o mesmo objeto da memória. Depois de cada
+// gravação que deu certo aqui, a linha inteira sobe, uma de cada vez e na ordem (fila por assunto).
+// Se o servidor recusar, a memória volta a ser a do servidor: a tela nunca mostra como salvo o que
+// não foi. Se outro aparelho salvou o mesmo assunto depois que esta obra abriu, o servidor recusa
+// (a linha mudou de versão) em vez de um apagar o que o outro fez.
+const GUARDAS = { precos, cronograma: cronogramas, execucao_obra: execucaoObra, concretagens, execucoes_mdo: execucoes, orcamento_modelo: orcamentosModelo, pecas_app: pecasDoApp }
+const CONFLITO = 'Outro aparelho salvou esta parte depois que você abriu a obra. Aperte F5 para ver o mais novo e faça de novo.'
+const versao = {} // "obra|assunto" → atualizado_em da linha no servidor (null = não existe)
+const noServidor = {} // "obra|assunto" → texto JSON da linha no servidor
+const ifcsNoServidor = {} // obra → lista de IFCs (com texto e modelo) como está no servidor
+const fila = {}
+const falhas = {}
+const semTexto = (lista) => (lista?.length ? lista.map(({ id, arquivo, disciplina, caminho }) => ({ id, arquivo, disciplina, caminho })) : null)
+
+function salvo(chave, data, obra = obraAtualId) {
+  if (!nuvem()) return ok(data)
+  const k = `${obra}|${chave}`
+  const atual = chave === 'ifcs' ? semTexto(ifcsDaObra[obra]) : GUARDAS[chave][obra]
+  const texto = atual == null ? null : JSON.stringify(atual) // a foto é tirada agora, na ordem das gravações
+  const listaIfcs = ifcsDaObra[obra]
+  const falhasAntes = falhas[k] ?? 0
+  const vez = (fila[k] ?? Promise.resolve()).then(() => ((falhas[k] ?? 0) !== falhasAntes ? 'Não salvou: a gravação anterior falhou. Confira e faça de novo.' : enviar(obra, chave, texto)))
+  fila[k] = vez
+  return vez.then((erro) => {
+    if (!erro) {
+      if (chave === 'ifcs') ifcsNoServidor[obra] = listaIfcs
+      return { data, erro: null }
+    }
+    falhas[k] = (falhas[k] ?? 0) + 1
+    if (chave === 'ifcs') { ifcsDaObra[obra] = ifcsNoServidor[obra]; delete juntados[obra] } else if (noServidor[k] == null) delete GUARDAS[chave][obra]
+    else GUARDAS[chave][obra] = JSON.parse(noServidor[k])
+    return { data: null, erro }
+  })
+}
+
+async function enviar(obra, chave, texto) {
+  const k = `${obra}|${chave}`
+  const v = versao[k]
+  try {
+    const tabela = () => servidor.from('obra_estado')
+    let r
+    if (texto == null) {
+      const q = tabela().delete().eq('obra_id', obra).eq('chave', chave)
+      r = await (v ? q.eq('atualizado_em', v) : q).select('chave')
+      if (!r.error && v && !r.data?.length) return CONFLITO
+    } else if (v) {
+      r = await tabela().update({ dados: JSON.parse(texto) }).eq('obra_id', obra).eq('chave', chave).eq('atualizado_em', v).select('atualizado_em')
+      if (!r.error && !r.data?.length) return CONFLITO
+    } else {
+      r = await tabela().insert({ obra_id: obra, chave, dados: JSON.parse(texto) }).select('atualizado_em')
+      if (r.error?.code === '23505') return CONFLITO
+    }
+    if (r.error) return `Não salvou no servidor (${r.error.message}). Confira a internet e tente de novo.`
+    versao[k] = texto == null ? null : r.data[0].atualizado_em
+    noServidor[k] = texto
+    return null
+  } catch (e) {
+    return `Não salvou no servidor (${e.message}). Confira a internet e tente de novo.`
+  }
+}
+
+// Ao abrir a obra: traz do servidor o que foi guardado (e os IFCs da pasta da obra). Só troca
+// a memória quando tudo chegou: com falha no meio, nada muda.
+// shortcut: o IFC é baixado a cada abertura; guardar no aparelho (IndexedDB) quando pesar na conta.
+export async function carregarDadosDaObra() {
+  if (!nuvem() || !obraAtualId) return ok(true)
+  const o = obraAtualId
+  try {
+    const { data, error } = await servidor.from('obra_estado').select('chave, dados, atualizado_em').eq('obra_id', o)
+    if (error) return falha(`Não deu para abrir os dados da obra: ${error.message}`)
+    const linhas = Object.fromEntries(data.map((r) => [r.chave, r]))
+    const lista = []
+    for (const m of linhas.ifcs?.dados ?? []) {
+      const { data: arquivo, error: e } = await servidor.storage.from('ifc').download(m.caminho)
+      if (e) return falha(`Não deu para baixar o IFC "${m.arquivo}": ${e.message}`)
+      const texto = await arquivo.text()
+      lista.push({ ...m, texto, modelo: lerIfc(texto) })
+    }
+    for (const chave of ['ifcs', ...Object.keys(GUARDAS)]) {
+      const linha = linhas[chave]
+      versao[`${o}|${chave}`] = linha?.atualizado_em ?? null
+      noServidor[`${o}|${chave}`] = linha ? JSON.stringify(linha.dados) : null
+      if (chave === 'ifcs') continue
+      if (linha) GUARDAS[chave][o] = linha.dados
+      else delete GUARDAS[chave][o]
+    }
+    if (lista.length) ifcsDaObra[o] = lista
+    else delete ifcsDaObra[o]
+    ifcsNoServidor[o] = ifcsDaObra[o]
+    delete juntados[o]
+    return ok(true)
+  } catch (e) {
+    return falha(`Não deu para abrir os dados da obra: ${e.message}`)
+  }
 }

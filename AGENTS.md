@@ -79,7 +79,7 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
 **Pela metade:**
 - **GitHub:** primeiro envio em 28/11/2026, ramo `main`, repositório privado
   https://github.com/andrefonsecaengenharia-dot/Infinity. Autor gravado só neste repositório
-  (`git config` local). Vercel ainda não ligada.
+  (`git config` local). Vercel ligada em 30/11 (demonstração, sem banco nem login de verdade): projeto `infinity` (prj_Br0fqjrX9IwTGbS5knhYLqKJbeqK, time andre-dbb6), endereço https://infinity-pi-seven.vercel.app, cada push no main publica sozinho. Há dois projetos repetidos criados por engano (`infinity-3yn8`, `infinity-qd4r`): apagar só com o ok do dono.
 - **Revisão de 28/11 (camada de dados e medições):** item repetido no boletim furava a trava
   de 100%, corrigido com teste. Ficaram abertos: `marcarTarefa` sem `exigirContexto` (dá erro
   sem ninguém logado); contrato de valor zero dá porcentagem inválida em `fecharBoletim`.
@@ -105,19 +105,27 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
 - **Plano:** `PLANO-DO-PROJETO.md` é rascunho da Etapa 1 (16 pontos em aberto);
   `PRD-FRONTEND.md` e `PRD-BACKEND.md` não existem.
 
-- **Supabase e Vercel (MCP):** os dois servidores foram adicionados em `~/.claude.json`
-  (cópia anterior em `~/.claude.json.antes-mcp`), mas só carregam numa conversa nova, e o
-  login (navegador, Authorize) ainda não foi feito. Sem o MCP não há banco: nada no Supabase.
-- **Quem pode o quê:** a Fase 0 (raio-x) foi feita; a Fase 1 (proposta do quadro) não.
-  `docs/permissoes/` não existe. Os pedidos do curso usam admin_master/gerente/usuario;
-  o app usa engenheiro/campo/cliente. O cliente (só relatórios liberados) não cabe nos três
-  do curso. Decidir o quadro ANTES de criar login, perfis e RLS no banco.
+- **Banco (Supabase, 30/11):** projeto `infinity` (ref mpldghbtpheguekrfenm, São Paulo, plano
+  gratuito). Migration `supabase/migrations/20261130120000_base.sql`: `profiles` (perfil
+  engenheiro/campo/cliente, padrão cliente, só muda por SQL), `obras`, `membros`, `obra_estado`
+  (uma linha por obra e assunto: ifcs, precos, cronograma, execucao_obra, concretagens, execucoes_mdo,
+  orcamento_modelo, pecas_app; o mesmo objeto da memória, trocado inteiro a cada gravação) e a pasta
+  privada `ifc` (`<obra_id>/<arquivo>`). RLS por obra (`minhas_obras()`), grava só engenheiro e
+  campo (`posso_gravar()`); travas testadas por SQL com rollback. Os avisos do painel sobre essas duas
+  funções serem chamáveis são de propósito (só devolvem o que é da própria pessoa). Com `.env.local`
+  (ou as variáveis na Vercel), `NUVEM` liga: login por e-mail e senha (`entrarComSenha`), obras do
+  banco e `carregarDadosDaObra` ao abrir a obra; cada gravação do 4D-5D sobe por `salvo(chave)`, em fila, só por cima da versão aberta (outro aparelho que salvou antes faz recusar com aviso) e, se falhar, a memória volta à do servidor (teste `tests/nuvem.mjs`, servidor de mentira). As telas fora do 4D-5D recusam gravar com o servidor ligado (`soNoComputador`); no ar o login é sempre o de verdade (`LOGIN_REAL`).
+  O resto do app (frentes, diário, medições, funcionários da MDO…) continua no mock e fica vazio com
+  obra do banco. Obra criada: "Obra Infinity". Falta o dono desligar o cadastro público e criar a
+  conta dele no painel; aí promover a engenheiro e pôr na obra por SQL.
+- **Quem pode o quê (decidido em 30/11):** nesta etapa só o engenheiro tem login; só entra quem ele
+  convidar (cadastro público desligado); a equipe de campo, quando entrar, terá o mesmo acesso dele,
+  inclusive valores (muda a regra "só o engenheiro vê valores" quando o campo for ligado).
 
 **Próximo passo, nesta ordem:**
-1. Numa conversa nova: login no Supabase e na Vercel (avisar antes de cada um) e conferir
-   que as ferramentas aparecem.
-2. Fechar o "Quem pode o quê" (fases 1 a 3) e só então o pedido de login, perfis e banco.
-3. Decidir a Vercel: só GitHub por enquanto, ou deploy de demonstração (o login de demonstração não pode ir para o ar).
+1. Conta do dono no Supabase, promover a engenheiro, testar no PC e no celular; subir com o ok dele.
+2. Guardar o IFC no aparelho (hoje baixa a cada abertura) e IFC acima de 50 MB (limite do plano).
+3. Funcionários da MDO e os outros módulos no banco.
 4. Descobrir por que a página de testes não grava e rodar as rodadas abertas com o dono.
 5. Qualidade: etapas 3 (Gemba Walk) e 4 (Relatório imprimível).
 6. O 4D por frente de serviço e a barra de tempo no Modelo 3D.
@@ -154,7 +162,7 @@ remonta a árvore de telas (`key={obraId}` em `AppObra.jsx`). O mock tem duas ob
 diferentes de propósito (a segunda sem estoque nem medição); o seed da Etapa 7 usa as
 mesmas duas. O teste `tests/acesso.mjs` confere que uma obra nunca devolve linha da outra.
 
-**Quem vê valores.** Só o engenheiro. A camada de dados já tira `valor_orcado` das
+**Quem vê valores.** Só o engenheiro (e o campo, quando ganhar login: decisão de 30/11). No banco, preços, orçamento e MDO de `obra_estado` só saem para quem grava (`posso_gravar()`). A camada de dados já tira `valor_orcado` das
 frentes e recusa contratos, medições e orçamento para os outros perfis. Na Etapa 7 a
 RLS repete isso no banco: esconder na tela não protege nada sozinho.
 

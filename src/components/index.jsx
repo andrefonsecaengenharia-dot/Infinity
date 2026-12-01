@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useObra } from '../lib/ObraContext.jsx'
 import { TELAS_POR_PERFIL } from '../lib/permissoes.js'
+import { dispensarErroDeSalvamento, NUVEM, ouvirSalvamento, salvarTudo } from '../lib/dados.js'
 import { FOTO_LADO_MAX, FOTO_QUALIDADE, MINIATURA_LADO_MAX, medidaEncolhida } from '../lib/fotos.js'
 
 // ── Ícones (SVG próprio; nada de emoji) ──
@@ -239,11 +240,38 @@ export function itensDaBarra(perfil) {
   return telas.length <= 5 ? telas : [...telas.slice(0, 4), 'mais']
 }
 
+// Canto da tela: "Salvando…", "Salvo às 14:32" ou "Não salvou" com o botão "Salvar agora".
+// Só aparece com o servidor ligado.
+function SituacaoDoSalvamento() {
+  const { atualizarComServidor } = useObra() ?? {}
+  const [s, setS] = useState(null)
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => (NUVEM ? ouvirSalvamento(setS) : undefined), [])
+  if (!NUVEM || !s) return null
+  async function fazer(acao) {
+    setOcupado(true)
+    await acao()
+    setOcupado(false)
+  }
+  const ocupando = s.pendentes || ocupado
+  const erro = s.erro && !ocupando
+  const texto = ocupando ? 'Salvando…' : erro ? 'Não salvou a última mudança: refaça' : s.novidade ? 'Outro aparelho salvou' : s.atualizadoDeFora ? 'Atualizado com o outro aparelho' : s.salvoEm ? `Salvo às ${s.salvoEm}` : 'Tudo salvo no servidor'
+  return (
+    <div className={`salvamento${erro ? ' erro' : ''}`} role="status" title={s.erro ?? 'Cada mudança é salva no servidor na hora.'}>
+      <span>{texto}</span>
+      {!ocupando && erro && <button className="link" onClick={dispensarErroDeSalvamento}>Ok</button>}
+      {!ocupando && !erro && s.novidade && atualizarComServidor && <button className="link" onClick={() => fazer(atualizarComServidor)}>Atualizar</button>}
+      {!ocupando && !erro && !s.novidade && <button className="link" onClick={() => fazer(salvarTudo)}>Salvar agora</button>}
+    </div>
+  )
+}
+
 export function Moldura({ usuario, telaAtual, goto, children }) {
   const barra = itensDaBarra(usuario.perfil)
   const naBarra = (t) => t === telaAtual || (t === 'mais' && !barra.includes(telaAtual))
   return (
     <div className="app">
+      <SituacaoDoSalvamento />
       <main className="conteudo" id="conteudo" tabIndex={-1}>{children}</main>
       <nav className="barra" aria-label="Menu principal">
         {barra.map((t) => (

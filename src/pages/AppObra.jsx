@@ -25,15 +25,15 @@ const TELAS = {
 // A shell dos três perfis: o menu e as telas permitidas saem de lib/permissoes.js.
 // Roteamento por estado (sem URL). Trocar de obra remonta tudo (key), sem sobrar tela da anterior.
 export default function AppObra({ usuario, aoSair }) {
-  const { obras, obraId, erro } = useObra()
+  const { obras, obraId, erro, rodada } = useObra()
+  const [rota, setRota] = useState({ tela: telaInicial(usuario.perfil), params: {} })
   if (erro) return <p className="erro-tela" role="alert" style={{ margin: 20 }}>{erro}</p>
   if (!obras) return <p className="carregando" style={{ padding: 20 }}>Carregando suas obras…</p>
   if (!obraId) return <p className="carregando" style={{ padding: 20 }}>{obras.length ? 'Abrindo a obra…' : 'Você ainda não foi incluído em nenhuma obra. Peça ao engenheiro para te incluir.'}</p>
-  return <Navegacao key={obraId} usuario={usuario} aoSair={aoSair} />
+  return <Navegacao key={`${obraId}:${rodada}`} usuario={usuario} aoSair={aoSair} rota={rota} setRota={setRota} />
 }
 
-function Navegacao({ usuario, aoSair }) {
-  const [rota, setRota] = useState({ tela: telaInicial(usuario.perfil), params: {} })
+function Navegacao({ usuario, aoSair, rota, setRota }) {
 
   function goto(tela, params = {}) {
     const permitida = tela === 'mais' || podeAbrir(usuario.perfil, tela)

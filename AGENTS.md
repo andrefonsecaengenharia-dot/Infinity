@@ -119,7 +119,11 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
   filtradas pela obra; `salvarFuncionario`, cadastro rápido na Medição). Fotos (links blob: de
   `lerFotosLocais`) sobem para a pasta privada `fotos` (JPG/PNG/WebP, até 20 MB) e a linha guarda
   `foto:<caminho>`; ao abrir viram links de 7 dias. O IFC fica no aparelho (IndexedDB, `src/lib/aparelho.js`,
-  chave = caminho no servidor). Frentes, tarefas, contratos e medições continuam no mock (medição e
+  chave = caminho no servidor). Aviso no canto (`SituacaoDoSalvamento`): Salvando/Salvo às/erro por assunto até "Ok"
+  (a mudança que falhou voltou atrás); "Salvar agora" manda só o que difere do servidor. Ao voltar à aba,
+  `temNovidadeNoServidor` (só as versões) faz o aviso oferecer "Atualizar"; atualizar remonta as telas sem
+  trocar a tela aberta (a rota mora em AppObra, acima da chave). A recarga desiste se uma gravação começou
+  no meio. Pendente: `supabase/pendentes/valores_so_para_quem_grava.sql` (a permissão recusou 4 vezes). Frentes, tarefas, contratos e medições continuam no mock (medição e
   marcar tarefa recusam gravar com o servidor ligado). Obra criada: "Obra Infinity". Falta o dono desligar o cadastro público e criar a
   conta dele no painel; aí promover a engenheiro e pôr na obra por SQL.
 - **Quem pode o quê (decidido em 30/11):** nesta etapa só o engenheiro tem login; só entra quem ele

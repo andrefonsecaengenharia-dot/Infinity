@@ -1276,16 +1276,40 @@ const fila = {}
 const falhas = {}
 const semTexto = (lista) => (lista?.length ? lista.map(({ id, arquivo, disciplina, caminho }) => ({ id, arquivo, disciplina, caminho })) : null)
 
+// erro: o de qualquer assunto que falhou por último e ainda não salvou depois (um por assunto).
+const situacao = { pendentes: 0, salvoEm: null, erro: null, novidade: false, atualizadoDeFora: false }
+const errosPorAssunto = {}
+let gravacoes = 0 // quantas gravações começaram: a recarga desiste se alguma começou no meio dela
+const ouvintes = new Set()
+const contar = () => {
+  situacao.erro = Object.values(errosPorAssunto)[0] ?? null
+  ouvintes.forEach((fn) => fn({ ...situacao }))
+}
+// A tela se inscreve para saber se está salvando, quando salvou por último e se deu erro.
+export function ouvirSalvamento(fn) {
+  ouvintes.add(fn)
+  fn({ ...situacao })
+  return () => ouvintes.delete(fn)
+}
+
 function salvo(chave, data, obra = obraAtualId) {
   if (!nuvem()) return ok(data)
   const k = `${obra}|${chave}`
   const atual = chave === 'ifcs' ? semTexto(ifcsDaObra[obra]) : GUARDAS[chave].ler(obra)
   const texto = atual == null ? null : JSON.stringify(atual) // a foto é tirada agora, na ordem das gravações
   const listaIfcs = ifcsDaObra[obra]
+  gravacoes++
+  situacao.pendentes++
+  situacao.atualizadoDeFora = false
+  contar()
   const falhasAntes = falhas[k] ?? 0
   const vez = (fila[k] ?? Promise.resolve()).then(() => ((falhas[k] ?? 0) !== falhasAntes ? 'Não salvou: a gravação anterior falhou. Confira e faça de novo.' : enviar(obra, chave, texto)))
   fila[k] = vez
   return vez.then((erro) => {
+    situacao.pendentes--
+    if (erro) errosPorAssunto[k] = `${erro} A última mudança não ficou salva: refaça.`
+    else { delete errosPorAssunto[k]; situacao.salvoEm = agoraLocal(new Date()).slice(11, 16) }
+    contar()
     if (!erro) {
       if (chave === 'ifcs') ifcsNoServidor[obra] = listaIfcs
       return { data, erro: null }
@@ -1361,12 +1385,56 @@ async function abrirFotos(linhas) {
   for (const r of linhas) r.dados = trocarTextos(r.dados, (s) => (s.startsWith(PREFIXO_FOTO) ? link[s.slice(PREFIXO_FOTO.length)] ?? s : s))
 }
 
+// "Salvar agora": manda o que estiver diferente do servidor (normalmente nada, porque cada mudança
+// já sobe na hora). Não apaga o aviso de erro: o que não salvou voltou atrás e precisa ser refeito.
+export async function salvarTudo() {
+  if (!nuvem()) return falha('Sem o servidor ligado, nada é guardado: tudo fica só neste computador.')
+  const obra = obraAtualId
+  const diferente = (c) => {
+    const atual = c === 'ifcs' ? semTexto(ifcsDaObra[obra]) : GUARDAS[c].ler(obra)
+    return (atual == null ? null : JSON.stringify(atual)) !== (noServidor[`${obra}|${c}`] ?? null)
+  }
+  const rs = await Promise.all(['ifcs', ...Object.keys(GUARDAS)].filter(diferente).map((c) => salvo(c, true, obra)))
+  if (!rs.length) { situacao.salvoEm = agoraLocal(new Date()).slice(11, 16); contar() }
+  return rs.find((x) => x.erro) ?? ok(true)
+}
+
+// "Ok" no aviso de erro: a pessoa viu que precisa refazer a mudança.
+export function dispensarErroDeSalvamento() {
+  for (const k of Object.keys(errosPorAssunto)) delete errosPorAssunto[k]
+  contar()
+}
+
+// Outro aparelho salvou algo desta obra depois que ela abriu aqui? (Pergunta só as versões:
+// é leve.) Com gravação daqui ainda em andamento, responde que não, para não atrapalhar.
+export async function temNovidadeNoServidor() {
+  if (!nuvem() || !obraAtualId || situacao.pendentes) return false
+  const o = obraAtualId
+  const { data, error } = await servidor.from('obra_estado').select('chave, atualizado_em').eq('obra_id', o)
+  if (error) return false
+  const noServidorAgora = Object.fromEntries(data.map((x) => [x.chave, x.atualizado_em]))
+  return ['ifcs', ...Object.keys(GUARDAS)].some((c) => (noServidorAgora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
+}
+
+// Outro aparelho salvou: a tela oferece "Atualizar" (não troca sozinha, para não perder o que se
+// está fazendo). Depois de atualizar, avisa que os dados são os do outro aparelho.
+export function avisarNovidade(tem) {
+  situacao.novidade = tem
+  contar()
+}
+export function marcarAtualizadoDeFora() {
+  situacao.novidade = false
+  situacao.atualizadoDeFora = true
+  dispensarErroDeSalvamento()
+}
+
 // Ao abrir a obra: traz do servidor o que foi guardado (e os IFCs da pasta da obra). Só troca
 // a memória quando tudo chegou: com falha no meio, nada muda.
 // shortcut: o IFC é baixado a cada abertura; guardar no aparelho (IndexedDB) quando pesar na conta.
 export async function carregarDadosDaObra() {
   if (!nuvem() || !obraAtualId) return ok(true)
   const o = obraAtualId
+  const gravacoesAntes = gravacoes
   try {
     const { data, error } = await servidor.from('obra_estado').select('chave, dados, atualizado_em').eq('obra_id', o)
     if (error) return falha(`Não deu para abrir os dados da obra: ${error.message}`)
@@ -1383,6 +1451,7 @@ export async function carregarDadosDaObra() {
       }
       lista.push({ ...m, texto, modelo: lerIfc(texto) })
     }
+    if (gravacoes !== gravacoesAntes || situacao.pendentes) return falha('Há uma gravação em andamento: atualize de novo em seguida.')
     for (const chave of ['ifcs', ...Object.keys(GUARDAS)]) {
       const linha = linhas[chave]
       versao[`${o}|${chave}`] = linha?.atualizado_em ?? null

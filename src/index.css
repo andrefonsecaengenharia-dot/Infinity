@@ -607,3 +607,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gantt-real { position: absolute; top: 12px; height: 9px; border-radius: 3px; }
 .form-entrar { display: grid; gap: 14px; margin-top: 20px; }
 .form-entrar label { display: grid; gap: 6px; }
+
+/* Aviso discreto de salvamento no servidor, no canto de cima de todas as telas. */
+.salvamento { position: fixed; bottom: 12px; left: 12px; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border-radius: 999px;
+  background: var(--papel); border: 1px solid var(--linha); color: var(--tinta-2); font-size: 12px; }
+.salvamento .link { font-size: 12px; padding: 0; min-height: 0; }
+.salvamento.erro { border-color: var(--critico); color: var(--critico); background: var(--critico-fundo); }
+/* No celular, acima da barra de baixo e à esquerda (o botão redondo fica à direita). */
+@media (max-width: 600px) { .salvamento { bottom: calc(72px + env(safe-area-inset-bottom)); left: 8px; } }

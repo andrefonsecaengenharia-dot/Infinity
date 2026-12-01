@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { carregarDadosDaObra, definirObraAtual, listarMinhasObras } from './dados.js'
+import { avisarNovidade, carregarDadosDaObra, definirObraAtual, listarMinhasObras, marcarAtualizadoDeFora, temNovidadeNoServidor } from './dados.js'
 
 const ObraContext = createContext(null)
 const CHAVE = (usuarioId) => `infinity-obra-${usuarioId}`
@@ -10,6 +10,7 @@ export function ObraProvider({ usuario, children }) {
   const [obras, setObras] = useState(null)
   const [obraId, setObraId] = useState(null)
   const [erro, setErro] = useState(null)
+  const [rodada, setRodada] = useState(0) // muda quando chegam dados de outro aparelho: as telas remontam
 
   const pedido = useRef(0)
 
@@ -37,6 +38,31 @@ export function ObraProvider({ usuario, children }) {
     })
   }, [usuario.id])
 
+  // Ao voltar para o app (trocou de aba, desbloqueou o celular), confere se outro aparelho salvou
+  // algo desta obra; se salvou, o aviso oferece "Atualizar". Sem consulta repetida no relógio.
+  useEffect(() => {
+    if (!obraId) return undefined
+    let conferindo = false
+    async function conferir() {
+      if (document.visibilityState !== 'visible' || conferindo) return
+      conferindo = true
+      if (await temNovidadeNoServidor()) avisarNovidade(true)
+      conferindo = false
+    }
+    document.addEventListener('visibilitychange', conferir)
+    window.addEventListener('focus', conferir)
+    return () => { document.removeEventListener('visibilitychange', conferir); window.removeEventListener('focus', conferir) }
+  }, [obraId])
+
+  // Traz o que o outro aparelho salvou e remonta as telas (a tela aberta continua a mesma).
+  async function atualizarComServidor() {
+    const r = await carregarDadosDaObra()
+    if (r.erro) return r
+    setRodada((n) => n + 1)
+    marcarAtualizadoDeFora()
+    return r
+  }
+
   function trocarObra(id) {
     setObraId(null)
     abrir(id)
@@ -45,7 +71,7 @@ export function ObraProvider({ usuario, children }) {
 
   const obra = obras?.find((o) => o.id === obraId) ?? null
   return (
-    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro }}>
+    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro, rodada, atualizarComServidor }}>
       {children}
     </ObraContext.Provider>
   )

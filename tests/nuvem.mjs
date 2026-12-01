@@ -134,6 +134,35 @@ conferir('funcionário volta ao abrir a obra', (await dados.listarFuncionarios()
 // Medição de contrato ainda não grava no servidor: recusa em vez de perder no F5.
 conferir('medição recusa com aviso', (await dados.registrarMedicao({})).erro, 'Esta parte ainda não grava no servidor. Por enquanto, use o Infinity 4D-5D.')
 
+// O aviso de salvamento: salvo, erro e "Salvar agora".
+dados.dispensarErroDeSalvamento() // os testes de cima deixaram erros de propósito
+let visto = null
+const parar = dados.ouvirSalvamento((s) => { visto = s })
+await dados.marcarExecucaoPeca([G], { inicio: '2026-11-27' })
+conferir('aviso: salvo, com a hora', [visto.pendentes, visto.erro, /^\d\d:\d\d$/.test(visto.salvoEm)], [0, null, true])
+servidor.falhar = true
+await dados.marcarExecucaoPeca([G], { inicio: '2026-11-26' })
+conferir('aviso: mostra que não salvou', visto.erro?.startsWith('Não salvou no servidor'), true)
+servidor.falhar = false
+const versaoAntes = servidor.linhas.get('o1|execucao_obra').atualizado_em
+conferir('Salvar agora não esconde o erro (a mudança voltou atrás) e não regrava o que não mudou', [(await dados.salvarTudo()).erro, visto.erro?.includes('refaça'), servidor.linhas.get('o1|execucao_obra').atualizado_em], [null, true, versaoAntes])
+dados.dispensarErroDeSalvamento()
+conferir('Ok tira o aviso de erro', visto.erro, null)
+servidor.falhar = true
+await dados.marcarExecucaoPeca([G], { inicio: '2026-11-25' })
+servidor.falhar = false
+await dados.salvarPreco(tipo, 30)
+conferir('erro de um assunto não some porque outro salvou', visto.erro?.includes('refaça'), true)
+dados.dispensarErroDeSalvamento()
+parar()
+
+// Outro aparelho salvou: o app percebe ao voltar para a tela, e depois de trazer não percebe mais.
+conferir('sem mudança de fora: nada novo', await dados.temNovidadeNoServidor(), false)
+servidor.outroAparelho('o1|execucao_obra', (d) => { d[G].fim = '2026-12-05' })
+conferir('outro aparelho salvou: tem novidade', await dados.temNovidadeNoServidor(), true)
+await dados.carregarDadosDaObra()
+conferir('depois de trazer: nada novo', await dados.temNovidadeNoServidor(), false)
+
 // Cada obra só a sua.
 dados.definirObraAtual('o2')
 await dados.carregarDadosDaObra()

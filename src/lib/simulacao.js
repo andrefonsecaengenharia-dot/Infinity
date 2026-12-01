@@ -1,0 +1,148 @@
+// Simulação 4D do canteiro: numa régua de tempo única, as peças vão sendo construídas na ordem
+// do cronograma, as pilhas de material chegam e acabam, e os caminhões do concreto entram pelo
+// portão, ficam na peça e saem. Puras: sem React, sem 3D, sem banco. O tempo é um número de dias
+// (dia inteiro = 00:00 daquele dia; 0,5 = meio-dia), para dias e horas caberem na mesma régua.
+import { CORES_4D } from './project.js'
+
+const DATA = /^\d{4}-\d{2}-\d{2}$/
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
+const MINUTO = 1 / 1440
+
+// "2026-12-01" (+ "08:30") → número de dias desde 1970 (sem fuso: a data é a da obra).
+export function diaNum(iso, hora = null) {
+  const [a, m, d] = iso.split('-').map(Number)
+  const dia = Date.UTC(a, m - 1, d) / 864e5
+  if (!hora) return dia
+  return dia + (Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5))) * MINUTO
+}
+
+export function dataDoNum(t) {
+  const d = new Date(Math.floor(t + 1e-9) * 864e5)
+  return d.toISOString().slice(0, 10) // UTC de propósito: diaNum também é UTC
+}
+
+// "seg 01/12/2026" ou, com horaVisivel, "seg 01/12/2026 · 08:30".
+export function rotuloDoInstante(t, horaVisivel = false) {
+  const iso = dataDoNum(t)
+  const dia = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(Math.floor(t + 1e-9) * 864e5).getUTCDay()]
+  const texto = `${dia} ${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+  if (!horaVisivel) return texto
+  const min = Math.round((t - Math.floor(t + 1e-9)) * 1440)
+  return `${texto} · ${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+}
+
+const limitar = (x) => Math.min(1, Math.max(0, x))
+
+// Janela de cada peça: dentro de cada tarefa, as peças entram em sequência (andar mais baixo
+// primeiro), dividindo o prazo da tarefa; peça em mais de uma tarefa vai do primeiro início ao
+// último fim. → { id: { de, ate } } em dias (ate = fim do último dia).
+export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
+  const porUid = Object.fromEntries(tarefas.filter((x) => !x.resumo && DATA.test(x.inicio ?? '') && DATA.test(x.fim ?? '')).map((x) => [x.uid, x]))
+  const janelas = {}
+  for (const l of ligacoes) {
+    const tarefa = porUid[l.uid]
+    if (!tarefa || !l.pecas.length) continue
+    const de = diaNum(tarefa.inicio)
+    const dur = diaNum(tarefa.fim) + 1 - de
+    const ordem = [...l.pecas].sort((a, b) => elevacaoDe(a) - elevacaoDe(b) || String(a).localeCompare(String(b)))
+    ordem.forEach((id, i) => {
+      const j = { de: de + (i / ordem.length) * dur, ate: de + ((i + 1) / ordem.length) * dur }
+      const atual = janelas[id]
+      janelas[id] = atual ? { de: Math.min(atual.de, j.de), ate: Math.max(atual.ate, j.ate) } : j
+    })
+  }
+  return janelas
+}
+
+// Situação da peça no instante: futura, em construção (f de 0 a 1) ou pronta.
+export function situacaoNaSimulacao(janela, t) {
+  if (!janela) return { estado: 'sem', f: 0 }
+  if (t < janela.de) return { estado: 'futura', f: 0 }
+  if (t >= janela.ate) return { estado: 'pronta', f: 1 }
+  return { estado: 'construindo', f: (t - janela.de) / (janela.ate - janela.de) }
+}
+
+// Como a peça aparece: futura não aparece, em construção vai do laranja transparente ao cheio,
+// pronta volta à cor do modelo (null). Sem tarefa fica bem apagada.
+export function estiloNaSimulacao({ estado, f }) {
+  if (estado === 'sem') return { cor: '#55625B', opacidade: 0.1 }
+  if (estado === 'futura') return { cor: '#9AA5A0', opacidade: 0 } // ainda não existe: não aparece
+  if (estado === 'construindo') return { cor: CORES_4D.andamento, opacidade: Math.round((0.35 + 0.65 * f) * 20) / 20 }
+  return null
+}
+
+// Material do canteiro: entregas ({ data, quantidade }) e consumo ao longo de uma tarefa
+// ({ uid, quantidade }). → { entregue, consumido, saldo, estado, fracao } no instante.
+// estado: 'antes' (nada chegou), 'estoque', 'acabou' (chegou e foi todo usado) ou 'falta'
+// (o serviço já precisava de mais do que chegou). fracao: altura da pilha (0 a 1) pelo total entregue.
+export function saldoDoMaterial(material, t, tarefas) {
+  const entregas = material.entregas ?? []
+  const total = entregas.reduce((s, e) => s + (Number(e.quantidade) || 0), 0)
+  const entregue = entregas.filter((e) => diaNum(e.data) <= t).reduce((s, e) => s + (Number(e.quantidade) || 0), 0)
+  const tarefa = material.consumo ? tarefas.find((x) => x.uid === material.consumo.uid && DATA.test(x.inicio ?? '') && DATA.test(x.fim ?? '')) : null
+  const dur = tarefa ? diaNum(tarefa.fim) + 1 - diaNum(tarefa.inicio) : 0
+  const andou = !tarefa ? 0 : dur > 0 ? limitar((t - diaNum(tarefa.inicio)) / dur) : t >= diaNum(tarefa.inicio) ? 1 : 0
+  const precisa = tarefa ? (Number(material.consumo.quantidade) || 0) * andou : 0
+  const consumido = Math.min(precisa, entregue)
+  const saldo = entregue - consumido
+  const estado = entregue === 0 ? (precisa > 0 ? 'falta' : 'antes') : precisa > entregue + 1e-9 ? 'falta' : saldo <= 1e-9 ? 'acabou' : 'estoque'
+  return { entregue, consumido, saldo, estado, fracao: total > 0 ? saldo / total : 0 }
+}
+
+export const CORES_MATERIAL = { estoque: '#3DA5FF', acabou: '#9AA5A0', falta: CORES_4D.atrasada, antes: '#3DA5FF' }
+
+// Caminhão do concreto no instante: vem do portão até a peça em 10 min antes da chegada, fica até
+// a saída (sem saída, 1 h), volta em 10 min. → null fora da obra, ou { fase, x, z, angulo }.
+const VIAGEM = 10 * MINUTO
+export function caminhaoNoInstante(caminhao, t, portao, destino) {
+  if (!portao || !destino || !DATA.test(caminhao.data ?? '') || !HORA.test(caminhao.chegada ?? '')) return null
+  const chega = diaNum(caminhao.data, caminhao.chegada)
+  const sai = HORA.test(caminhao.saida ?? '') ? diaNum(caminhao.data, caminhao.saida) : chega + 60 * MINUTO
+  let fase, f
+  if (t < chega - VIAGEM || t > sai + VIAGEM) return null
+  if (t < chega) { fase = 'chegando'; f = (t - (chega - VIAGEM)) / VIAGEM }
+  else if (t <= sai) { fase = 'descarregando'; f = 1 }
+  else { fase = 'saindo'; f = 1 - (t - sai) / VIAGEM }
+  const dx = destino.x - portao.x
+  const dz = destino.z - portao.z
+  return { fase, x: portao.x + dx * f, z: portao.z + dz * f, angulo: Math.atan2(dx, dz) + (fase === 'saindo' ? Math.PI : 0) }
+}
+
+// Os instantes da régua: um por dia do início ao fim; nos dias com caminhão, de 10 em 10 minutos
+// entre 30 min antes da primeira chegada e 30 min depois da última saída (para ver os caminhões
+// andando). → [{ t, hora }] em ordem; hora = true quando o instante é dentro do dia.
+export function instantesDaSimulacao({ inicio, fim, caminhoes = [] }) {
+  if (!DATA.test(inicio ?? '') || !DATA.test(fim ?? '') || fim < inicio) return []
+  const janelaDia = {}
+  for (const c of caminhoes) {
+    if (!DATA.test(c.data ?? '') || !HORA.test(c.chegada ?? '')) continue
+    const chega = diaNum(c.data, c.chegada)
+    const sai = HORA.test(c.saida ?? '') ? diaNum(c.data, c.saida) : chega + 60 * MINUTO
+    const j = (janelaDia[c.data] ??= { de: chega, ate: sai })
+    j.de = Math.min(j.de, chega); j.ate = Math.max(j.ate, sai)
+  }
+  const lista = []
+  for (let d = diaNum(inicio); d <= diaNum(fim); d++) {
+    const j = janelaDia[dataDoNum(d)]
+    lista.push({ t: d, hora: false })
+    if (!j) continue
+    // em minutos inteiros do dia (somar frações de dia perde o último passo)
+    const de = Math.max(0, Math.floor((Math.round((j.de - d) * 1440) - 30) / 10) * 10)
+    const ate = Math.min(1430, Math.round((j.ate - d) * 1440) + 30)
+    for (let m = de; m <= ate; m += 10) if (m > 0) lista.push({ t: d + m / 1440, hora: true })
+  }
+  lista.push({ t: diaNum(fim) + 1, hora: false }) // o fim do último dia: tudo do cronograma pronto
+  return lista
+}
+
+// O canteiro: portão (ponto no chão) e materiais. Confere antes de guardar.
+export function validarMaterialCanteiro(m) {
+  if (String(m.nome ?? '').trim().length < 2) return 'Dê um nome ao material.'
+  if (!String(m.unidade ?? '').trim()) return 'Informe a unidade (m³, kg, un, saco…).'
+  for (const e of m.entregas ?? []) {
+    if (!DATA.test(e.data ?? '')) return 'Cada entrega precisa de uma data.'
+    if (!(Number(e.quantidade) > 0)) return 'A quantidade de cada entrega precisa ser maior que zero.'
+  }
+  if (m.consumo && !(Number(m.consumo.quantidade) > 0)) return 'Informe quanto a tarefa consome (maior que zero).'
+  return null
+}

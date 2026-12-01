@@ -181,10 +181,85 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) return
     const r = desenho.domElement.getBoundingClientRect()
     raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
+    if (aoTocarChao) {
+      const ponto = raio.ray.intersectPlane(planoChao, new THREE.Vector3())
+      if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z })
+      return
+    }
     const acerto = raio.intersectObjects([solido, vidro], false)[0]
     const id = acerto ? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null : null
     aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
   })
+
+  // ── Canteiro: chão com grade, clique no chão e objetos (portão, pilhas de material, caminhões) ──
+  const caixaModelo = caixaDe([...pecas.keys()])
+  const chaoY = caixaModelo.isEmpty() ? 0 : caixaModelo.min.y
+  const planoChao = new THREE.Plane(new THREE.Vector3(0, 1, 0), -chaoY)
+  const tamanhoModelo = caixaModelo.isEmpty() ? 50 : Math.max(20, caixaModelo.getSize(new THREE.Vector3()).length())
+  const centroModelo = caixaModelo.isEmpty() ? new THREE.Vector3() : caixaModelo.getCenter(new THREE.Vector3())
+  let grade = null
+  let aoTocarChao = null
+  function mostrarChao(sim) {
+    if (sim && !grade) {
+      grade = new THREE.GridHelper(Math.ceil(tamanhoModelo * 3), Math.ceil(tamanhoModelo * 3 / 5), '#2EE668', '#1D3A27')
+      grade.position.set(centroModelo.x, chaoY - 0.02, centroModelo.z)
+      grade.material.transparent = true; grade.material.opacity = 0.35
+      cena.add(grade)
+    } else if (!sim && grade) { cena.remove(grade); grade.geometry.dispose(); grade.material.dispose(); grade = null }
+    desenhar()
+  }
+  // Com uma função, o próximo toque no 3D vira um ponto no chão (em vez de escolher peça).
+  function escolherNoChao(fn) { aoTocarChao = fn }
+  const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z } }
+
+  const grupoCanteiro = new THREE.Group()
+  cena.add(grupoCanteiro)
+  const objetos = new Map() // id → { tipo, obj }
+  const matDe = new Map()
+  const material = (cor) => { let m = matDe.get(cor); if (!m) { m = new THREE.MeshLambertMaterial({ color: cor }); matDe.set(cor, m) } return m }
+  const caixa = (l, a, p, cor, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(l, a, p), material(cor)); m.position.set(x, y, z); return m }
+  function montar(tipo) {
+    const g = new THREE.Group()
+    if (tipo === 'portao') {
+      g.add(caixa(0.4, 4, 0.4, '#2EE668', -3, 2, 0), caixa(0.4, 4, 0.4, '#2EE668', 3, 2, 0), caixa(6.4, 0.4, 0.4, '#2EE668', 0, 4, 0))
+    } else if (tipo === 'caminhao') {
+      g.add(caixa(2.5, 1, 9, '#3A3F3C', 0, 0.8, 0), caixa(2.4, 2.2, 2.2, '#F5C518', 0, 2.2, 3.2)) // chassi e cabine
+      const balao = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.1, 4.6, 16), material('#D9DEDB'))
+      balao.rotation.x = Math.PI / 2 - 0.25; balao.position.set(0, 2.7, -1.4)
+      g.add(balao)
+    } else {
+      const pilha = caixa(3, 1, 3, '#3DA5FF', 0, 0.5, 0)
+      pilha.name = 'pilha'
+      g.add(pilha, caixa(3.2, 0.1, 3.2, '#55625B', 0, 0.05, 0)) // a base fica: mostra o lugar mesmo vazia
+    }
+    return g
+  }
+  const tirar = (obj) => { grupoCanteiro.remove(obj); obj.traverse((x) => x.geometry?.dispose()) } // as cores são compartilhadas: ficam
+  // lista: [{ id, tipo: 'portao' | 'material' | 'caminhao', x, z, angulo?, altura? (0 a 1), cor? }].
+  function canteiro(lista) {
+    const vistos = new Set()
+    for (const o of lista) {
+      vistos.add(o.id)
+      let atual = objetos.get(o.id)
+      if (!atual || atual.tipo !== o.tipo) {
+        if (atual) tirar(atual.obj)
+        atual = { tipo: o.tipo, obj: montar(o.tipo) }
+        objetos.set(o.id, atual)
+        grupoCanteiro.add(atual.obj)
+      }
+      atual.obj.position.set(o.x, chaoY, o.z)
+      atual.obj.rotation.y = o.angulo ?? 0
+      if (o.tipo === 'material') {
+        const pilha = atual.obj.getObjectByName('pilha')
+        const h = Math.max(0.02, (o.altura ?? 0) * 2.5)
+        pilha.scale.y = h; pilha.position.y = h / 2
+        pilha.visible = (o.altura ?? 0) > 0
+        pilha.material = material(o.cor ?? '#3DA5FF')
+      }
+    }
+    for (const [id, o] of objetos) if (!vistos.has(id)) { tirar(o.obj); objetos.delete(id) }
+    desenhar()
+  }
 
   function selecionar(id) {
     const anterior = selecionado
@@ -279,12 +354,18 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     pintar,
     enquadrar,
     foto,
+    mostrarChao,
+    escolherNoChao,
+    centroDe,
+    canteiro,
     destruir() {
       destruido = true
       cancelAnimationFrame(quadro)
       observador.disconnect()
       controles.dispose()
       solido.dispose(); vidro.dispose(); matSolido.dispose(); matVidro.dispose()
+      grupoCanteiro.traverse((o) => o.geometry?.dispose()); for (const m of matDe.values()) m.dispose()
+      if (grade) { grade.geometry.dispose(); grade.material.dispose() }
       desenho.dispose()
       desenho.domElement.remove()
     },

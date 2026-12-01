@@ -3,8 +3,9 @@ import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '.
 import {
   ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
-  apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao,
+  apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
+import { caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
@@ -40,7 +41,7 @@ export function Obra3D({ goto }) {
   const avisar = useAviso()
   const { carregando, erro, data, recarregar } = useCarregar(() => buscarVarios({
     modelo: obterModeloIfc, texto: obterArquivoIfc, precos: obterPrecos, pavimentos: listarPavimentos, frentes: listarFrentes, cronograma: obterProject, orcamentoModelo: obterOrcamentoModelo,
-    pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes, execucaoObra: listarExecucaoObra, concretagens: listarConcretagens,
+    pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes, execucaoObra: listarExecucaoObra, concretagens: listarConcretagens, canteiro: obterCanteiro,
   }))
   const [lendo, setLendo] = useState(false)
   const [versao, setVersao] = useState(0) // modelo novo remonta o 3D do zero
@@ -101,6 +102,7 @@ export function Obra3D({ goto }) {
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
+    salvarCanteiro: async (c, msg) => { const r = await salvarCanteiro(c); if (r.erro) avisar(r.erro); else { avisar(msg); recarregar() } return r },
     registrarRompimento: async (id, x) => { const r = await registrarRompimento(id, x); if (r.erro) return r; avisar(`Rompimento de ${x.idade} dias registrado`); recarregar(); return r },
     // Caminhão + corpos de prova de uma vez (formulário do caminhão): grava tudo, depois um aviso só.
     salvarConcretagem: async (guid, c, cps) => {
@@ -182,7 +184,7 @@ async function lerCronogramaPdf(arquivo) {
 }
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', ifc: 'Arquivos' }
+const ABAS = { integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -209,7 +211,10 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [andaresRel, setAndaresRel] = useState([]) // andares marcados no recorte do relatório de concreto
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
-  const [tocando, setTocando] = useState(false) // simulação 4D: o cronograma passando semana a semana
+  const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
+  const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
+  const [simVel, setSimVel] = useState(1) // 1 = passo a passo (dia a dia e os caminhões de 10 em 10 min); 7 = uma semana por passo; 30 = um mês
+  const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
   const aoTocar = useRef(null)
 
   // Contas do painel: feitas uma vez quando os dados mudam (depois de salvar algo), e não a cada
@@ -342,26 +347,42 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const mo = item ? precosDoItem(item).maoDeObra : 0
     return { volumeDe: (p) => comMedidas(p, medidasApp).volume ?? null, precoMO: mo > 0 ? mo : null }
   }
+  const sim = useMemo(() => {
+    if (!projeto) return null
+    const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
+    const janelas = janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
+    const caminhoes = (data.concretagens ?? []).filter((c) => c.data && c.chegada)
+    const datas = [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)].sort()
+    const idDoGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
+    return { janelas, caminhoes, idDoGuid, instantes: datas.length ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : [] }
+  }, [base])
+  const instanteSim = sim?.instantes[Math.min(simIdx, sim.instantes.length - 1)] ?? null
+  const tSim = instanteSim?.t ?? 0
   const [dataEscolhida, setDataEscolhida] = useState(null)
   const dataProj = semanas.includes(dataEscolhida) ? dataEscolhida : (semanas.filter((d) => d <= hoje).at(-1) ?? semanas[0] ?? hoje)
-  // Avanço na data da régua (ou da simulação): plano + real de cada peça, para pintar o 3D.
+  // Avanço na data da régua da aba Cronograma: plano + real de cada peça, para pintar o 3D.
   const situacaoAvanco = (e) => situacaoNoAvanco({ planejado: pecas[e.id] ?? null, inicioReal: inicioReal[e.id] ?? null, fimReal: fimReal[e.id] ?? null, data: dataProj, hoje })
   const contagemAvanco = useMemo(() => (projeto ? data.modelo.elementos.reduce((c, e) => { const s = situacaoAvanco(e); c[s] = (c[s] ?? 0) + 1; return c }, {}) : {}), [base, dataProj])
 
-  // Simulação 4D: a cada 0,7 s a semana seguinte, até o fim do cronograma (só a tela; não consulta nada).
+  // Simulação 4D: a régua anda sozinha (0,15 s por passo) até o fim (só a tela; não consulta nada).
   useEffect(() => {
-    if (!tocando) return
-    const passo = setInterval(() => setDataEscolhida((d) => {
-      const i = semanas.indexOf(semanas.includes(d) ? d : dataProj)
-      return semanas[Math.min(i + 1, semanas.length - 1)]
-    }), 700)
+    if (!tocando || !sim?.instantes.length) return undefined
+    const passo = setInterval(() => setSimIdx((i) => {
+      const fim = sim.instantes.length - 1
+      if (simVel === 1) return Math.min(i + 1, fim)
+      const alvo = sim.instantes[i].t + simVel
+      let j = i + 1
+      while (j < fim && sim.instantes[j].t < alvo) j++
+      return Math.min(j, fim)
+    }), 150)
     return () => clearInterval(passo)
-  }, [tocando])
-  useEffect(() => { if (tocando && dataProj === semanas.at(-1)) setTocando(false) }, [dataProj, tocando])
+  }, [tocando, simVel, sim])
+  useEffect(() => { if (tocando && sim && simIdx >= sim.instantes.length - 1) setTocando(false) }, [simIdx, tocando, sim])
   function simular() {
     if (tocando) return setTocando(false)
-    if (dataEscolhida == null || dataProj === semanas.at(-1)) setDataEscolhida(semanas[0]) // a simulação começa do início da obra
-    setAba('cronograma'); setPainel(true); setTocando(true)
+    if (!sim?.instantes.length) return
+    if (simIdx >= sim.instantes.length - 1) setSimIdx(0) // terminou: recomeça do início da obra
+    setAba('simulacao'); setPainel(true); setTocando(true)
   }
 
   useEffect(() => {
@@ -417,11 +438,42 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
+      : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
     viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim])
+  // Canteiro na simulação: portão, pilhas de material (altura = saldo) e caminhões do concreto.
+  useEffect(() => {
+    const v = viz.current
+    if (!v) return
+    const ativo = aba === 'simulacao' && Boolean(sim)
+    v.mostrarChao(ativo || Boolean(marcando))
+    if (!ativo) return v.canteiro([])
+    const c = data.canteiro ?? { portao: null, materiais: [] }
+    const lista = c.portao ? [{ id: 'portao', tipo: 'portao', ...c.portao }] : []
+    for (const m of c.materiais) {
+      if (!m.posicao) continue
+      const s = saldoDoMaterial(m, tSim, projeto.tarefas)
+      lista.push({ id: m.id, tipo: 'material', ...m.posicao, altura: s.fracao, cor: CORES_MATERIAL[s.estado] })
+    }
+    for (const cam of sim.caminhoes) {
+      const idPeca = sim.idDoGuid[cam.guid]
+      const p = caminhaoNoInstante(cam, tSim, c.portao, idPeca ? v.centroDe(idPeca) : null)
+      if (p) lista.push({ id: cam.id, tipo: 'caminhao', x: p.x, z: p.z, angulo: p.angulo })
+    }
+    v.canteiro(lista)
+  }, [estado, aba, tSim, data, sim, marcando])
+  // Marcar o portão ou o lugar de um material: o próximo toque no chão grava o ponto.
+  useEffect(() => {
+    viz.current?.escolherNoChao(marcando ? (p) => {
+      setMarcando(null)
+      const c = data.canteiro ?? { portao: null, materiais: [] }
+      const novo = marcando === 'portao' ? { ...c, portao: p } : { ...c, materiais: c.materiais.map((m) => (m.id === marcando ? { ...m, posicao: p } : m)) }
+      carga.salvarCanteiro(novo, marcando === 'portao' ? 'Portão marcado no canteiro' : 'Lugar do material marcado')
+    } : null)
+  }, [estado, marcando, data])
   function entrarNaSelecao(ids = []) {
     setTarefaFixa(null); setItemFixo(null); setSel(null)
     setSelecionados(new Set(ids))
@@ -467,7 +519,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
               </select>
             )}
             <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
-            {projeto && semanas.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
+            {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
           <button className="o3d-ferr" aria-pressed={painel} onClick={() => { if (!painel && aba === 'ifc') setAba(projeto ? 'acompanhamento' : 'propriedades'); setPainel(!painel) }}>{painel ? 'Fechar painel' : 'Painel 4D/5D'}</button>
         </div>
@@ -484,6 +536,12 @@ function Painel3D({ data, goto, carga, nomeObra }) {
             <div className="o3d-modo" role="status">
               <span>Ligando peças ao item <b>{data.orcamentoModelo?.itens.find((i) => i.id === itemFixo)?.descricao}</b>: toque numa peça para pôr ou tirar. {guidsDoFixo.size === 0 ? 'Ainda sem peça.' : guidsDoFixo.size === 1 ? 'Em verde, a peça dele.' : `Em verde, as ${guidsDoFixo.size} peças dele.`}</span>
               <button className="btn" onClick={() => setItemFixo(null)}>Concluir</button>
+            </div>
+          )}
+          {marcando && (
+            <div className="o3d-modo" role="status">
+              <span>Toque no chão (na grade verde) onde fica {marcando === 'portao' ? <b>o portão de entrada</b> : <>a pilha de <b>{data.canteiro?.materiais.find((m) => m.id === marcando)?.nome}</b></>}.</span>
+              <button className="btn leve" onClick={() => setMarcando(null)}>Cancelar</button>
             </div>
           )}
           {tarefaFixa && (
@@ -519,8 +577,13 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           <button className="o3d-fechar" aria-label="Fechar o painel" onClick={() => setPainel(false)}>×</button>
         </div>
         <div className="o3d-abas" role="tablist">
-          {Object.entries(ABAS).filter(([id]) => id !== 'integracao' || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false) }}>{nome}</button>)}
+          {Object.entries(ABAS).filter(([id]) => (id !== 'integracao' && id !== 'simulacao') || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
         </div>
+        {aba === 'simulacao' && sim && (
+          <AbaSimulacao sim={sim} idx={Math.min(simIdx, Math.max(0, sim.instantes.length - 1))} setIdx={(i) => { setTocando(false); setSimIdx(i) }} tocando={tocando} simular={simular}
+            vel={simVel} setVel={setSimVel} canteiro={data.canteiro ?? { portao: null, materiais: [] }} tarefas={projeto.tarefas} nomeTarefa={nomeTarefa}
+            marcando={marcando} setMarcando={setMarcando} salvar={carga.salvarCanteiro} />
+        )}
         {aba === 'integracao' && (
           <>
           {elemento?.guid && projeto && (
@@ -2505,5 +2568,128 @@ function NovoItem({ elemento = null, modelo = null, carga, aoCriar, aberto = fal
       )}
       <button className="btn" style={{ marginTop: 10 }} disabled={salvando} onClick={criar}>{salvando ? 'Criando…' : 'Criar o item'}</button>
     </details>
+  )
+}
+
+// Aba Simulação: a régua de tempo (play, velocidade) com as peças sendo construídas, o saldo das
+// pilhas de material e os caminhões do concreto; embaixo, o canteiro (portão e materiais).
+function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, canteiro, tarefas, nomeTarefa, marcando, setMarcando, salvar }) {
+  const [editando, setEditando] = useState(null) // material em edição (ou {} para novo)
+  if (!sim.instantes.length) return <p className="sub">Para simular, o cronograma precisa de tarefas com início e término.</p>
+  const atual = sim.instantes[idx]
+  const conta = { futura: 0, construindo: 0, pronta: 0 }
+  for (const j of Object.values(sim.janelas)) conta[situacaoNaSimulacao(j, atual.t).estado]++
+  const PERTO = { x: 0, z: 0 }
+  const naObra = sim.caminhoes.map((c) => ({ c, p: caminhaoNoInstante(c, atual.t, PERTO, PERTO) })).filter((x) => x.p)
+  const FASE = { chegando: 'chegando', descarregando: 'descarregando', saindo: 'saindo' }
+  const ESTADO = { antes: 'ainda não chegou', estoque: 'em estoque', acabou: 'acabou', falta: 'faltando para o serviço' }
+  const tarefasSimples = tarefas.filter((x) => !x.resumo && x.inicio && x.fim)
+  const apagar = (id) => window.confirm('Tirar este material do canteiro?') && salvar({ ...canteiro, materiais: canteiro.materiais.filter((m) => m.id !== id) }, 'Material tirado do canteiro')
+  return (
+    <div className="sim">
+      <p className="sim-data" aria-live="polite">{rotuloDoInstante(atual.t, atual.hora)}</p>
+      <input type="range" min={0} max={sim.instantes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} aria-label="Data da simulação" className="sim-regua" />
+      <div className="sim-controles">
+        <button className="btn" onClick={simular}>{tocando ? '❚❚ Pausar' : idx >= sim.instantes.length - 1 ? '↺ Do início' : '▶ Tocar'}</button>
+        <label className="gv-campo">Velocidade
+          <select value={vel} onChange={(e) => setVel(Number(e.target.value))}>
+            <option value={1}>Dia a dia (com os caminhões)</option>
+            <option value={7}>Rápida (semana)</option>
+            <option value={30}>Muito rápida (mês)</option>
+          </select>
+        </label>
+      </div>
+      <ul className="o3d-contagem">
+        <li><span className="cor-data" style={{ background: CORES_4D.andamento }} />Em construção<b>{conta.construindo}</b></li>
+        <li><span className="cor-data" style={{ background: '#C9D0CC' }} />Prontas<b>{conta.pronta}</b></li>
+        <li><span className="cor-data" style={{ background: '#55625B' }} />Ainda vêm<b>{conta.futura}</b></li>
+      </ul>
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Caminhões na obra agora</p>
+      {naObra.length === 0 ? <p className="sub" style={{ margin: 0 }}>{sim.caminhoes.length ? 'Nenhum neste momento. Os do Controle tecnológico aparecem no dia e hora da concretagem (use "Dia a dia").' : 'Nenhum caminhão lançado no Controle tecnológico.'}</p>
+        : <ul className="sim-lista">{naObra.map(({ c, p }) => <li key={c.id}>Betoneira {c.chegada}{c.saida ? `–${c.saida}` : ''} · {FASE[p.fase]}{!sim.idDoGuid[c.guid] && ' (peça fora do modelo: não aparece no 3D)'}</li>)}</ul>}
+      {!canteiro.portao && sim.caminhoes.length > 0 && <p className="sub">Marque o portão para ver os caminhões andando no 3D.</p>}
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Material no canteiro</p>
+      {canteiro.materiais.length === 0 && <p className="sub" style={{ margin: 0 }}>Nenhum ainda. Cadastre as entregas e qual tarefa consome: a pilha cresce na entrega e diminui conforme o serviço anda.</p>}
+      <ul className="sim-lista">
+        {canteiro.materiais.map((m) => {
+          const s = saldoDoMaterial(m, atual.t, tarefas)
+          return (
+            <li key={m.id}>
+              <span className="cor-data" style={{ background: CORES_MATERIAL[s.estado] }} />
+              <b>{m.nome}</b> · {s.saldo.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} {m.unidade} · {ESTADO[s.estado]}
+              <span className="sim-acoes">
+                <button className="link" onClick={() => setMarcando(m.id)} aria-pressed={marcando === m.id}>{m.posicao ? 'Mudar lugar' : 'Pôr no 3D'}</button>
+                <button className="link" onClick={() => setEditando(m)}>Editar</button>
+                <button className="link" onClick={() => apagar(m.id)}>Tirar</button>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="sim-controles">
+        <button className="btn leve" onClick={() => setMarcando('portao')} aria-pressed={marcando === 'portao'}>{canteiro.portao ? 'Mudar o portão' : 'Marcar o portão'}</button>
+        <button className="btn leve" onClick={() => setEditando({})}>+ Material</button>
+      </div>
+      {editando && <FormMaterial key={editando.id ?? 'novo'} material={editando} tarefas={tarefasSimples} nomeTarefa={nomeTarefa} fechar={() => setEditando(null)}
+        salvar={async (m) => {
+          const materiais = m.id ? canteiro.materiais.map((x) => (x.id === m.id ? m : x)) : [...canteiro.materiais, m]
+          const r = await salvar({ ...canteiro, materiais }, m.id ? 'Material salvo' : 'Material no canteiro: toque em "Pôr no 3D" para marcar o lugar')
+          if (!r.erro) setEditando(null)
+          return r
+        }} />}
+    </div>
+  )
+}
+
+function FormMaterial({ material, tarefas, nomeTarefa, salvar, fechar }) {
+  const [nome, setNome] = useState(material.nome ?? '')
+  const [unidade, setUnidade] = useState(material.unidade ?? '')
+  const [entregas, setEntregas] = useState(material.entregas?.length ? material.entregas.map((e) => ({ data: e.data, quantidade: String(e.quantidade) })) : [{ data: '', quantidade: '' }])
+  const [uid, setUid] = useState(material.consumo?.uid ?? '')
+  const [consumo, setConsumo] = useState(material.consumo ? String(material.consumo.quantidade) : '')
+  const [erro, setErro] = useState(null)
+  const mudar = (i, campo, valor) => setEntregas((l) => l.map((e, j) => (j === i ? { ...e, [campo]: valor } : e)))
+  async function enviar() {
+    const m = {
+      ...material, nome, unidade,
+      entregas: entregas.filter((e) => e.data || e.quantidade).map((e) => ({ data: e.data, quantidade: lerNumero(e.quantidade) })),
+      consumo: uid === '' || !tarefas.some((x) => String(x.uid) === String(uid)) ? null : { uid: tarefas.find((x) => String(x.uid) === String(uid)).uid, quantidade: lerNumero(consumo) },
+    }
+    const invalido = validarMaterialCanteiro(m)
+    if (invalido) return setErro(invalido)
+    const r = await salvar(m)
+    if (r.erro) setErro(r.erro)
+  }
+  return (
+    <fieldset className="mdo-funcao" style={{ marginTop: 12 }}>
+      <legend>{material.id ? 'Editar material' : 'Novo material'}</legend>
+      <div className="o3d-datas">
+        <label className="gv-campo">Material<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Aço CA-50" /></label>
+        <label className="gv-campo">Unidade<input value={unidade} onChange={(e) => setUnidade(e.target.value)} placeholder="kg, m³, saco…" /></label>
+      </div>
+      <p className="rotulo" style={{ margin: '10px 0 4px' }}>Entregas</p>
+      {entregas.map((e, i) => (
+        <div className="o3d-datas" key={i}>
+          <label className="gv-campo">Data<input type="date" value={e.data} onChange={(x) => mudar(i, 'data', x.target.value)} /></label>
+          <label className="gv-campo">Quantidade<input inputMode="decimal" value={e.quantidade} onChange={(x) => mudar(i, 'quantidade', x.target.value)} /></label>
+        </div>
+      ))}
+      <button className="link" onClick={() => setEntregas((l) => [...l, { data: '', quantidade: '' }])}>+ Outra entrega</button>
+      <p className="rotulo" style={{ margin: '10px 0 4px' }}>Consumo</p>
+      <label className="gv-campo">Tarefa que usa este material
+        <select value={uid} onChange={(e) => setUid(e.target.value)}>
+          <option value="">Nenhuma (só estoque)</option>
+          {tarefas.map((x) => <option key={x.uid} value={x.uid}>{nomeTarefa[x.uid] ?? x.nome}</option>)}
+        </select>
+      </label>
+      {uid !== '' && <label className="gv-campo">Quanto a tarefa consome no total ({unidade || 'unidade'})<input inputMode="decimal" value={consumo} onChange={(e) => setConsumo(e.target.value)} /></label>}
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      <div className="sim-controles">
+        <button className="btn" onClick={enviar}>Salvar material</button>
+        <button className="link" onClick={fechar}>Cancelar</button>
+      </div>
+    </fieldset>
   )
 }

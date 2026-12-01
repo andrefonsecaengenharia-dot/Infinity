@@ -12,6 +12,7 @@ import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './fe
 import { SERVICOS, validarExecucao, validarFuncionario, validarProducao, valorDaMedicao } from './mdo.js'
 import { validarExecucaoPeca } from './acompanhamentoObra.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
+import { validarMaterialCanteiro } from './simulacao.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
 import { itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
@@ -1065,6 +1066,36 @@ export function apagarRegistroConcreto(caminhaoId, rompimentoId = null) {
   return salvo('concretagens', copia(lista))
 }
 
+// ── Canteiro da simulação 4D: portão e pilhas de material (posição no 3D, entregas e consumo) ──
+// Só o engenheiro monta (é parte do planejamento). Posições em coordenadas do 3D (x, z no chão).
+const canteiros = {}
+const CANTEIRO_VAZIO = { portao: null, materiais: [] }
+const ponto = (p) => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null)
+
+export function obterCanteiro() {
+  const erro = exigirContexto()
+  if (erro) return falha(erro)
+  return ok(copia(canteiros[obraAtualId] ?? CANTEIRO_VAZIO))
+}
+
+export function salvarCanteiro({ portao = null, materiais = [] }) {
+  const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'editar_cronograma') ? null : 'Só o engenheiro monta o canteiro da simulação.')
+  if (erro) return falha(erro)
+  for (const m of materiais) {
+    const invalido = validarMaterialCanteiro(m)
+    if (invalido) return falha(`${m.nome || 'Material'}: ${invalido}`)
+  }
+  canteiros[obraAtualId] = {
+    portao: ponto(portao),
+    materiais: materiais.map((m) => ({
+      id: m.id || `mt-${crypto.randomUUID()}`, nome: m.nome.trim(), unidade: m.unidade.trim(), posicao: ponto(m.posicao),
+      entregas: (m.entregas ?? []).map((e) => ({ data: e.data, quantidade: Number(e.quantidade) })).sort((a, b) => a.data.localeCompare(b.data)),
+      consumo: m.consumo?.uid != null && m.consumo.uid !== '' ? { uid: m.consumo.uid, quantidade: Number(m.consumo.quantidade) } : null,
+    })),
+  }
+  return salvo('canteiro', copia(canteiros[obraAtualId]))
+}
+
 // ── Orçamento construído pelo modelo ──
 // Itens (serviço, unidade, preço) ligados às peças (GlobalId). Só o engenheiro (tem valores).
 // No mock fica na memória, por obra, até recarregar a página.
@@ -1265,7 +1296,7 @@ const deListas = (nomes) => ({
 const GUARDAS = {
   precos: porObra(precos), cronograma: porObra(cronogramas), execucao_obra: porObra(execucaoObra), concretagens: porObra(concretagens),
   execucoes_mdo: porObra(execucoes), orcamento_modelo: porObra(orcamentosModelo), pecas_app: porObra(pecasDoApp),
-  funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
+  canteiro: porObra(canteiros), funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
 const CONFLITO = 'Outro aparelho salvou esta parte depois que você abriu a obra. Aperte F5 para ver o mais novo e faça de novo.'

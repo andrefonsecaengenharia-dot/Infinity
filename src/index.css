@@ -615,3 +615,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .salvamento.erro { border-color: var(--critico); color: var(--critico); background: var(--critico-fundo); }
 /* No celular, acima da barra de baixo e à esquerda (o botão redondo fica à direita). */
 @media (max-width: 600px) { .salvamento { bottom: calc(72px + env(safe-area-inset-bottom)); left: 8px; } }
+
+/* Aba Simulação: régua, controles e listas do canteiro. */
+.sim-data { margin: 4px 0 6px; font-size: 18px; font-weight: 700; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.sim-regua { width: 100%; accent-color: var(--acao); }
+.sim-controles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 10px 0; }
+.sim-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sim-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--tinta-2); }
+.sim-acoes { margin-left: auto; display: flex; gap: 10px; }

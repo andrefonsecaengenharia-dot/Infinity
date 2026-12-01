@@ -163,10 +163,18 @@ conferir('outro aparelho salvou: tem novidade', await dados.temNovidadeNoServido
 await dados.carregarDadosDaObra()
 conferir('depois de trazer: nada novo', await dados.temNovidadeNoServidor(), false)
 
+// Canteiro da simulação: portão e material ficam no servidor; material inválido é recusado.
+conferir('material sem entrega com data é recusado', (await dados.salvarCanteiro({ materiais: [{ nome: 'Aço', unidade: 'kg', entregas: [{ data: '', quantidade: 1 }] }] })).erro, 'Aço: Cada entrega precisa de uma data.')
+const r9 = await dados.salvarCanteiro({ portao: { x: 1.5, y: 0, z: -2 }, materiais: [{ nome: 'Aço', unidade: 'kg', posicao: { x: 3, z: 4 }, entregas: [{ data: '2026-12-01', quantidade: 500 }], consumo: { uid: 1, quantidade: 400 } }] })
+const linhaCanteiro = servidor.linhas.get('o1|canteiro')?.dados
+conferir('canteiro no servidor (portão só x e z, material com id)', [r9.erro, linhaCanteiro.portao, linhaCanteiro.materiais[0].id.startsWith('mt-'), linhaCanteiro.materiais[0].consumo], [null, { x: 1.5, z: -2 }, true, { uid: 1, quantidade: 400 }])
+await dados.carregarDadosDaObra()
+conferir('canteiro volta ao abrir a obra', (await dados.obterCanteiro()).data.materiais[0].nome, 'Aço')
+
 // Cada obra só a sua.
 dados.definirObraAtual('o2')
 await dados.carregarDadosDaObra()
-conferir('outra obra não traz nada da primeira', [(await dados.listarExecucaoObra()).data.length, (await dados.obterArquivoIfc()).data, (await dados.listarDiarios()).data.length, (await dados.listarFuncionarios()).data.length], [0, null, 0, 0])
+conferir('outra obra não traz nada da primeira', [(await dados.listarExecucaoObra()).data.length, (await dados.obterArquivoIfc()).data, (await dados.listarDiarios()).data.length, (await dados.listarFuncionarios()).data.length, (await dados.obterCanteiro()).data.materiais.length], [0, null, 0, 0, 0])
 
 dados.usarServidorDeTeste(null)
 console.log(`${ok}/${tot} — gravar no servidor`)

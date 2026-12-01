@@ -1,0 +1,70 @@
+// Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
+import { caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+
+let ok = 0
+let tot = 0
+function conferir(descricao, real, esperado) {
+  tot++
+  if (JSON.stringify(real) === JSON.stringify(esperado)) ok++
+  else console.log(`  ✗ ${descricao}\n     esperado: ${JSON.stringify(esperado)}\n     veio:     ${JSON.stringify(real)}`)
+}
+
+const D = (iso, h) => diaNum(iso, h)
+conferir('dia e volta', dataDoNum(D('2026-12-01')), '2026-12-01')
+conferir('hora no número', D('2026-12-01', '12:00') - D('2026-12-01'), 0.5)
+conferir('rótulo com hora', rotuloDoInstante(D('2026-12-01', '08:30'), true), 'ter 01/12/2026 · 08:30')
+
+// Tarefa de 4 dias com 4 pilares em 2 andares: o de baixo primeiro, um dia cada.
+const tarefas = [{ uid: 1, nome: 'Pilares', inicio: '2026-12-01', fim: '2026-12-04' }, { uid: 2, nome: 'Grupo', resumo: true, inicio: '2026-12-01', fim: '2026-12-10' }]
+const elev = { a: 3, b: 0, c: 3, d: 0 }
+const j = janelasDasPecas({ tarefas, ligacoes: [{ uid: 1, pecas: ['a', 'b', 'c', 'd'] }, { uid: 2, pecas: ['x'] }], elevacaoDe: (id) => elev[id] })
+conferir('andar de baixo primeiro, um dia por peça', ['b', 'd', 'a', 'c'].map((id) => j[id].de - D('2026-12-01')), [0, 1, 2, 3])
+conferir('resumo não anima', j.x, undefined)
+conferir('futura', situacaoNaSimulacao(j.a, D('2026-12-02')).estado, 'futura')
+conferir('em construção no meio do dia dela', situacaoNaSimulacao(j.a, D('2026-12-03', '12:00')), { estado: 'construindo', f: 0.5 })
+conferir('pronta depois do fim', situacaoNaSimulacao(j.a, D('2026-12-05')).estado, 'pronta')
+conferir('pronta volta à cor do modelo', estiloNaSimulacao({ estado: 'pronta', f: 1 }), null)
+conferir('em construção em laranja, ficando sólida', estiloNaSimulacao({ estado: 'construindo', f: 1 }).opacidade, 1)
+const j2 = janelasDasPecas({ tarefas: [...tarefas, { uid: 3, inicio: '2026-12-10', fim: '2026-12-11' }], ligacoes: [{ uid: 1, pecas: ['a'] }, { uid: 3, pecas: ['a'] }] })
+conferir('peça em duas tarefas: do primeiro início ao último fim', [j2.a.de, j2.a.ate].map((x) => dataDoNum(x)), ['2026-12-01', '2026-12-12'])
+
+// Material: 100 sacos chegam dia 01, tarefa consome 150 em 4 dias, mais 100 chegam dia 03.
+const cimento = { nome: 'Cimento', unidade: 'saco', entregas: [{ data: '2026-12-01', quantidade: 100 }, { data: '2026-12-03', quantidade: 100 }], consumo: { uid: 1, quantidade: 150 } }
+conferir('antes da entrega', saldoDoMaterial(cimento, D('2026-11-30'), tarefas).estado, 'antes')
+conferir('1,25 dia de 4: chegou 100, usou 46,875', saldoDoMaterial(cimento, D('2026-12-02', '06:00'), tarefas).saldo, 53.125)
+conferir('fim: chegou 200, usou 150, sobra 50', [saldoDoMaterial(cimento, D('2026-12-06'), tarefas).saldo, saldoDoMaterial(cimento, D('2026-12-06'), tarefas).estado, saldoDoMaterial(cimento, D('2026-12-06'), tarefas).fracao], [50, 'estoque', 0.25])
+const pouco = { ...cimento, entregas: [{ data: '2026-12-01', quantidade: 60 }] }
+conferir('serviço precisa de mais do que chegou: falta', saldoDoMaterial(pouco, D('2026-12-03'), tarefas).estado, 'falta')
+const certo = { ...cimento, entregas: [{ data: '2026-12-01', quantidade: 150 }] }
+conferir('tudo usado no fim: acabou', saldoDoMaterial(certo, D('2026-12-05'), tarefas).estado, 'acabou')
+const invertida = [{ uid: 7, inicio: '2026-12-05', fim: '2026-12-04' }]
+conferir('tarefa com prazo invertido: consome tudo no início, sem erro de conta', saldoDoMaterial({ entregas: [{ data: '2026-12-01', quantidade: 10 }], consumo: { uid: 7, quantidade: 4 } }, D('2026-12-05'), invertida).saldo, 6)
+conferir('futura não aparece', estiloNaSimulacao({ estado: 'futura', f: 0 }).opacidade, 0)
+conferir('sem consumo, só estoque', saldoDoMaterial({ entregas: [{ data: '2026-12-01', quantidade: 5 }] }, D('2026-12-09'), tarefas).saldo, 5)
+
+// Caminhão: chega 08:00, sai 09:00; portão em (0,0), peça em (30,40).
+const cam = { data: '2026-12-02', chegada: '08:00', saida: '09:00' }
+const P = { x: 0, z: 0 }
+const Q = { x: 30, z: 40 }
+conferir('fora da janela não aparece', caminhaoNoInstante(cam, D('2026-12-02', '07:40'), P, Q), null)
+conferir('5 min antes: no meio do caminho', [caminhaoNoInstante(cam, D('2026-12-02', '07:55'), P, Q).fase, Math.round(caminhaoNoInstante(cam, D('2026-12-02', '07:55'), P, Q).x)], ['chegando', 15])
+conferir('descarregando na peça', [caminhaoNoInstante(cam, D('2026-12-02', '08:30'), P, Q).fase, caminhaoNoInstante(cam, D('2026-12-02', '08:30'), P, Q).z], ['descarregando', 40])
+conferir('saindo volta ao portão', Math.round(caminhaoNoInstante(cam, D('2026-12-02', '09:10'), P, Q).x * 1000) / 1000, 0)
+conferir('sem portão marcado, nada', caminhaoNoInstante(cam, D('2026-12-02', '08:30'), null, Q), null)
+conferir('sem saída fica 1 h', caminhaoNoInstante({ data: '2026-12-02', chegada: '08:00' }, D('2026-12-02', '08:59'), P, Q).fase, 'descarregando')
+
+// Régua: um instante por dia; no dia do caminhão, de 10 em 10 min ao redor dele.
+const inst = instantesDaSimulacao({ inicio: '2026-12-01', fim: '2026-12-03', caminhoes: [cam] })
+conferir('3 dias + o fim do último + passos de 10 min no dia 02', [inst.filter((x) => !x.hora).length, inst.filter((x) => x.hora).length], [4, 13])
+conferir('o último instante é o fim do último dia: a tarefa que acaba nele está pronta', [dataDoNum(inst.at(-1).t), situacaoNaSimulacao(janelasDasPecas({ tarefas: [{ uid: 9, inicio: '2026-12-03', fim: '2026-12-03' }], ligacoes: [{ uid: 9, pecas: ['z'] }] }).z, inst.at(-1).t).estado], ['2026-12-04', 'pronta'])
+conferir('caminhão à meia-noite e meia não repete o instante do dia', new Set(instantesDaSimulacao({ inicio: '2026-12-02', fim: '2026-12-02', caminhoes: [{ data: '2026-12-02', chegada: '00:10' }] }).map((x) => x.t)).size, instantesDaSimulacao({ inicio: '2026-12-02', fim: '2026-12-02', caminhoes: [{ data: '2026-12-02', chegada: '00:10' }] }).length)
+conferir('em ordem', inst.every((x, i) => i === 0 || x.t > inst[i - 1].t), true)
+conferir('primeiro passo do dia 02 é 07:30', rotuloDoInstante(inst.find((x) => x.hora).t, true), 'qua 02/12/2026 · 07:30')
+conferir('fim antes do início: vazio', instantesDaSimulacao({ inicio: '2026-12-03', fim: '2026-12-01' }), [])
+
+conferir('material sem nome', validarMaterialCanteiro({ nome: '', unidade: 'kg' }), 'Dê um nome ao material.')
+conferir('entrega sem data', validarMaterialCanteiro({ nome: 'Aço', unidade: 'kg', entregas: [{ data: '', quantidade: 3 }] }), 'Cada entrega precisa de uma data.')
+conferir('material certo', validarMaterialCanteiro(cimento), null)
+
+console.log(`${ok}/${tot} — simulação do canteiro`)
+process.exit(ok === tot ? 0 : 1)

@@ -2779,9 +2779,20 @@ function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndar
 
 // Gantt da atividade (aba Cronograma, ao tocar numa peça): as tarefas do grupo dela numa régua
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
+// A barra de cada tarefa mostra a evolução: a parte executada (o "% feito" do cronograma, que sobe
+// quando as peças são marcadas como concluídas) em verde e o que falta em vermelho.
 function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas }) {
   const pos = posicaoNaRegua(g, dia)
   const indice = diasEntre(g.inicio, dia)
+  const tabela = useRef(null)
+  // A atividade da peça tocada (ou da linha escolhida) aparece na lista: rola até ela.
+  useEffect(() => {
+    const caixa = tabela.current
+    const linha = caixa?.querySelector('.gat-linha[aria-pressed="true"]')
+    if (!caixa || !linha) return
+    const topo = linha.offsetTop - caixa.querySelector('.gat-cab').offsetHeight
+    if (topo < caixa.scrollTop || topo + linha.offsetHeight > caixa.scrollTop + caixa.clientHeight) caixa.scrollTo({ top: Math.max(0, topo - 8), behavior: 'smooth' })
+  }, [uid, todas])
   return (
     <section className="gat" aria-label="Cronograma da atividade">
       <div className="gat-topo">
@@ -2794,15 +2805,19 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
           <span className="gat-dia">{formatarData(dia)}</span>
         </div>
       </div>
-      <div className="gat-tabela">
+      <ul className="gat-legenda gat-legenda-barra"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li><li><span className="gat-legenda-hoje" />Dia da régua</li></ul>
+      <div className="gat-tabela" ref={tabela}>
         <div className="gat-cab"><span /><span className="gat-cab-dias">{g.colunas.map((c) => <span key={c.rotulo} style={{ width: `${c.largura}%` }}><b>{c.rotulo}</b><small>{c.data}</small></span>)}</span></div>
         {g.linhas.map((x) => {
-          const s = situacaoDaAtividade(x, dia)
+          const feito = Math.min(100, Math.max(0, x.pct))
           return (
             <button key={x.uid} className="gat-linha" aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
               <span className="gat-nome">{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
               <span className="gat-faixa">
-                <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_ATIVIDADE[s] }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${x.pct}%`} />
+                <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_4D.atrasada }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>
+                  <span className="gat-feito" style={{ width: `${feito}%`, background: CORES_4D.concluida }} />
+                </span>
+                <span className="gat-pct" style={{ left: `calc(${x.esquerda + x.largura}% + 6px)` }}>{feito}%</span>
                 <span className="gat-hoje" style={{ left: `${pos}%` }} />
               </span>
             </button>

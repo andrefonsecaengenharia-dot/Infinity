@@ -648,7 +648,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-dia { font-size: 13px; color: var(--tinta); font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
 .gat-tabela { overflow-x: auto; }
 .gat-cab, .gat-linha { display: grid; grid-template-columns: minmax(140px, 32%) 1fr; min-width: 520px; }
-.gat-cab { background: var(--papel-2); border-bottom: 1px solid var(--linha); }
+.gat-cab { background: var(--papel-2); border-bottom: 1px solid var(--linha); position: sticky; top: 0; z-index: 2; } /* os meses ficam à vista ao rolar a lista */
 .gat-cab > span:first-child { border-right: 1px solid var(--linha); }
 .gat-cab-dias { display: flex; }
 .gat-cab-dias > span { display: grid; text-align: center; padding: 4px 0; font-size: 12px; color: var(--tinta-2); border-left: 1px solid var(--linha); box-sizing: border-box; }
@@ -659,7 +659,13 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-nome { display: grid; padding: 8px 10px; font-size: 13px; font-weight: 600; border-right: 1px solid var(--linha); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gat-nome small { font-weight: 400; color: var(--tinta-2); font-size: 11px; }
 .gat-faixa { position: relative; min-height: 38px; }
-.gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; }
+.gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; overflow: hidden; min-width: 4px; }
+.gat-feito { display: block; height: 100%; }
+.gat-pct { position: absolute; top: 11px; font-size: 11px; font-weight: 700; color: var(--tinta); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.gat-legenda-barra { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--linha); font-size: 12px; }
+.gat-legenda-barra span { width: 14px; height: 10px; }
+.gat-legenda span.gat-legenda-hoje { width: 2px; height: 14px; background: var(--acao); border-radius: 0; }
+.gat-tabela { position: relative; }
 .gat-hoje { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--acao); }
 .gat-ativ { padding: 12px; margin-bottom: 12px; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel-2); }
 .gat-ativ h3 { margin: 6px 0; font-size: 20px; color: var(--tinta); }

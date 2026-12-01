@@ -8,7 +8,7 @@ import {
 import { execucaoPeloCronograma } from '../lib/execucaoCronograma.js'
 import { caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
-import { formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
+import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
@@ -22,7 +22,7 @@ import { htmlControleTecnologico } from '../lib/relatorioControleTecnologico.js'
 import { andamentoPorAndar, contarPorSituacao, fimRealDasPecas, horasDeExecucao, inicioRealDasPecas, percentualExecutado, situacaoDaPeca, validarExecucaoPeca } from '../lib/acompanhamentoObra.js'
 import { coresDasDatas, dataNoRecorte, datasDeConcretagem, diferencaPct, filtrarLancamento, htmlRelatorioLancamento, linhasDoLancamento, sobraDoPedido, volumeDeProjeto } from '../lib/lancamentoConcreto.js'
 import { htmlRelatorioExecucao, linhasDaExecucao } from '../lib/relatorioExecucao.js'
-import { linhasDoGantt, resumoDoGantt } from '../lib/gantt.js'
+import { CORES_ATIVIDADE, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../lib/gantt.js'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
 import { calcularOrcamento, comMedidas, custosDaPeca, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, UNIDADE_DA_MEDIDA, UNIDADES_COM_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
 import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
@@ -215,6 +215,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
   const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
   const [simVel, setSimVel] = useState(1) // 1 = passo a passo (dia a dia e os caminhões de 10 em 10 min); 7 = uma semana por passo; 30 = um mês
+  const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
+  const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
+  const [tocandoAtiv, setTocandoAtiv] = useState(false)
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
   const aoTocar = useRef(null)
 
@@ -414,6 +417,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         return setSelecionados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
       }
       setSel(id ? { id, info } : null)
+      setUidAtiv(null); setTocandoAtiv(false); setDataAtiv(null)
       if (id && !tarefaFixa && !itemFixo) { setPainel(true); if (aba === 'ifc') setAba('acompanhamento') }
       if (itemFixo && id) {
         if (!porId[id]?.guid) return carga.avisar('Esta peça não entra no orçamento (o tipo dela ainda não é reconhecido).')
@@ -430,6 +434,25 @@ function Painel3D({ data, goto, carga, nomeObra }) {
 
   // Cada aba pinta o modelo do seu jeito (regras em lib/obra3d.js e lib/project.js).
   // No modo "ligar várias", as peças da tarefa ficam verdes e o resto apaga, para ver o que já entrou.
+  const uidAtivo = aba === 'cronograma' && sel && projeto ? uidAtiv ?? tarefasDaPeca(ligacoes, sel.id)[0] ?? null : null
+  const ganttAtiv = useMemo(() => (uidAtivo != null ? ganttDaAtividade({ tarefas: projeto.tarefas, uid: uidAtivo }) : null), [uidAtivo, projeto])
+  const diaAtiv = ganttAtiv ? (dataAtiv && dataAtiv >= ganttAtiv.inicio && dataAtiv <= ganttAtiv.fim ? dataAtiv : hoje < ganttAtiv.inicio ? ganttAtiv.inicio : hoje > ganttAtiv.fim ? ganttAtiv.fim : hoje) : null
+  const tarefaDaPecaAtiv = useMemo(() => {
+    if (!ganttAtiv) return {}
+    const m = {}
+    for (const l of ligacoes) { const x = ganttAtiv.linhas.find((y) => y.uid === l.uid); if (x) for (const id of l.pecas) m[id] ??= x }
+    return m
+  }, [ganttAtiv, ligacoes])
+  // Simulação do Gantt da atividade: um dia a cada 0,5 s até o fim da régua (só a tela).
+  useEffect(() => {
+    if (!tocandoAtiv || !ganttAtiv) return undefined
+    const passo = setInterval(() => setDataAtiv((d) => {
+      const atual = d && d >= ganttAtiv.inicio && d <= ganttAtiv.fim ? d : ganttAtiv.inicio
+      return atual >= ganttAtiv.fim ? atual : somarDias(atual, 1)
+    }), 500)
+    return () => clearInterval(passo)
+  }, [tocandoAtiv, ganttAtiv])
+  useEffect(() => { if (tocandoAtiv && ganttAtiv && diaAtiv >= ganttAtiv.fim) setTocandoAtiv(false) }, [diaAtiv, tocandoAtiv, ganttAtiv])
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
   const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
@@ -445,11 +468,12 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' && execCron ? (execCron.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
+      : aba === 'cronograma' && ganttAtiv ? (tarefaDaPecaAtiv[id] ? { cor: CORES_ATIVIDADE[situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv)], opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
     viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, ganttAtiv, diaAtiv])
   // Canteiro na simulação: portão, pilhas de material (altura = saldo) e caminhões do concreto.
   useEffect(() => {
     const v = viz.current
@@ -562,6 +586,12 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           {estado === 'pronto' && !sel && !painel && !modoSel && <p className="o3d-dica">Toque numa peça para abrir o painel</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
+        {aba === 'cronograma' && ganttAtiv && (
+          <GanttDaAtividade g={ganttAtiv} dia={diaAtiv} uid={uidAtivo} tocando={tocandoAtiv}
+            tocar={() => { if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setTocandoAtiv(!tocandoAtiv) }}
+            parar={() => { setTocandoAtiv(false); setDataAtiv(ganttAtiv.inicio) }}
+            mudarDia={(d) => { setTocandoAtiv(false); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)} />
+        )}
         <div className="o3d-sel" aria-live="polite">
           {sel && (
             <>
@@ -683,6 +713,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
             {!projeto && !orcMod && <AbaOrcamento orc={orc} escolhido={pavEscolhido} escolher={setPavEscolhido} goto={goto} />}
           </>
         )}
+        {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
         {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
@@ -2736,6 +2767,64 @@ function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndar
       </ul>
       {comPeca.length === 0 && <p className="sub">Nenhuma tarefa ligada a peças ainda.</p>}
       {semPeca > 0 && <p className="sub">{semPeca} {semPeca === 1 ? 'tarefa sem peça ligada entra' : 'tarefas sem peça ligada entram'} no % da obra, mas não aparece{semPeca === 1 ? '' : 'm'} no 3D. <button className="link" onClick={irParaIntegracao}>Ligar na Integração</button></p>}
+    </div>
+  )
+}
+
+// Gantt da atividade (aba Cronograma, ao tocar numa peça): as tarefas do grupo dela numa régua
+// de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher }) {
+  const pos = posicaoNaRegua(g, dia)
+  const indice = diasEntre(g.inicio, dia)
+  return (
+    <section className="gat" aria-label="Cronograma da atividade">
+      <div className="gat-topo">
+        <h3>Cronograma{g.grupo ? ` · ${g.grupo}` : ''}</h3>
+        <div className="gat-ctl">
+          <button className="btn" onClick={tocar} aria-label={tocando ? 'Pausar' : 'Tocar'}>{tocando ? '❚❚' : '▶'}</button>
+          <button className="btn leve" onClick={parar} aria-label="Parar e voltar ao início">■</button>
+          <input type="range" min={0} max={g.dias - 1} value={indice} onChange={(e) => mudarDia(somarDias(g.inicio, Number(e.target.value)))} aria-label="Dia da simulação" />
+          <span className="gat-dia">{formatarData(dia)}</span>
+        </div>
+      </div>
+      <div className="gat-tabela">
+        <div className="gat-cab"><span /><span className="gat-cab-dias">{g.colunas.map((c) => <span key={c.rotulo} style={{ width: `${c.largura}%` }}><b>{c.rotulo}</b><small>{c.data}</small></span>)}</span></div>
+        {g.linhas.map((x) => {
+          const s = situacaoDaAtividade(x, dia)
+          return (
+            <button key={x.uid} className="gat-linha" aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
+              <span className="gat-nome">{x.nome}<small>{x.codigo}</small></span>
+              <span className="gat-faixa">
+                <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_ATIVIDADE[s] }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${x.pct}%`} />
+                <span className="gat-hoje" style={{ left: `${pos}%` }} />
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function AtividadeSelecionada({ linha, grupo, dia, pecas }) {
+  if (!linha) return null
+  const s = situacaoDaAtividade(linha, dia)
+  const NOME = { planejada: 'Planejado', execucao: 'Em execução', concluida: 'Concluído' }
+  return (
+    <div className="gat-ativ">
+      <p className="rotulo" style={{ margin: 0 }}>Atividade selecionada</p>
+      <h3>{linha.nome}</h3>
+      <span className="gat-codigo">{linha.codigo}</span>
+      <ul className="o3d-contagem" style={{ marginTop: 10 }}>
+        {grupo && <li>Grupo<b>{grupo}</b></li>}
+        <li>Prazo<b>{formatarData(linha.inicio)} a {formatarData(linha.fim)}</b></li>
+        <li>% no cronograma<b>{linha.pct}%</b></li>
+        <li>Peças no 3D<b>{pecas}</b></li>
+        <li>Em {formatarData(dia)}<b>{NOME[s]}</b></li>
+      </ul>
+      <ul className="gat-legenda">
+        {Object.entries(NOME).map(([k, n]) => <li key={k}><span style={{ background: CORES_ATIVIDADE[k] }} />{n}</li>)}
+      </ul>
     </div>
   )
 }

@@ -36,3 +36,47 @@ export function linhasDoGantt(tarefas, hoje) {
 
 // Resumo da obra para o topo: evolução, previsto até hoje e atraso (pontos).
 export const resumoDoGantt = (obra) => ({ evolucao: obra.executado, previsto: obra.projetado, atraso: atrasoPct(obra.projetado, obra.executado) ?? 0, situacao: obra.situacao })
+
+// ── Gantt da atividade (peça tocada na aba Cronograma) ──
+// As tarefas do mesmo grupo da atividade escolhida (no máximo maxLinhas, com ela no meio), numa
+// régua de dias (semanas acima de 21 dias, meses acima de 14 semanas), para ver a sequência e tocar a simulação.
+export const CORES_ATIVIDADE = { planejada: '#BFC6C2', execucao: '#3DDC6C', concluida: '#0E6B35' }
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
+const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+export function ganttDaAtividade({ tarefas, uid, maxLinhas = 8 }) {
+  const sel = tarefas.find((t) => t.uid === uid)
+  if (!sel) return null
+  const grupo = (t) => (t.acima ?? []).join('›')
+  let linhas = tarefas
+    .filter((t) => !t.resumo && DATA_ISO.test(t.inicio ?? '') && DATA_ISO.test(t.fim ?? '') && grupo(t) === grupo(sel))
+    .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.fim.localeCompare(b.fim))
+  if (linhas.length > maxLinhas) {
+    const i = linhas.findIndex((t) => t.uid === uid)
+    const de = Math.min(Math.max(0, i - Math.floor(maxLinhas / 2)), linhas.length - maxLinhas)
+    linhas = linhas.slice(de, de + maxLinhas)
+  }
+  if (!linhas.length) return null
+  const inicio = linhas.map((t) => t.inicio).sort()[0]
+  const fim = linhas.map((t) => t.fim).sort().at(-1)
+  const dias = diasEntre(inicio, fim) + 1
+  const passo = dias <= 21 ? 1 : dias <= 98 ? 7 : 30 // dias; até 14 semanas, semanas; depois, meses (cabe na tela)
+  const colunas = []
+  for (let d = 0; d < dias; d += passo) {
+    const de = somarDias(inicio, d)
+    colunas.push({ rotulo: passo === 1 ? `Dia ${d + 1}` : passo === 7 ? `Sem ${d / 7 + 1}` : `Mês ${d / 30 + 1}`, data: ddmm(de), largura: (Math.min(passo, dias - d) / dias) * 100 })
+  }
+  return {
+    inicio, fim, dias, colunas, grupo: sel.acima?.at(-1) ?? null,
+    linhas: linhas.map((t) => ({
+      uid: t.uid, nome: t.nome, codigo: t.eap || t.id || String(t.uid), inicio: t.inicio, fim: t.fim, pct: t.pct ?? 0,
+      esquerda: (diasEntre(inicio, t.inicio) / dias) * 100, largura: ((diasEntre(t.inicio, t.fim) + 1) / dias) * 100,
+    })),
+  }
+}
+
+// Situação da atividade num dia: planejada (ainda não começou), em execução ou concluída.
+export const situacaoDaAtividade = (t, data) => (data < t.inicio ? 'planejada' : data > t.fim ? 'concluida' : 'execucao')
+
+// Onde fica o traço do dia na régua (0 a 100): no meio do dia.
+export const posicaoNaRegua = (g, data) => Math.min(100, Math.max(0, ((diasEntre(g.inicio, data) + 0.5) / g.dias) * 100))

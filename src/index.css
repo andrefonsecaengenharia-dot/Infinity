@@ -637,3 +637,33 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .exe-lista b { text-align: right; color: var(--tinta); font-variant-numeric: tabular-nums; }
 .exe-barra { display: block; height: 8px; border-radius: 4px; background: var(--linha); overflow: hidden; }
 .exe-barra > span { display: block; height: 100%; background: var(--ok); }
+
+/* Gantt da atividade (aba Cronograma, peça tocada): embaixo do 3D, como um cronograma de montagem. */
+.gat { margin-top: 10px; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); overflow: hidden; }
+.gat-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--linha); }
+.gat-topo h3 { margin: 0; font-size: 15px; color: var(--tinta); }
+.gat-ctl { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px; justify-content: flex-end; }
+.gat-ctl .btn { min-height: 36px; padding: 0 14px; font-size: 15px; }
+.gat-ctl input[type=range] { flex: 1; max-width: 360px; accent-color: var(--acao); }
+.gat-dia { font-size: 13px; color: var(--tinta); font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
+.gat-tabela { overflow-x: auto; }
+.gat-cab, .gat-linha { display: grid; grid-template-columns: minmax(140px, 32%) 1fr; min-width: 520px; }
+.gat-cab { background: var(--papel-2); border-bottom: 1px solid var(--linha); }
+.gat-cab > span:first-child { border-right: 1px solid var(--linha); }
+.gat-cab-dias { display: flex; }
+.gat-cab-dias > span { display: grid; text-align: center; padding: 4px 0; font-size: 12px; color: var(--tinta-2); border-left: 1px solid var(--linha); box-sizing: border-box; }
+.gat-cab-dias > span:first-child { border-left: 0; }
+.gat-cab-dias b { color: var(--tinta); font-size: 13px; }
+.gat-linha { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--linha); background: transparent; color: var(--tinta); cursor: pointer; padding: 0; }
+.gat-linha[aria-pressed=true] { background: rgba(61, 220, 108, .12); }
+.gat-nome { display: grid; padding: 8px 10px; font-size: 13px; font-weight: 600; border-right: 1px solid var(--linha); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gat-nome small { font-weight: 400; color: var(--tinta-2); font-size: 11px; }
+.gat-faixa { position: relative; min-height: 38px; }
+.gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; }
+.gat-hoje { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--acao); }
+.gat-ativ { padding: 12px; margin-bottom: 12px; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel-2); }
+.gat-ativ h3 { margin: 6px 0; font-size: 20px; color: var(--tinta); }
+.gat-codigo { display: inline-block; padding: 3px 10px; border-radius: 6px; background: #0E6B35; color: #fff; font-weight: 700; font-size: 14px; }
+.gat-legenda { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--tinta-2); }
+.gat-legenda li { display: flex; align-items: center; gap: 6px; }
+.gat-legenda span { width: 16px; height: 16px; border-radius: 3px; }

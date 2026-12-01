@@ -1,5 +1,5 @@
 // Gantt do planejado × real.
-import { atrasoPct, linhasDoGantt, resumoDoGantt } from '../src/lib/gantt.js'
+import { atrasoPct, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../src/lib/gantt.js'
 
 let ok = 0
 let tot = 0
@@ -30,5 +30,29 @@ conferir('marcas de mês', g.meses.map((m) => [m.data, m.esq]), [['2026-11-01', 
 conferir('sem tarefas', linhasDoGantt([], '2026-11-25').linhas, [])
 conferir('resumo da obra', resumoDoGantt({ executado: 42.5, projetado: 61.5, situacao: 'atrasada' }), { evolucao: 42.5, previsto: 61.5, atraso: 19, situacao: 'atrasada' })
 
-console.log(`${ok}/${tot} — Gantt planejado × real`)
+// Gantt da atividade: as tarefas do mesmo grupo, numa régua de dias.
+const grupo = ['Térreo']
+const tarefasG = [
+  { uid: 1, nome: 'Plano de carga', acima: grupo, inicio: '2026-12-01', fim: '2026-12-01', pct: 100, eap: '1.1' },
+  { uid: 2, nome: 'Preparação da base', acima: grupo, inicio: '2026-12-02', fim: '2026-12-02', pct: 100 },
+  { uid: 3, nome: 'Montagem', acima: grupo, inicio: '2026-12-03', fim: '2026-12-04', pct: 50 },
+  { uid: 4, nome: 'Inspeção', acima: grupo, inicio: '2026-12-05', fim: '2026-12-05', pct: 0 },
+  { uid: 5, nome: 'Outro andar', acima: ['1º'], inicio: '2026-12-01', fim: '2026-12-09' },
+  { uid: 6, nome: 'Térreo', acima: [], resumo: true, inicio: '2026-12-01', fim: '2026-12-05' },
+]
+const ga = ganttDaAtividade({ tarefas: tarefasG, uid: 3 })
+conferir('só as do mesmo grupo, em ordem', ga.linhas.map((x) => x.nome), ['Plano de carga', 'Preparação da base', 'Montagem', 'Inspeção'])
+conferir('régua de 5 dias', [ga.dias, ga.colunas.map((c) => c.rotulo), ga.colunas[2].data], [5, ['Dia 1', 'Dia 2', 'Dia 3', 'Dia 4', 'Dia 5'], '03/12'])
+conferir('barra da montagem: começa em 40% e ocupa 40%', [ga.linhas[2].esquerda, ga.linhas[2].largura], [40, 40])
+conferir('código: EDT, senão o uid', [ga.linhas[0].codigo, ga.linhas[1].codigo], ['1.1', '2'])
+conferir('situação no dia 3', ga.linhas.map((x) => situacaoDaAtividade(x, '2026-12-03')), ['concluida', 'concluida', 'execucao', 'planejada'])
+conferir('traço do dia 3 no meio da coluna', posicaoNaRegua(ga, '2026-12-03'), 50)
+const longa = ganttDaAtividade({ tarefas: [{ uid: 1, acima: [], inicio: '2026-12-01', fim: '2026-12-30' }], uid: 1 })
+conferir('mais de 21 dias: semanas', [longa.colunas.length, longa.colunas[0].rotulo, Math.round(longa.colunas.at(-1).largura * 10) / 10], [5, 'Sem 1', 6.7])
+const muitas = ganttDaAtividade({ tarefas: Array.from({ length: 20 }, (_, i) => ({ uid: i, acima: [], inicio: '2026-12-01', fim: '2026-12-02' })), uid: 15, maxLinhas: 8 })
+conferir('mais de 14 semanas: meses', ganttDaAtividade({ tarefas: [{ uid: 1, acima: [], inicio: '2026-09-28', fim: '2027-01-07' }], uid: 1 }).colunas.map((c) => c.rotulo), ['Mês 1', 'Mês 2', 'Mês 3', 'Mês 4'])
+conferir('muitas tarefas: 8, com a escolhida no meio', [muitas.linhas.length, muitas.linhas.some((x) => x.uid === 15)], [8, true])
+conferir('resumo não é atividade', ganttDaAtividade({ tarefas: tarefasG, uid: 6 }), null)
+
+console.log(`${ok}/${tot} — Gantt planejado × real e da atividade`)
 process.exit(ok === tot ? 0 : 1)

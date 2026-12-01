@@ -44,14 +44,15 @@ export const CORES_ATIVIDADE = { planejada: '#BFC6C2', execucao: '#3DDC6C', conc
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
-export function ganttDaAtividade({ tarefas, uid, maxLinhas = 8 }) {
+// todas: o cronograma inteiro (todas as tarefas com data), com ou sem atividade escolhida.
+export function ganttDaAtividade({ tarefas, uid, maxLinhas = 8, todas = false }) {
   const sel = tarefas.find((t) => t.uid === uid)
-  if (!sel) return null
+  if (!sel && !todas) return null
   const grupo = (t) => (t.acima ?? []).join('›')
   let linhas = tarefas
-    .filter((t) => !t.resumo && DATA_ISO.test(t.inicio ?? '') && DATA_ISO.test(t.fim ?? '') && grupo(t) === grupo(sel))
+    .filter((t) => !t.resumo && DATA_ISO.test(t.inicio ?? '') && DATA_ISO.test(t.fim ?? '') && (todas || grupo(t) === grupo(sel)))
     .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.fim.localeCompare(b.fim))
-  if (linhas.length > maxLinhas) {
+  if (!todas && linhas.length > maxLinhas) {
     const i = linhas.findIndex((t) => t.uid === uid)
     const de = Math.min(Math.max(0, i - Math.floor(maxLinhas / 2)), linhas.length - maxLinhas)
     linhas = linhas.slice(de, de + maxLinhas)
@@ -67,9 +68,9 @@ export function ganttDaAtividade({ tarefas, uid, maxLinhas = 8 }) {
     colunas.push({ rotulo: passo === 1 ? `Dia ${d + 1}` : passo === 7 ? `Sem ${d / 7 + 1}` : `Mês ${d / 30 + 1}`, data: ddmm(de), largura: (Math.min(passo, dias - d) / dias) * 100 })
   }
   return {
-    inicio, fim, dias, colunas, grupo: sel.acima?.at(-1) ?? null,
+    inicio, fim, dias, colunas, grupo: todas ? null : sel.acima?.at(-1) ?? null,
     linhas: linhas.map((t) => ({
-      uid: t.uid, nome: t.nome, codigo: t.eap || t.id || String(t.uid), inicio: t.inicio, fim: t.fim, pct: t.pct ?? 0,
+      uid: t.uid, nome: t.nome, acima: t.acima ?? [], codigo: t.eap || t.id || String(t.uid), inicio: t.inicio, fim: t.fim, pct: t.pct ?? 0,
       esquerda: (diasEntre(inicio, t.inicio) / dias) * 100, largura: ((diasEntre(t.inicio, t.fim) + 1) / dias) * 100,
     })),
   }

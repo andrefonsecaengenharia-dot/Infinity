@@ -218,6 +218,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
   const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
   const [tocandoAtiv, setTocandoAtiv] = useState(false)
+  const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
   const aoTocar = useRef(null)
 
@@ -417,7 +418,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         return setSelecionados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
       }
       setSel(id ? { id, info } : null)
-      setUidAtiv(null); setTocandoAtiv(false); setDataAtiv(null)
+      setUidAtiv(null); setTocandoAtiv(false); setVerTodas(false)
       if (id && !tarefaFixa && !itemFixo) { setPainel(true); if (aba === 'ifc') setAba('acompanhamento') }
       if (itemFixo && id) {
         if (!porId[id]?.guid) return carga.avisar('Esta peça não entra no orçamento (o tipo dela ainda não é reconhecido).')
@@ -434,8 +435,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
 
   // Cada aba pinta o modelo do seu jeito (regras em lib/obra3d.js e lib/project.js).
   // No modo "ligar várias", as peças da tarefa ficam verdes e o resto apaga, para ver o que já entrou.
-  const uidAtivo = aba === 'cronograma' && sel && projeto ? uidAtiv ?? tarefasDaPeca(ligacoes, sel.id)[0] ?? null : null
-  const ganttAtiv = useMemo(() => (uidAtivo != null ? ganttDaAtividade({ tarefas: projeto.tarefas, uid: uidAtivo }) : null), [uidAtivo, projeto])
+const naCrono = aba === 'cronograma' && Boolean(projeto)
+  const uidDaPeca = naCrono && sel ? tarefasDaPeca(ligacoes, sel.id)[0] ?? null : null
+  const uidAtivo = naCrono ? uidAtiv ?? uidDaPeca : null
+  const todasAtiv = verTodas || uidDaPeca == null // sem peça tocada (ou peça sem tarefa): o cronograma inteiro
+  const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: projeto.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projeto])
   const diaAtiv = ganttAtiv ? (dataAtiv && dataAtiv >= ganttAtiv.inicio && dataAtiv <= ganttAtiv.fim ? dataAtiv : hoje < ganttAtiv.inicio ? ganttAtiv.inicio : hoje > ganttAtiv.fim ? ganttAtiv.fim : hoje) : null
   const tarefaDaPecaAtiv = useMemo(() => {
     if (!ganttAtiv) return {}
@@ -532,7 +536,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const pesoSel = uidSel ? pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid: uidSel, id: sel.id }) : null
 
   return (
-    <div className={`o3d${painel ? ' com-painel' : ''}`}>
+    <div className={`o3d${painel ? ' com-painel' : ''}${ganttAtiv ? ' modo-crono' : ''}`}>
       <div>
         <div className="o3d-barra">
           <span className="o3d-ferramentas">
@@ -586,12 +590,6 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           {estado === 'pronto' && !sel && !painel && !modoSel && <p className="o3d-dica">Toque numa peça para abrir o painel</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
-        {aba === 'cronograma' && ganttAtiv && (
-          <GanttDaAtividade g={ganttAtiv} dia={diaAtiv} uid={uidAtivo} tocando={tocandoAtiv}
-            tocar={() => { if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setTocandoAtiv(!tocandoAtiv) }}
-            parar={() => { setTocandoAtiv(false); setDataAtiv(ganttAtiv.inicio) }}
-            mudarDia={(d) => { setTocandoAtiv(false); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)} />
-        )}
         <div className="o3d-sel" aria-live="polite">
           {sel && (
             <>
@@ -605,6 +603,14 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           )}
         </div>
       </div>
+
+      {ganttAtiv && (
+        <GanttDaAtividade g={ganttAtiv} dia={diaAtiv} uid={uidAtivo} tocando={tocandoAtiv}
+          tocar={() => { if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setTocandoAtiv(!tocandoAtiv) }}
+          parar={() => { setTocandoAtiv(false); setDataAtiv(ganttAtiv.inicio) }}
+          mudarDia={(d) => { setTocandoAtiv(false); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)}
+          todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)} />
+      )}
 
       {painel && (
       <aside className="cartao o3d-aba o3d-painel" ref={painelRef} aria-label="Painel 4D/5D">
@@ -2773,13 +2779,14 @@ function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndar
 
 // Gantt da atividade (aba Cronograma, ao tocar numa peça): as tarefas do grupo dela numa régua
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
-function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher }) {
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas }) {
   const pos = posicaoNaRegua(g, dia)
   const indice = diasEntre(g.inicio, dia)
   return (
     <section className="gat" aria-label="Cronograma da atividade">
       <div className="gat-topo">
-        <h3>Cronograma{g.grupo ? ` · ${g.grupo}` : ''}</h3>
+        <h3>{todas ? 'Cronograma da obra' : `Cronograma · ${g.grupo ?? 'atividade'}`}<small>{todas ? (podeFocar ? '' : ' · toque numa peça do 3D para ver o grupo dela') : ''}</small></h3>
+        {podeFocar && <button className="link" onClick={alternarTodas}>{todas ? 'Só o grupo da peça' : 'Ver o cronograma todo'}</button>}
         <div className="gat-ctl">
           <button className="btn" onClick={tocar} aria-label={tocando ? 'Pausar' : 'Tocar'}>{tocando ? '❚❚' : '▶'}</button>
           <button className="btn leve" onClick={parar} aria-label="Parar e voltar ao início">■</button>
@@ -2793,7 +2800,7 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
           const s = situacaoDaAtividade(x, dia)
           return (
             <button key={x.uid} className="gat-linha" aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
-              <span className="gat-nome">{x.nome}<small>{x.codigo}</small></span>
+              <span className="gat-nome">{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
               <span className="gat-faixa">
                 <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_ATIVIDADE[s] }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${x.pct}%`} />
                 <span className="gat-hoje" style={{ left: `${pos}%` }} />

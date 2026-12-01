@@ -52,6 +52,8 @@ conferir('mais de 21 dias: semanas', [longa.colunas.length, longa.colunas[0].rot
 const muitas = ganttDaAtividade({ tarefas: Array.from({ length: 20 }, (_, i) => ({ uid: i, acima: [], inicio: '2026-12-01', fim: '2026-12-02' })), uid: 15, maxLinhas: 8 })
 conferir('mais de 14 semanas: meses', ganttDaAtividade({ tarefas: [{ uid: 1, acima: [], inicio: '2026-09-28', fim: '2027-01-07' }], uid: 1 }).colunas.map((c) => c.rotulo), ['Mês 1', 'Mês 2', 'Mês 3', 'Mês 4'])
 conferir('muitas tarefas: 8, com a escolhida no meio', [muitas.linhas.length, muitas.linhas.some((x) => x.uid === 15)], [8, true])
+const todo = ganttDaAtividade({ tarefas: tarefasG, uid: null, todas: true })
+conferir('cronograma todo: todas as tarefas com data, sem o resumo, sem limite', [todo.linhas.length, todo.grupo, todo.inicio, todo.fim], [5, null, '2026-12-01', '2026-12-09'])
 conferir('resumo não é atividade', ganttDaAtividade({ tarefas: tarefasG, uid: 6 }), null)
 
 console.log(`${ok}/${tot} — Gantt planejado × real e da atividade`)

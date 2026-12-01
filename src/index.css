@@ -623,3 +623,17 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .sim-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .sim-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--tinta-2); }
 .sim-acoes { margin-left: auto; display: flex; gap: 10px; }
+
+/* Aba Execução %: números da obra e barras por andar e por tarefa. */
+.exe-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.exe-numeros > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 8px; background: var(--papel-2); }
+.exe-numeros span { font-size: 12px; color: var(--tinta-2); }
+.exe-numeros b { font-size: 24px; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.exe-numeros small { font-size: 11px; color: var(--tinta-2); }
+.exe-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.exe-lista li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(60px, 1fr) 52px; align-items: center; gap: 8px; font-size: 13px; color: var(--tinta-2); }
+.exe-lista li > span:first-child { display: grid; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exe-lista small { font-size: 11px; }
+.exe-lista b { text-align: right; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.exe-barra { display: block; height: 8px; border-radius: 4px; background: var(--linha); overflow: hidden; }
+.exe-barra > span { display: block; height: 100%; background: var(--ok); }

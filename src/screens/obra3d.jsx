@@ -5,6 +5,7 @@ import {
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
+import { execucaoPeloCronograma } from '../lib/execucaoCronograma.js'
 import { caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -127,7 +128,7 @@ export function Obra3D({ goto }) {
         if (r.erro) { avisar(r.erro); return r }
       }
       const s = await salvarTarefa(tarefa.uid, { nome: tarefa.nome, inicio: tarefa.inicio, fim: tarefa.fim, pct: 100 })
-      if (s.erro) avisar(`${guids.length} ${guids.length === 1 ? 'peça concluída' : 'peças concluídas'}. O % da tarefa no cronograma só o engenheiro altera.`)
+      if (s.erro) avisar(`${guids.length} ${guids.length === 1 ? 'peça concluída' : 'peças concluídas'}: o % da tarefa no cronograma subiu pelas peças marcadas.`)
       else avisar(`Tarefa "${tarefa.nome}" concluída: ${guids.length} ${guids.length === 1 ? 'peça' : 'peças'} com término em ${formatarData(fim)}`)
       recarregar()
       return s
@@ -184,14 +185,14 @@ async function lerCronogramaPdf(arquivo) {
 }
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { execucao: 'Execução %', integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
   const area = useRef(null)
   const viz = useRef(null)
   const [estado, setEstado] = useState('montando') // montando | pronto | erro
-  const [aba, setAba] = useState('ifc')
+  const [aba, setAba] = useState(data.cronograma?.projeto ? 'execucao' : 'ifc')
   const [tarefaVista, setTarefaVista] = useState(null) // 5D: tarefa escolhida na lista de custo
   const [itemVisto, setItemVisto] = useState(null) // orçamento: item escolhido na lista
   const [pavEscolhido, setPavEscolhido] = useState(null)
@@ -200,7 +201,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [conferindo, setConferindo] = useState(false)
   const [tarefaFixa, setTarefaFixa] = useState(null) // modo "ligar várias": cada peça tocada entra ou sai desta tarefa
   const [itemFixo, setItemFixo] = useState(null) // modo "ligar peças ao item" do orçamento
-  const [painel, setPainel] = useState(false) // o Painel 4D/5D abre ao lado do 3D quando se toca numa peça
+  const [painel, setPainel] = useState(Boolean(data.cronograma?.projeto)) // com cronograma, abre já na Execução %; sem ele, ao tocar numa peça
   const painelRef = useRef(null)
   const faixaRef = useRef(null) // faixa "Ligando…" em cima do 3D
   const [importando, setImportando] = useState(false) // janela de importar a planilha orçamentária
@@ -248,6 +249,10 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       linhasLancamento: linhasDoLancamento(data.modelo.elementos, data.execucaoObra ?? [], Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas]))),
       pendencias: projeto ? pendenciasDaLigacao(projeto, ligacoes, data.modelo) : null,
       ligadas: new Set(ligacoes.flatMap((l) => l.pecas)),
+      execCron: projeto ? (() => {
+        const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
+        return execucaoPeloCronograma({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]) })
+      })() : null,
       curva: projeto ? curvaS({ semanas, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, fimReal, hoje }) : null,
       // Executado × projetado até hoje, da obra e de cada tarefa (muda na hora em que se marca uma peça).
       execProj: projeto ? executadoXProjetado({ projeto, ligacoes, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, inicioReal, fimReal, data: hoje }) : null,
@@ -255,7 +260,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }, [data, hoje])
   const {
     orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento, execCron,
   } = base
   const execPorGuid = base.execPorGuid
   const mesAtual = hoje.slice(0, 7)
@@ -438,6 +443,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
+      : aba === 'execucao' && execCron ? (execCron.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
@@ -577,8 +583,12 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           <button className="o3d-fechar" aria-label="Fechar o painel" onClick={() => setPainel(false)}>×</button>
         </div>
         <div className="o3d-abas" role="tablist">
-          {Object.entries(ABAS).filter(([id]) => (id !== 'integracao' && id !== 'simulacao') || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
+          {Object.entries(ABAS).filter(([id]) => !['integracao', 'simulacao', 'execucao'].includes(id) || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
         </div>
+        {aba === 'execucao' && execCron && (
+          <AbaExecucao exec={execCron} projetado={execProj?.obra.projetado ?? null} marcado={pctObra} nomePav={nomePav} nomeTarefa={nomeTarefa}
+            ordemAndares={pavimentosEmOrdem(data.modelo.pavimentos).map((p) => p.id)} irParaIntegracao={() => setAba('integracao')} />
+        )}
         {aba === 'simulacao' && sim && (
           <AbaSimulacao sim={sim} idx={Math.min(simIdx, Math.max(0, sim.instantes.length - 1))} setIdx={(i) => { setTocando(false); setSimIdx(i) }} tocando={tocando} simular={simular}
             vel={simVel} setVel={setSimVel} canteiro={data.canteiro ?? { portao: null, materiais: [] }} tarefas={projeto.tarefas} nomeTarefa={nomeTarefa}
@@ -673,7 +683,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
             {!projeto && !orcMod && <AbaOrcamento orc={orc} escolhido={pavEscolhido} escolher={setPavEscolhido} goto={goto} />}
           </>
         )}
-        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
+        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
         {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
@@ -725,7 +735,7 @@ function LinhaEP({ x }) {
 
 // O cronograma do Project, tarefa por tarefa: tocar numa tarefa liga peças a ela tocando no 3D
 // (as peças dela ficam verdes; tocar põe ou tira). Os resumos aparecem como títulos.
-function TarefasParaLigar({ projeto, ligacoes, tarefaFixa, ligar }) {
+function TarefasParaLigar({ projeto, ligacoes, pesos = {}, tarefaFixa, ligar }) {
   const [busca, setBusca] = useState('')
   const nPecas = Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas.length]))
   const termo = busca.trim().toLowerCase()
@@ -734,7 +744,7 @@ function TarefasParaLigar({ projeto, ligacoes, tarefaFixa, ligar }) {
   return (
     <details className="o3d-secao" open style={{ marginTop: 8 }}>
       <summary>Tarefas do cronograma · {folhas.length}</summary>
-      <p className="sub" style={{ margin: '0 0 8px' }}>Toque numa tarefa e depois nas peças do 3D para ligar ou desligar.</p>
+      <p className="sub" style={{ margin: '0 0 8px' }}>Toque numa tarefa e depois nas peças do 3D para ligar ou desligar. O "% feito" sobe sozinho conforme as peças são marcadas como concluídas no Acompanhamento (pelo custo de cada peça; sem orçamento, por peça).</p>
       {projeto.tarefas.length > 12 && <input className="o3d-busca" type="search" placeholder="Procurar tarefa" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Procurar tarefa" />}
       <div className="o3d-tarefas-ligar">
         {lista.map((x) => x.resumo
@@ -742,7 +752,7 @@ function TarefasParaLigar({ projeto, ligacoes, tarefaFixa, ligar }) {
           : (
             <button key={x.uid} className="o3d-linha" aria-pressed={tarefaFixa === x.uid} disabled={x.marco} style={{ paddingLeft: 8 + x.acima.length * 12 }}
               onClick={() => ligar(tarefaFixa === x.uid ? null : x.uid)}>
-              <span>{x.nome}<small>{x.inicio ? `${formatarData(x.inicio)} a ${formatarData(x.fim)}` : 'sem data'}</small></span>
+              <span>{x.nome}<small>{x.inicio ? `${formatarData(x.inicio)} a ${formatarData(x.fim)}` : 'sem data'} · {x.pct ?? 0}% feito{pesos[x.uid] != null ? ` · vale ${String(pesos[x.uid]).replace('.', ',')}% da obra` : ''}</small></span>
               <b className={nPecas[x.uid] ? '' : 'o3d-sem-peca'}>{tarefaFixa === x.uid ? 'ligando…' : nPecas[x.uid] ? `${nPecas[x.uid]} ${nPecas[x.uid] === 1 ? 'peça' : 'peças'}` : 'sem peça'}</b>
             </button>
           ))}
@@ -2691,5 +2701,41 @@ function FormMaterial({ material, tarefas, nomeTarefa, salvar, fechar }) {
         <button className="link" onClick={fechar}>Cancelar</button>
       </div>
     </fieldset>
+  )
+}
+
+// Aba Execução %: quanto da obra está feito pelo "% concluída" que o cronograma já traz, assim
+// que ele é ligado ao 3D (sem marcar peça por peça). Por andar e por tarefa, com o 3D pintado.
+function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndares, irParaIntegracao }) {
+  const pct = (x) => `${x.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+  const Barra = ({ valor }) => <span className="exe-barra" aria-hidden="true"><span style={{ width: `${Math.min(100, valor)}%` }} /></span>
+  const andares = [...exec.porAndar].sort((a, b) => ordemAndares.indexOf(b.andar) - ordemAndares.indexOf(a.andar)) // de cima para baixo, como o prédio
+  const comPeca = exec.tarefas.filter((x) => x.pecas > 0)
+  const semPeca = exec.tarefas.length - comPeca.length
+  return (
+    <div className="exe">
+      <div className="exe-numeros">
+        <div><span>Obra executada (cronograma)</span><b>{pct(exec.obra.pelasTarefas)}</b></div>
+        {projetado != null && <div><span>Previsto até hoje</span><b>{pct(projetado)}</b></div>}
+        <div><span>Peças do 3D feitas</span><b>{pct(exec.obra.pelasPecas)}</b><small>{exec.obra.feitas} de {exec.obra.pecas} peças · {exec.obra.base === 'custo' ? 'pelo custo' : 'por peça'}</small></div>
+        <div><span>Marcado no Acompanhamento</span><b>{pct(marcado.pct)}</b></div>
+        {exec.obra.valorTotal != null && <div><span>Valor executado (5D)</span><b>{formatarReaisCurto(exec.obra.valorFeito)}</b><small>de {formatarReaisCurto(exec.obra.valorTotal)} ligados ao 3D</small></div>}
+      </div>
+      <p className="sub" style={{ margin: '8px 0 0' }}>Vem do "% feito" de cada tarefa do cronograma, que sobe sozinho quando você marca peças como concluídas no Acompanhamento. No 3D: verde feito, amarelo ligado e ainda por fazer.</p>
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Por andar</p>
+      <ul className="exe-lista">
+        {andares.map((a) => <li key={a.andar ?? 'sem'}><span>{a.andar ? nomePav[a.andar] ?? '—' : 'Sem andar'}</span><Barra valor={a.pct} /><b>{pct(a.pct)}</b></li>)}
+      </ul>
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Por tarefa</p>
+      <ul className="exe-lista">
+        {comPeca.map((x) => (
+          <li key={x.uid}><span title={nomeTarefa[x.uid] ?? x.nome}>{[...x.acima.slice(-1), x.nome].join(' › ')}<small>{x.feitas} de {x.pecas} {x.pecas === 1 ? 'peça' : 'peças'} · vale {pct(x.pesoObra)} da obra{x.valor != null ? ` · ${formatarReaisCurto(x.valor)}` : ''}</small></span><Barra valor={x.pct} /><b>{pct(x.pct)}</b></li>
+        ))}
+      </ul>
+      {comPeca.length === 0 && <p className="sub">Nenhuma tarefa ligada a peças ainda.</p>}
+      {semPeca > 0 && <p className="sub">{semPeca} {semPeca === 1 ? 'tarefa sem peça ligada entra' : 'tarefas sem peça ligada entram'} no % da obra, mas não aparece{semPeca === 1 ? '' : 'm'} no 3D. <button className="link" onClick={irParaIntegracao}>Ligar na Integração</button></p>}
+    </div>
   )
 }

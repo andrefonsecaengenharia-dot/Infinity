@@ -33,6 +33,9 @@ export function rotuloDoInstante(t, horaVisivel = false) {
 
 const limitar = (x) => Math.min(1, Math.max(0, x))
 
+// A ordem em que as peças de uma tarefa são feitas: andar mais baixo primeiro (e um desempate fixo).
+export const emOrdemDeObra = (ids, elevacaoDe = () => 0) => [...ids].sort((a, b) => elevacaoDe(a) - elevacaoDe(b) || String(a).localeCompare(String(b)))
+
 // Janela de cada peça: dentro de cada tarefa, as peças entram em sequência (andar mais baixo
 // primeiro), dividindo o prazo da tarefa; peça em mais de uma tarefa vai do primeiro início ao
 // último fim. → { id: { de, ate } } em dias (ate = fim do último dia).
@@ -44,7 +47,7 @@ export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
     if (!tarefa || !l.pecas.length) continue
     const de = diaNum(tarefa.inicio)
     const dur = diaNum(tarefa.fim) + 1 - de
-    const ordem = [...l.pecas].sort((a, b) => elevacaoDe(a) - elevacaoDe(b) || String(a).localeCompare(String(b)))
+    const ordem = emOrdemDeObra(l.pecas, elevacaoDe)
     ordem.forEach((id, i) => {
       const j = { de: de + (i / ordem.length) * dur, ate: de + ((i + 1) / ordem.length) * dur }
       const atual = janelas[id]

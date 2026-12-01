@@ -10,11 +10,12 @@ import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, troc
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
 import { SERVICOS, validarExecucao, validarFuncionario, validarProducao, valorDaMedicao } from './mdo.js'
-import { validarExecucaoPeca } from './acompanhamentoObra.js'
+import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
+import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
-import { itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
+import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
 import { precosPadrao } from './orcamento4d.js'
@@ -956,7 +957,7 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
     const quantidade = String(quantidades[guid] ?? '').trim() === '' ? null : lerMedida(quantidades[guid])
     daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), quantidade, precoMO: preco, valor: valorDaMedicao(quantidade, preco), por: usuarioAtual.nome }
   }
-  return salvo('execucoes_mdo', copia(Object.values(daObraAtual)))
+  return depoisDeMarcar(salvo('execucoes_mdo', copia(Object.values(daObraAtual))), guids)
 }
 
 // ── Acompanhamento da obra: início e término real de cada peça ──
@@ -989,7 +990,7 @@ export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = f
       if (!ini) { delete daObra[guid]; continue }
       daObra[guid] = { ...daObra[guid], guid, inicio: fim && ini > fim ? fim : ini, fim: fim || null, horaFim: fim ? daObra[guid]?.horaFim ?? null : null, por: usuarioAtual.nome }
     }
-    return salvo('execucao_obra', copia(Object.values(daObra)))
+    return depoisDeMarcar(salvo('execucao_obra', copia(Object.values(daObra))), guids)
   }
   const limpar = !inicio && !fim
   if (!limpar) {
@@ -1003,7 +1004,50 @@ export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = f
     if (limpar) delete daObra[guid]
     else daObra[guid] = { guid, inicio, horaInicio: ou(horaInicio, a?.horaInicio), fim: fim || null, horaFim: fim ? ou(horaFim, a?.horaFim) : null, m3: ou(m3, a?.m3), m3Solicitado: ou(m3Solicitado, a?.m3Solicitado), aco: ou(aco, a?.aco), por: usuarioAtual.nome }
   }
-  return salvo('execucao_obra', copia(Object.values(daObra)))
+  return depoisDeMarcar(salvo('execucao_obra', copia(Object.values(daObra))), guids)
+}
+
+// Marcar a peça feita (término no Acompanhamento ou medição concluída) atualiza o % das tarefas
+// dela no cronograma: as peças feitas da tarefa, pesadas pelo custo (sem orçamento, por peça).
+// Assim a evolução marcada na obra vira o % do cronograma (o que o Project exporta e a aba Execução % mostra).
+async function depoisDeMarcar(promessa, guids) {
+  const obra = obraAtualId
+  const r = await promessa
+  if (r.erro) return r
+  try {
+    return await pctPelasMarcas(obra, guids, r)
+  } catch (e) {
+    return { data: r.data, erro: `A marcação foi salva, mas o % do cronograma não foi recalculado: ${e.message}` }
+  }
+}
+
+async function pctPelasMarcas(obra, guids, r) {
+  const c = cronogramas[obra]
+  const modelo = modeloDaObra(obra)
+  if (!c || !modelo) return r
+  const ligacoes = ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas)
+  const alvo = new Set(modelo.elementos.filter((e) => guids.includes(e.guid)).map((e) => e.id))
+  const uids = ligacoes.filter((l) => l.pecas.some((id) => alvo.has(id))).map((l) => l.uid)
+  if (!uids.length) return r
+  const fim = fimRealDasPecas(modelo.elementos, Object.values(execucaoObra[obra] ?? {}), Object.values(execucoes[obra] ?? {}))
+  const o = orcamentosModelo[obra]
+  const custo = o ? calcularOrcamento({ ...o, medidas: medidasDaObra(obra) }, modelo.elementos).custoPorPecaId : null
+  const pcts = pctDasTarefasPelasPecas({ ligacoes, uids, feita: (id) => Boolean(fim[id]), pesoDe: (id) => custo?.[id] ?? 0 })
+  let projeto = c.projeto
+  for (const uid of Object.keys(pcts)) {
+    const tarefa = projeto.tarefas.find((x) => String(x.uid) === uid && !x.resumo)
+    if (!tarefa) continue
+    // O % que a tarefa tinha antes da primeira marcação (do Project, ou digitado) fica guardado
+    // como piso: marcar uma peça não derruba uma tarefa que já estava em 60%.
+    const piso = tarefa.pctAntesDasMarcas ?? tarefa.pct ?? 0
+    const novo = Math.max(piso, pcts[uid])
+    if (tarefa.pctAntesDasMarcas == null) projeto = { ...projeto, tarefas: projeto.tarefas.map((x) => (x === tarefa ? { ...x, pctAntesDasMarcas: piso } : x)) }
+    if (novo !== tarefa.pct) projeto = editarTarefa(projeto, tarefa.uid, { pct: novo })
+  }
+  if (projeto === c.projeto) return r
+  c.projeto = projeto
+  const s = await salvo('cronograma', true, obra)
+  return s.erro ? { data: r.data, erro: `A marcação foi salva, mas o % do cronograma não: ${s.erro}` } : r
 }
 
 // ── Qualidade do concreto na peça ──
@@ -1225,7 +1269,7 @@ export function ligarPecaOrcamento(guid, itemIds) {
 // Só o engenheiro edita. No mock fica na memória, por obra, até recarregar.
 const pecasDoApp = {}
 const exigirEdicaoPeca = () => exigirContexto() ?? (pode(usuarioAtual.perfil, 'editar_modelo') ? null : 'Só o engenheiro edita os dados das peças.')
-const medidasDaObra = () => Object.fromEntries(Object.entries(pecasDoApp[obraAtualId] ?? {}).filter(([, p]) => Object.keys(p.medidas ?? {}).length).map(([g, p]) => [g, p.medidas]))
+const medidasDaObra = (obra = obraAtualId) => Object.fromEntries(Object.entries(pecasDoApp[obra] ?? {}).filter(([, p]) => Object.keys(p.medidas ?? {}).length).map(([g, p]) => [g, p.medidas]))
 function mexerNaPeca(guid, mudar) {
   const daObra = (pecasDoApp[obraAtualId] ??= {})
   const p = daObra[guid] ?? { parametros: {}, medidas: {} }

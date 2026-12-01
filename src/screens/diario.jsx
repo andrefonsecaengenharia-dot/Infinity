@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, lerFotosLocais, Selo, useCarregar, useAviso, Vazio } from '../components/index.jsx'
 import { resumoFotos } from '../lib/fotos.js'
-import { lancarDiario, listarDiarios } from '../lib/dados.js'
+import { lancarDiario, listarDiarios, NUVEM } from '../lib/dados.js'
 import { formatarData, hojeISO, nomeDoDia } from '../lib/datas.js'
 import { CLIMAS, diarioEmBranco, montarDiario, temAlgoPreenchido, validarDiario } from '../lib/diario.js'
 import { pode } from '../lib/permissoes.js'
@@ -187,7 +187,7 @@ function FormDiario({ hoje, diariosDaObra, aoSalvar, aoFechar, abrirExistente })
 
           <fieldset className="campo">
             <legend>Fotos</legend>
-            <p className="sub" style={{ marginTop: 0 }}>Por enquanto as fotos ficam só neste aparelho e somem ao recarregar a página.</p>
+            <p className="sub" style={{ marginTop: 0 }}>{NUVEM ? "As fotos vão para o servidor da obra ao salvar." : "Sem o servidor ligado, as fotos ficam só neste aparelho e somem ao recarregar a página."}</p>
             {form.fotos.length > 0 && (
               <div className="fotos">
                 {form.fotos.map((f, i) => (

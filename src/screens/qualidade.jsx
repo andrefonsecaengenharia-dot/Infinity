@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Cabecalho, Estados, Folha, Foto, Icone, Selo, lerFotosLocais, useCarregar, useAviso, Vazio } from '../components/index.jsx'
 import { resumoFotos } from '../lib/fotos.js'
 import { AbaFvs } from './qualidade-fvs.jsx'
-import { anotarPendencia, criarPendencia, excluirPendencia, listarPendencias, mudarStatusPendencia } from '../lib/dados.js'
+import { anotarPendencia, criarPendencia, excluirPendencia, listarPendencias, mudarStatusPendencia, NUVEM } from '../lib/dados.js'
 import { formatarData, formatarDataCompleta, hojeISO } from '../lib/datas.js'
 import { pode } from '../lib/permissoes.js'
 import {
@@ -217,7 +217,7 @@ function NovaPendencia({ hoje, lista, usuario, aoSalvar, aoFechar }) {
               <input type="file" accept="image/*" capture="environment" onChange={(e) => escolherFoto(e, (f) => { if (form.foto) URL.revokeObjectURL(form.foto.url); mudar('foto', f) })} />
               <Icone nome="camera" />{form.foto ? 'Trocar a foto' : 'Tirar ou escolher a foto'}
             </label>
-            <p className="sub" style={{ margin: 0 }}>A foto fica só neste aparelho até o banco existir.</p>
+            <p className="sub" style={{ margin: 0 }}>{NUVEM ? "A foto vai para o servidor da obra ao salvar." : "Sem o servidor ligado, a foto fica só neste aparelho."}</p>
           </fieldset>
           <CampoTexto id="pend-desc" rotulo="O que está errado" erro={ver('descricao')} area valor={form.descricao} aoMudar={(v) => mudar('descricao', v)} dica="Fissura junto ao pilar P3" />
           <CampoTexto id="pend-local" rotulo="Onde" erro={ver('local')} valor={form.local} aoMudar={(v) => mudar('local', v)} dica="Apto 91 · sala" />

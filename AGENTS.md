@@ -115,8 +115,12 @@ laranja aguardando material). Tudo sai dos tokens do `:root` de `src/index.css`.
   funções serem chamáveis são de propósito (só devolvem o que é da própria pessoa). Com `.env.local`
   (ou as variáveis na Vercel), `NUVEM` liga: login por e-mail e senha (`entrarComSenha`), obras do
   banco e `carregarDadosDaObra` ao abrir a obra; cada gravação do 4D-5D sobe por `salvo(chave)`, em fila, só por cima da versão aberta (outro aparelho que salvou antes faz recusar com aviso) e, se falhar, a memória volta à do servidor (teste `tests/nuvem.mjs`, servidor de mentira). As telas fora do 4D-5D recusam gravar com o servidor ligado (`soNoComputador`); no ar o login é sempre o de verdade (`LOGIN_REAL`).
-  O resto do app (frentes, diário, medições, funcionários da MDO…) continua no mock e fica vazio com
-  obra do banco. Obra criada: "Obra Infinity". Falta o dono desligar o cadastro público e criar a
+  Desde 01/12 também diário, pendências, FVS, plantas e funcionários (`deListas`: as listas do `banco`
+  filtradas pela obra; `salvarFuncionario`, cadastro rápido na Medição). Fotos (links blob: de
+  `lerFotosLocais`) sobem para a pasta privada `fotos` (JPG/PNG/WebP, até 20 MB) e a linha guarda
+  `foto:<caminho>`; ao abrir viram links de 7 dias. O IFC fica no aparelho (IndexedDB, `src/lib/aparelho.js`,
+  chave = caminho no servidor). Frentes, tarefas, contratos e medições continuam no mock (medição e
+  marcar tarefa recusam gravar com o servidor ligado). Obra criada: "Obra Infinity". Falta o dono desligar o cadastro público e criar a
   conta dele no painel; aí promover a engenheiro e pôr na obra por SQL.
 - **Quem pode o quê (decidido em 30/11):** nesta etapa só o engenheiro tem login; só entra quem ele
   convidar (cadastro público desligado); a equipe de campo, quando entrar, terá o mesmo acesso dele,

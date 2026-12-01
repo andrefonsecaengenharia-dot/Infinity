@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { registrarExecucao } from '../lib/dados.js'
+import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
-import { htmlMedicaoDaPeca, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
+import { FUNCOES, htmlMedicaoDaPeca, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
 import { formatarPreco } from '../lib/formato.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
 import { TIPOS } from '../lib/orcamento4d.js'
@@ -105,6 +105,7 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
 
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Equipe da {servico.toLowerCase()}</p>
       {funcionarios.length === 0 && <p className="sub">Nenhum funcionário cadastrado nesta obra.</p>}
+      <NovoFuncionario aoSalvar={aoSalvar} />
       {porFuncao(funcionarios).map((g) => (
         <fieldset key={g.funcao} className="mdo-funcao">
           <legend>{g.funcao}</legend>
@@ -127,5 +128,36 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
       <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : `Salvar ${servico.toLowerCase()}`}</button>
       {registro && <button className="btn leve largo" style={{ marginTop: 8 }} onClick={relatorio}>Relatório desta medição (PDF, com foto 3D)</button>}
     </>
+  )
+}
+
+// Cadastro rápido de funcionário da obra, direto na medição. Depois de salvar, a lista recarrega.
+function NovoFuncionario({ aoSalvar }) {
+  const [aberto, setAberto] = useState(false)
+  const [nome, setNome] = useState('')
+  const [funcao, setFuncao] = useState(FUNCOES[0])
+  const [empresa, setEmpresa] = useState('')
+  const [erro, setErro] = useState(null)
+  const [salvando, setSalvando] = useState(false)
+  if (!aberto) return <button className="link" style={{ margin: '4px 0 8px' }} onClick={() => setAberto(true)}>+ Cadastrar funcionário</button>
+  async function salvar() {
+    if (salvando) return
+    setSalvando(true)
+    const r = await salvarFuncionario({ nome, funcao, empresa })
+    setSalvando(false)
+    if (r.erro) return setErro(r.erro)
+    setNome(''); setEmpresa(''); setErro(null); setAberto(false)
+    aoSalvar(`${nome.trim()} cadastrado na obra`)
+  }
+  return (
+    <fieldset className="mdo-funcao">
+      <legend>Novo funcionário</legend>
+      <label className="gv-campo">Nome<input value={nome} onChange={(e) => setNome(e.target.value)} /></label>
+      <label className="gv-campo">Função<select value={funcao} onChange={(e) => setFuncao(e.target.value)}>{FUNCOES.map((x) => <option key={x}>{x}</option>)}</select></label>
+      <label className="gv-campo">Empresa (opcional)<input value={empresa} onChange={(e) => setEmpresa(e.target.value)} /></label>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Cadastrar'}</button>
+      <button className="link" onClick={() => setAberto(false)}>Cancelar</button>
+    </fieldset>
   )
 }

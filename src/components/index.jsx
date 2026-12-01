@@ -120,7 +120,7 @@ async function redesenhar(imagem, ladoMax) {
 
 // Fotos escolhidas são encolhidas aqui, antes de qualquer envio (custos/ESCALA.md):
 // `arquivo` (1600 px) e `miniatura` (320 px) são o que vai para o banco na Etapa 7.
-// Por enquanto ficam só neste aparelho. Se o navegador não abrir a imagem, fica a original.
+// Com o servidor ligado, sobem ao salvar (dados.js). Se o navegador não abrir a imagem, fica a original.
 export async function lerFotosLocais(e) {
   const arquivos = [...(e.target.files ?? [])].filter((a) => a.type.startsWith('image/'))
   e.target.value = ''

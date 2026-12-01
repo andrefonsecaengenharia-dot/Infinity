@@ -3,6 +3,7 @@ import { Cabecalho, Estados, Folha, Icone, useCarregar, useAviso, Vazio } from '
 import {
   abrirPlanta, apagarEtapaPlanta, apagarMarcacao, apagarPlanta, avancarMarcacao, criarMarcacao, criarPlanta,
   editarMarcacao, editarPlanta, listarPavimentos, listarPlantas, salvarEtapaPlanta,
+  NUVEM,
 } from '../lib/dados.js'
 import { formatarData, hojeISO } from '../lib/datas.js'
 import { formatarNumero } from '../lib/formato.js'
@@ -167,7 +168,7 @@ function SubirPlanta({ aoFechar, aoSalvar }) {
   return (
     <Folha titulo="Subir planta" aoFechar={fechar}>
       <form onSubmit={salvar} noValidate>
-        <p className="sub" style={{ marginTop: 0 }}>A planta fica só neste aparelho até o banco existir e some ao recarregar a página.</p>
+        <p className="sub" style={{ marginTop: 0 }}>{NUVEM ? "A planta vai para o servidor da obra ao salvar (JPG, PNG ou WebP, até 20 MB)." : "Sem o servidor ligado, a planta fica só neste aparelho e some ao recarregar a página."}</p>
         <fieldset className="campo">
           <legend>Imagem da planta</legend>
           {imagem && <img className="gv-previa" src={imagem.url} alt="Prévia da planta escolhida" />}

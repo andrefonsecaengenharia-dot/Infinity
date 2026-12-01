@@ -258,3 +258,10 @@ ${equipe.length ? `<table><thead><tr><th>Nome</th><th>Função</th><th>Empresa</
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Foto: vista da peça no modelo IFC. Valor = m³ produzido × mão de obra por m³.</footer>
 </body></html>`
 }
+
+// Funcionário da obra: nome e função são obrigatórios (a empresa é opcional).
+export function validarFuncionario({ nome, funcao }) {
+  if (String(nome ?? '').trim().length < 3) return 'Escreva o nome do funcionário.'
+  if (!String(funcao ?? '').trim()) return 'Escolha a função.'
+  return null
+}

@@ -49,6 +49,7 @@ function servidorDeMentira() {
       upload: async (c, blob) => { arquivos.set(c, await blob.text()); return { error: null } },
       download: async (c) => ({ data: new Blob([arquivos.get(c)]), error: null }),
       remove: async (cs) => { cs.forEach((c) => arquivos.delete(c)); return { error: null } },
+      createSignedUrls: async (cs) => ({ data: cs.map((c) => ({ path: c, signedUrl: 'https://link.invalid/' + c })), error: null }),
     }),
   }
   s.outroAparelho = (k, mudar) => { const l = linhas.get(k); mudar(l.dados); l.atualizado_em = `v${++relogio}` }
@@ -107,13 +108,36 @@ conferir('IFC que não salvou: avisa, apaga o arquivo e a obra continua com um',
 await dados.carregarDadosDaObra()
 conferir('IFC volta ao abrir a obra', (await dados.obterModeloIfc()).data.elementos.length > 0, true)
 
-// As telas que ainda não gravam no servidor recusam em vez de perder no F5.
-conferir('diário recusa com aviso', (await dados.lancarDiario({ data: '2026-11-30' })).erro, 'Esta parte ainda não grava no servidor. Por enquanto, use o Infinity 4D-5D.')
+// Diário com foto: a foto vai para a pasta, a linha guarda só o caminho; ao abrir vira link.
+// O formato que a tela manda (lerFotosLocais): { nome, url: link blob: }.
+const FOTO = { nome: 'frente.jpg', url: URL.createObjectURL(new Blob(['jpg'], { type: 'image/jpeg' })) }
+const jpgs = () => [...servidor.arquivos.keys()].filter((c) => c.endsWith('.jpg')).length
+const r6 = await dados.lancarDiario({ data: '2026-11-30', fotos: [FOTO] })
+const linhaDiario = servidor.linhas.get('o1|diarios').dados.diarios[0]
+conferir('diário grava, com a foto na pasta da obra', [r6.erro, linhaDiario.fotos[0].url.startsWith('foto:o1/'), jpgs()], [null, true, 1])
+await dados.carregarDadosDaObra()
+conferir('ao abrir a obra, a foto vem como link', (await dados.listarDiarios()).data[0].fotos[0].url.startsWith('https://link.invalid/o1/'), true)
+await dados.lancarDiario({ data: '2026-12-01' })
+conferir('gravar de novo não sobe a mesma foto outra vez', [jpgs(), servidor.linhas.get('o1|diarios').dados.diarios.find((d) => d.data === '2026-11-30').fotos[0].url.startsWith('foto:o1/')], [1, true])
+const gif = { nome: 'x.gif', url: URL.createObjectURL(new Blob(['gif'], { type: 'image/gif' })) }
+const r8 = await dados.lancarDiario({ data: '2026-12-02', fotos: [gif] })
+conferir('imagem GIF: avisa e o diário não fica como salvo', [r8.erro?.includes('JPG, PNG ou WebP'), (await dados.listarDiarios()).data.some((d) => d.data === '2026-12-02')], [true, false])
+
+// Funcionários da obra: cadastro grava e volta; sem nome é recusado; repetido também.
+conferir('funcionário sem nome recusado', (await dados.salvarFuncionario({ nome: '', funcao: 'Pedreiro' })).erro, 'Escreva o nome do funcionário.')
+const r7 = await dados.salvarFuncionario({ nome: 'Fulano de Teste', funcao: 'Armador', empresa: '' })
+conferir('funcionário cadastrado e no servidor', [r7.erro, servidor.linhas.get('o1|funcionarios').dados.funcionarios.some((x) => x.nome === 'Fulano de Teste')], [null, true])
+conferir('o mesmo nome de novo é recusado', (await dados.salvarFuncionario({ nome: 'fulano de teste', funcao: 'Armador' })).erro, 'Fulano de Teste já está cadastrado nesta obra.')
+await dados.carregarDadosDaObra()
+conferir('funcionário volta ao abrir a obra', (await dados.listarFuncionarios()).data.some((x) => x.nome === 'Fulano de Teste'), true)
+
+// Medição de contrato ainda não grava no servidor: recusa em vez de perder no F5.
+conferir('medição recusa com aviso', (await dados.registrarMedicao({})).erro, 'Esta parte ainda não grava no servidor. Por enquanto, use o Infinity 4D-5D.')
 
 // Cada obra só a sua.
 dados.definirObraAtual('o2')
 await dados.carregarDadosDaObra()
-conferir('outra obra não traz nada da primeira', [(await dados.listarExecucaoObra()).data.length, (await dados.obterArquivoIfc()).data], [0, null])
+conferir('outra obra não traz nada da primeira', [(await dados.listarExecucaoObra()).data.length, (await dados.obterArquivoIfc()).data, (await dados.listarDiarios()).data.length, (await dados.listarFuncionarios()).data.length], [0, null, 0, 0])
 
 dados.usarServidorDeTeste(null)
 console.log(`${ok}/${tot} — gravar no servidor`)

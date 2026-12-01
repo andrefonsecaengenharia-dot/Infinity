@@ -689,3 +689,8 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
   .o3d.modo-crono > .o3d-painel { order: 2; }
   .o3d.modo-crono .gat-tabela { height: 45vh; }
 }
+
+/* Aba Cronograma: o que o 3D mostra (executado ou planejado na data). */
+.gat-modo { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 12px; color: var(--tinta-2); }
+.gat-modo button { min-height: 30px; padding: 0 10px; border: 1px solid var(--linha); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--tinta-2); }
+.gat-modo button[aria-pressed=true] { border-color: var(--destaque); color: var(--destaque); background: rgba(46, 230, 104, .08); }

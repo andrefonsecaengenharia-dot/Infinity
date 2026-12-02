@@ -489,10 +489,6 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-painel-peca small { display: block; font-size: 13px; color: var(--tinta-2); }
 .o3d-barra-pct { height: 10px; border-radius: 6px; background: var(--linha); overflow: hidden; }
 .o3d-barra-pct span { display: block; height: 100%; background: var(--acao); }
-@media (min-width: 1100px) {
-  .o3d.com-painel { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; }
-  .o3d-painel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
-}
 .o3d-curva { width: 100%; height: auto; display: block; }
 .o3d-curva .eixo { stroke: var(--linha); stroke-width: 1; }
 .o3d-curva polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
@@ -674,23 +670,29 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-legenda li { display: flex; align-items: center; gap: 6px; }
 .gat-legenda span { width: 16px; height: 16px; border-radius: 3px; }
 
-/* Aba Cronograma: o 3D (e o painel) na metade de cima, o cronograma na metade de baixo. */
-.o3d.modo-crono .visor-3d { height: 48vh; min-height: 260px; }
+/* Aba Cronograma: o cronograma logo embaixo da faixa de ambientes, com a lista rolando dentro. */
 .o3d.modo-crono > .gat { margin-top: 0; }
-.o3d.modo-crono .gat-tabela { height: calc(100vh - 48vh - 230px); min-height: 220px; overflow: auto; }
+.o3d.modo-crono .gat-tabela { overflow: auto; }
 .gat-topo h3 small { font-size: 12px; font-weight: 400; color: var(--tinta-2); }
-@media (min-width: 1100px) {
-  .o3d.modo-crono.com-painel > div:first-child { grid-row: 1; grid-column: 1; }
-  .o3d.modo-crono.com-painel > .o3d-painel { grid-row: 1; grid-column: 2; position: static; max-height: calc(48vh + 56px); }
-  .o3d.modo-crono > .gat { grid-row: 2; grid-column: 1 / -1; }
-}
-@media (max-width: 1099px) {
-  .o3d.modo-crono > .gat { order: 1; } /* no celular, o cronograma logo embaixo do 3D */
-  .o3d.modo-crono > .o3d-painel { order: 2; }
-  .o3d.modo-crono .gat-tabela { height: 45vh; }
-}
 
 /* Aba Cronograma: o que o 3D mostra (executado ou planejado na data). */
 .gat-modo { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 12px; color: var(--tinta-2); }
 .gat-modo button { min-height: 30px; padding: 0 10px; border: 1px solid var(--linha); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--tinta-2); }
 .gat-modo button[aria-pressed=true] { border-color: var(--destaque); color: var(--destaque); background: rgba(46, 230, 104, .08); }
+
+/* Tela do 4D-5D (02/12, pedido do dono): o 3D na largura toda; embaixo dele a faixa de ambientes
+   (Execução %, Cronograma, Medição…) e, depois, o conteúdo do ambiente, também na largura toda. */
+.o3d { grid-template-columns: minmax(0, 1fr); }
+.o3d .visor-3d, .o3d.modo-crono .visor-3d { height: 58vh; min-height: 320px; }
+.o3d-painel { position: static; max-height: none; overflow: visible; }
+.o3d-ambientes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); }
+.o3d-ambientes button { min-height: 40px; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--tinta-2); border: 1px solid transparent; }
+.o3d-ambientes button:hover { color: var(--tinta); background: var(--papel-2); }
+.o3d-ambientes button[aria-selected="true"] { color: var(--destaque); border-color: var(--destaque); background: rgba(46, 230, 104, .08); }
+.o3d.modo-crono .gat-tabela { height: 40vh; min-height: 220px; }
+@media (max-width: 640px) {
+  .o3d .visor-3d, .o3d.modo-crono .visor-3d { height: 55vh; }
+  .o3d-ambientes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .o3d-ambientes::-webkit-scrollbar { display: none; }
+  .o3d-ambientes button { flex: none; }
+}

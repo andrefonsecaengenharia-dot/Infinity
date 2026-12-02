@@ -201,7 +201,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [conferindo, setConferindo] = useState(false)
   const [tarefaFixa, setTarefaFixa] = useState(null) // modo "ligar várias": cada peça tocada entra ou sai desta tarefa
   const [itemFixo, setItemFixo] = useState(null) // modo "ligar peças ao item" do orçamento
-  const [painel, setPainel] = useState(Boolean(data.cronograma?.projeto)) // com cronograma, abre já na Execução %; sem ele, ao tocar numa peça
+  const [painel, setPainel] = useState(true) // o conteúdo do ambiente fica sempre aberto embaixo do 3D
   const painelRef = useRef(null)
   const faixaRef = useRef(null) // faixa "Ligando…" em cima do 3D
   const [importando, setImportando] = useState(false) // janela de importar a planilha orçamentária
@@ -538,7 +538,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   const pesoSel = uidSel ? pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid: uidSel, id: sel.id }) : null
 
   return (
-    <div className={`o3d${painel ? ' com-painel' : ''}${ganttAtiv ? ' modo-crono' : ''}`}>
+    <div className={`o3d${ganttAtiv ? ' modo-crono' : ''}`}>
       <div>
         <div className="o3d-barra">
           <span className="o3d-ferramentas">
@@ -557,7 +557,6 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
-          <button className="o3d-ferr" aria-pressed={painel} onClick={() => { if (!painel && aba === 'ifc') setAba(projeto ? 'acompanhamento' : 'propriedades'); setPainel(!painel) }}>{painel ? 'Fechar painel' : 'Painel 4D/5D'}</button>
         </div>
         <div ref={faixaRef}>
           {modoSel && (
@@ -589,7 +588,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         </div>
         <div className="visor-3d" ref={area}>
           {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
-          {estado === 'pronto' && !sel && !painel && !modoSel && <p className="o3d-dica">Toque numa peça para abrir o painel</p>}
+          {estado === 'pronto' && !sel && !modoSel && <p className="o3d-dica">Toque numa peça para ver os dados dela</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
         <div className="o3d-sel" aria-live="polite">
@@ -606,6 +605,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         </div>
       </div>
 
+      <nav className="o3d-ambientes" role="tablist" aria-label="Ambiente">
+        {Object.entries(ABAS).filter(([id]) => !['integracao', 'simulacao', 'execucao'].includes(id) || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
+      </nav>
+
       {ganttAtiv && (
         <GanttDaAtividade g={ganttAtiv} dia={diaAtiv} uid={uidAtivo} tocando={tocandoAtiv}
           tocar={() => { if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setPinturaCrono('plano'); setTocandoAtiv(!tocandoAtiv) }}
@@ -616,14 +619,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       )}
 
       {painel && (
-      <aside className="cartao o3d-aba o3d-painel" ref={painelRef} aria-label="Painel 4D/5D">
-        <div className="o3d-painel-topo">
-          <p className="rotulo" style={{ margin: 0 }}>Painel 4D/5D</p>
-          <button className="o3d-fechar" aria-label="Fechar o painel" onClick={() => setPainel(false)}>×</button>
-        </div>
-        <div className="o3d-abas" role="tablist">
-          {Object.entries(ABAS).filter(([id]) => !['integracao', 'simulacao', 'execucao'].includes(id) || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
-        </div>
+      <section className="cartao o3d-aba o3d-painel" ref={painelRef} aria-label={ABAS[aba]}>
         {aba === 'execucao' && execCron && (
           <AbaExecucao exec={execCron} projetado={execProj?.obra.projetado ?? null} marcado={pctObra} nomePav={nomePav} nomeTarefa={nomeTarefa}
             ordemAndares={pavimentosEmOrdem(data.modelo.pavimentos).map((p) => p.id)} irParaIntegracao={() => setAba('integracao')} />
@@ -733,7 +729,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               tarefas: tarefasDaPeca(ligacoes, elemento.id).map((uid) => ({ uid, nome: nomeTarefa[uid] ?? '', tarefa: projeto.tarefas.find((x) => x.uid === uid), peso: pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid, id: elemento.id }) })),
             } : null} execProj={execProj} hoje={hoje} tocando={tocando} simular={simular} curva={curva} projeto={projeto} custos={custos} base={data.cronograma.linhaDeBase} semanas={semanas} data={dataProj} setData={setDataEscolhida} custo={custoAteData(data.modelo.elementos, pecas, data.precos, dataProj, custoPeca)} total={orcMod?.total ?? orc.total} />
           : <AbaCronograma orc={orc} meses={meses} mes={mes} setMes={setMes} irParaArquivos={() => setAba('ifc')} />)}
-      </aside>
+      </section>
       )}
       {fichaAberta && sel && !tarefaFixa && !itemFixo && (
         <FichaDaPeca key={sel.id} pecasApp={data.pecasApp} funcionarios={data.funcionarios} execucoes={data.execucoes} sel={sel} elemento={elemento} modelo={data.modelo} precos={data.precos} nomePav={nomePav} projeto={projeto} ligacoes={ligacoes} orcamento={data.orcamentoModelo}

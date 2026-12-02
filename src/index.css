@@ -656,7 +656,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-nome small { font-weight: 400; color: var(--tinta-2); font-size: 11px; }
 .gat-faixa { position: relative; min-height: 38px; }
 .gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; overflow: hidden; min-width: 4px; }
-.gat-feito { display: block; height: 100%; }
+.gat-barra { display: flex; }
+.gat-feito { display: block; height: 100%; flex: none; }
+.gat-pct small { font-weight: 400; color: var(--tinta-2); }
+.gat-acumulado { display: flex; flex-wrap: wrap; gap: 18px; padding: 8px 12px 0; font-size: 13px; color: var(--tinta-2); }
+.gat-acumulado b { font-size: 18px; margin-right: 4px; font-variant-numeric: tabular-nums; }
 .gat-pct { position: absolute; top: 11px; font-size: 11px; font-weight: 700; color: var(--tinta); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .gat-legenda-barra { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--linha); font-size: 12px; }
 .gat-legenda-barra span { width: 14px; height: 10px; }

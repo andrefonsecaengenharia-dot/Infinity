@@ -34,7 +34,7 @@ conferir('pelas peças, pesado pelo custo', execucaoPeloCronograma({ tarefas, li
 // Peça em duas tarefas conta uma vez; % fora de 0–100 e sem % não quebram.
 const dupla = execucaoPeloCronograma({ tarefas: [{ uid: 5, inicio: '2026-11-01', fim: '2026-11-01', pct: 150 }, { uid: 6, inicio: '2026-11-02', fim: '2026-11-02' }], ligacoes: [{ uid: 5, pecas: ['x'] }, { uid: 6, pecas: ['x'] }] })
 conferir('peça em duas tarefas: uma vez no total, feita se uma delas fez', [dupla.obra.pecas, dupla.obra.feitas, dupla.tarefas.map((t) => t.pct)], [1, 1, [100, 0]])
-conferir('sem cronograma: zero, sem erro', execucaoPeloCronograma({ tarefas: [], ligacoes: [] }).obra, { pelasTarefas: 0, pelasPecas: 0, base: 'pecas', valorTotal: null, valorFeito: null, pecas: 0, feitas: 0 })
+conferir('sem cronograma: zero, sem erro', execucaoPeloCronograma({ tarefas: [], ligacoes: [] }).obra, { pelasTarefas: 0, faltaTarefas: 0, pelasPecas: 0, andamentoPecas: 0, faltaPecas: 0, base: 'pecas', valorTotal: null, valorFeito: null, pecas: 0, feitas: 0 })
 conferir('orçamento sem custo nas peças: conta por peça', execucaoPeloCronograma({ tarefas, ligacoes: [{ uid: 2, pecas: ['a', 'b', 'c', 'd'] }], elevacaoDe: (id) => elev[id], pesoDe: () => 0 }).obra.pelasPecas, 50)
 
 // Peças marcadas na obra contam primeiro: o pilar de cima marcado é o feito, não o de baixo.
@@ -44,6 +44,12 @@ conferir('peso da tarefa na obra (pelo prazo): 10, 10 e 20 dias de 40', r.tarefa
 const comValor = execucaoPeloCronograma({ tarefas, ligacoes: [{ uid: 2, pecas: ['a', 'b', 'c', 'd'] }], elevacaoDe: (id) => elev[id], pesoDe: (id) => custo[id] })
 conferir('5D: valor ligado e valor executado', [comValor.obra.valorTotal, comValor.obra.valorFeito, comValor.tarefas[0].valor], [100, 80, 100])
 conferir('sem orçamento: sem valor', [r.obra.valorTotal, r.tarefas[0].valor], [null, null])
+
+// Em andamento: começada na obra e sem término; o que falta para terminar.
+const comAndamento = execucaoPeloCronograma({ tarefas: [{ uid: 2, inicio: '2026-11-01', fim: '2026-11-10', pct: 25 }], ligacoes: [{ uid: 2, pecas: ['a', 'b', 'c', 'd'] }], elevacaoDe: (id) => elev[id], feita: (id) => id === 'c', andamento: (id) => id === 'a' || id === 'c' })
+conferir('peça começada e não feita fica em andamento (a feita não)', [...comAndamento.emAndamento], ['a'])
+conferir('tarefa: 25% feita, 25% em andamento, falta 75%', [comAndamento.tarefas[0].pct, comAndamento.tarefas[0].pctAndamento, comAndamento.tarefas[0].falta], [25, 25, 75])
+conferir('obra: feito, em andamento e o que falta (por peça)', [comAndamento.obra.pelasPecas, comAndamento.obra.andamentoPecas, comAndamento.obra.faltaPecas, comAndamento.obra.faltaTarefas], [25, 25, 75, 75])
 
 // % da tarefa pelas peças marcadas: pelo custo; sem custo, por peça.
 conferir('% pelo custo das peças feitas', pctDasTarefasPelasPecas({ ligacoes: [{ uid: 2, pecas: ['a', 'b', 'c', 'd'] }], uids: [2], feita: (id) => id === 'b', pesoDe: (id) => custo[id] }), { 2: 70 })

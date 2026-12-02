@@ -256,7 +256,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       ligadas: new Set(ligacoes.flatMap((l) => l.pecas)),
       execCron: projeto ? (() => {
         const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
-        return execucaoPeloCronograma({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]) })
+        return execucaoPeloCronograma({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]), andamento: (id) => Boolean(inicioReal[id]) && !fimReal[id] })
       })() : null,
       curva: projeto ? curvaS({ semanas, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, fimReal, hoje }) : null,
       // Executado × projetado até hoje, da obra e de cada tarefa (muda na hora em que se marca uma peça).
@@ -473,7 +473,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' && execCron ? (execCron.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
-      : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
+      : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : execCron?.emAndamento.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'cronograma' && ganttAtiv ? (tarefaDaPecaAtiv[id] ? { cor: CORES_ATIVIDADE[situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv)], opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
@@ -615,7 +615,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           parar={() => { setTocandoAtiv(false); setDataAtiv(ganttAtiv.inicio) }}
           mudarDia={(d) => { setTocandoAtiv(false); setPinturaCrono('plano'); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)}
           pintura={pinturaCrono} mudarPintura={(p) => { setTocandoAtiv(false); setPinturaCrono(p) }}
-          todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)} />
+          todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)}
+          andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execCron?.obra ?? null} />
       )}
 
       {painel && (
@@ -2780,7 +2781,8 @@ function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndar
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
 // A barra de cada tarefa mostra a evolução: a parte executada (o "% feito" do cronograma, que sobe
 // quando as peças são marcadas como concluídas) em verde e o que falta em vermelho.
-function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura }) {
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, obra }) {
+  const pct = (x) => `${Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
   const pos = posicaoNaRegua(g, dia)
   const indice = diasEntre(g.inicio, dia)
   const tabela = useRef(null)
@@ -2809,19 +2811,28 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
         <button aria-pressed={pintura === 'executado'} onClick={() => mudarPintura('executado')}>Executado</button>
         <button aria-pressed={pintura === 'plano'} onClick={() => mudarPintura('plano')}>Planejado na data</button>
       </div>
-      <ul className="gat-legenda gat-legenda-barra"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li><li><span className="gat-legenda-hoje" />Dia da régua</li></ul>
+      {obra && (
+        <div className="gat-acumulado" aria-label="Acumulado da obra">
+          <span><b style={{ color: CORES_4D.concluida }}>{pct(obra.pelasTarefas)}</b> executado</span>
+          <span><b style={{ color: CORES_4D.vinculada }}>{pct(obra.andamentoPecas)}</b> em andamento</span>
+          <span><b style={{ color: CORES_4D.atrasada }}>{pct(obra.faltaTarefas)}</b> falta para terminar</span>
+        </div>
+      )}
+      <ul className="gat-legenda gat-legenda-barra"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.vinculada }} />Em andamento</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li><li><span className="gat-legenda-hoje" />Dia da régua</li></ul>
       <div className="gat-tabela" ref={tabela}>
         <div className="gat-cab"><span /><span className="gat-cab-dias">{g.colunas.map((c) => <span key={c.rotulo} style={{ width: `${c.largura}%` }}><b>{c.rotulo}</b><small>{c.data}</small></span>)}</span></div>
         {g.linhas.map((x) => {
           const feito = Math.min(100, Math.max(0, x.pct))
+          const andando = Math.min(100 - feito, andamentoDe[x.uid] ?? 0)
           return (
             <button key={x.uid} className="gat-linha" aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
               <span className="gat-nome">{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
               <span className="gat-faixa">
                 <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_4D.atrasada }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>
                   <span className="gat-feito" style={{ width: `${feito}%`, background: CORES_4D.concluida }} />
+                  <span className="gat-feito" style={{ width: `${andando}%`, background: CORES_4D.vinculada }} />
                 </span>
-                <span className="gat-pct" style={{ left: `calc(${x.esquerda + x.largura}% + 6px)` }}>{feito}%</span>
+                <span className="gat-pct" style={{ left: `calc(${x.esquerda + x.largura}% + 6px)` }}>{feito}%{feito < 100 ? <small> · falta {100 - feito}%</small> : null}</span>
                 <span className="gat-hoje" style={{ left: `${pos}%` }} />
               </span>
             </button>
@@ -2850,7 +2861,7 @@ function AtividadeSelecionada({ linha, grupo, dia, pecas, pintura }) {
       </ul>
       {pintura === 'plano'
         ? <ul className="gat-legenda">{Object.entries(NOME).map(([k, n]) => <li key={k}><span style={{ background: CORES_ATIVIDADE[k] }} />{n}</li>)}</ul>
-        : <ul className="gat-legenda"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li></ul>}
+        : <ul className="gat-legenda"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.vinculada }} />Em andamento</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li></ul>}
     </div>
   )
 }

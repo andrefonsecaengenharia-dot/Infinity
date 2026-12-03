@@ -216,9 +216,18 @@ export async function importarIfc(texto, arquivo, { acrescentar = false } = {}) 
   const id = `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
   let caminho = null
   if (nuvem()) {
-    caminho = `${obra}/${id}-${Date.now()}.ifc`
-    const { error } = await servidor.storage.from('ifc').upload(caminho, new Blob([texto], { type: 'application/octet-stream' }), { cacheControl: '31536000' })
-    if (error) return falha(/exceeded|too large|maximum/i.test(error.message) ? 'O IFC passa de 50 MB, o limite do servidor no plano gratuito. Exporte por disciplina ou por pavimento.' : `Não deu para guardar o IFC no servidor: ${error.message}`)
+    // O IFC sobe comprimido (gzip): texto de IFC encolhe umas 5 vezes, e o servidor gratuito aceita
+    // no máximo 50 MB por arquivo (um IFC de 120 MB vira uns 20 MB).
+    caminho = `${obra}/${id}-${Date.now()}.ifc.gz`
+    let corpo
+    try {
+      corpo = await comprimir(texto)
+    } catch {
+      return falha('Este navegador não conseguiu preparar o IFC para enviar (navegador antigo ou sem memória). Tente no computador, com o Chrome ou o Edge atualizado.')
+    }
+    if (corpo.size > LIMITE_ARQUIVO) return falha(`O IFC tem ${Math.round(texto.length / 1e6)} MB e, mesmo comprimido, passa de 50 MB, o limite do servidor no plano gratuito. Exporte por disciplina ou por pavimento.`)
+    const { error } = await servidor.storage.from('ifc').upload(caminho, corpo, { cacheControl: '31536000', contentType: 'application/gzip' })
+    if (error) return falha(/exceeded|too large|maximum/i.test(error.message) ? 'O IFC passa de 50 MB mesmo comprimido, o limite do servidor no plano gratuito. Exporte por disciplina ou por pavimento.' : `Não deu para guardar o IFC no servidor: ${error.message}`)
   }
   if (caminho) await guardarNoAparelho(caminho, texto)
   ifcsDaObra[obra] = [...lista, { id, arquivo, disciplina: adivinharDisciplina(arquivo, modelo), texto, modelo, caminho }]
@@ -230,6 +239,10 @@ export async function importarIfc(texto, arquivo, { acrescentar = false } = {}) 
 }
 
 // Arquivo que sobrar por falha aqui só ocupa espaço (nenhuma linha aponta para ele).
+const LIMITE_ARQUIVO = 50 * 1024 * 1024
+const comprimir = (texto) => new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
+const descomprimir = (blob) => new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+
 async function apagarArquivos(ifcs) {
   const caminhos = ifcs.map((m) => m.caminho).filter(Boolean)
   for (const c of caminhos) await apagarDoAparelho(c)
@@ -1521,7 +1534,7 @@ export async function carregarDadosDaObra() {
       if (texto == null) {
         const { data: arquivo, error: e } = await servidor.storage.from('ifc').download(m.caminho)
         if (e) return falha(`Não deu para baixar o IFC "${m.arquivo}": ${e.message}`)
-        texto = await arquivo.text()
+        texto = m.caminho.endsWith('.gz') ? await descomprimir(arquivo) : await arquivo.text() // os antigos subiram sem compressão
         await guardarNoAparelho(m.caminho, texto)
       }
       lista.push({ ...m, texto, modelo: lerIfc(texto) })

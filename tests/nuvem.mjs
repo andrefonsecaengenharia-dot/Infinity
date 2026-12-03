@@ -46,8 +46,8 @@ function servidorDeMentira() {
   s.from = () => ({ select: () => consulta('select'), insert: (v) => consulta('insert', v), update: (v) => consulta('update', v), delete: () => consulta('delete') })
   s.storage = {
     from: () => ({
-      upload: async (c, blob) => { arquivos.set(c, await blob.text()); return { error: null } },
-      download: async (c) => ({ data: new Blob([arquivos.get(c)]), error: null }),
+      upload: async (c, blob) => { arquivos.set(c, blob); return { error: null } }, // guarda o arquivo como veio (o IFC vai comprimido)
+      download: async (c) => ({ data: arquivos.get(c), error: null }),
       remove: async (cs) => { cs.forEach((c) => arquivos.delete(c)); return { error: null } },
       createSignedUrls: async (cs) => ({ data: cs.map((c) => ({ path: c, signedUrl: 'https://link.invalid/' + c })), error: null }),
     }),
@@ -100,7 +100,8 @@ conferir('salvar de novo cria um só', servidor.linhas.get('o1|concretagens').da
 // IFC: o arquivo vai para a pasta da obra e volta ao abrir a obra.
 const ifc = readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8')
 const r4 = await dados.importarIfc(ifc, 'exemplo.ifc')
-conferir('IFC: guardado na pasta da obra', [r4.erro, servidor.arquivos.size, [...servidor.arquivos.keys()][0].startsWith('o1/m1-')], [null, 1, true])
+const subido = [...servidor.arquivos.entries()][0]
+conferir('IFC: guardado comprimido na pasta da obra', [r4.erro, servidor.arquivos.size, subido[0].startsWith('o1/m1-') && subido[0].endsWith('.ifc.gz'), subido[1].size < ifc.length / 2], [null, 1, true, true])
 servidor.falhar = true
 const r5 = await dados.importarIfc(ifc, 'outro.ifc', { acrescentar: true })
 servidor.falhar = false

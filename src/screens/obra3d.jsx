@@ -473,7 +473,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' && execCron ? (execCron.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
-      : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : execCron?.emAndamento.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
+      : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
+        : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
+        : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 0.5 } // toda peça da obra ainda não executada fica vermelha
+        : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'cronograma' && ganttAtiv ? (tarefaDaPecaAtiv[id] ? { cor: CORES_ATIVIDADE[situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv)], opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)

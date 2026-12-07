@@ -1,5 +1,5 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
-import { janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 import { CORES_4D } from '../src/lib/project.js'
 
 let ok = 0
@@ -74,5 +74,12 @@ conferir('real: começada sem término fica em construção (meio cheia)', [situ
 conferir('real: só término aparece pronta naquele dia', [situacaoNaSimulacao(jr.d, D('2026-12-04')).estado, situacaoNaSimulacao(jr.d, D('2026-12-06')).estado], ['futura', 'pronta'])
 conferir('real: início depois do término vale o término', jr.c, { de: D('2026-12-08'), ate: D('2026-12-09') })
 conferir('real: sem marca não tem janela', [jr.e, Object.keys(janelasReais({})).length], [undefined, 0])
+// Andares pelo cronograma: "Laje G1" › tarefas; pelo nome do andar ou, sem casar, pela ordem.
+const tarefasN = [{ uid: 1, nome: 'Laje G0', resumo: true, acima: [], inicio: '2027-01-01', fim: '2027-01-20' }, { uid: 2, nome: 'Pilares', acima: ['Laje G0'], inicio: '2027-01-01', fim: '2027-01-05' }, { uid: 3, nome: 'Concretagem', acima: ['Laje G0'], inicio: '2027-01-15', fim: '2027-01-20' }, { uid: 4, nome: 'Concretagem', acima: ['Laje G1'], inicio: '2027-02-01', fim: '2027-02-10' }]
+const porNome = janelasDosAndares({ tarefas: tarefasN, pavimentos: [{ id: 'a', nome: 'G1', elevacao: 3 }, { id: 'b', nome: 'G0', elevacao: 0 }] })
+conferir('andar pelo nome: G0 do 1º início ao último término', [porNome.modo, porNome.janelas.b, porNome.janelas.a], ['nome', { de: D('2027-01-01'), ate: D('2027-01-21') }, { de: D('2027-02-01'), ate: D('2027-02-11') }])
+const porOrdem = janelasDosAndares({ tarefas: tarefasN, pavimentos: [{ id: 'x', nome: 'Pavimento Garagem Superior', elevacao: 3 }, { id: 'y', nome: 'Pavimento Garagem Inferior', elevacao: 0 }, { id: 'z', nome: 'Cobertura', elevacao: 6 }] })
+conferir('sem casar o nome: pela ordem, de baixo para cima', [porOrdem.modo, porOrdem.janelas.y?.de, porOrdem.janelas.x?.de, porOrdem.janelas.z], ['nome', D('2027-01-01'), D('2027-02-01'), undefined].map((v, i) => (i === 0 ? 'ordem' : v)))
+conferir('sem nível no cronograma: nada', janelasDosAndares({ tarefas: [{ uid: 1, nome: 'Pintura', acima: [], inicio: '2027-01-01', fim: '2027-01-02' }], pavimentos: [{ id: 'a', nome: 'X' }] }), { janelas: {}, modo: null })
 console.log(`${ok}/${tot} — simulação do canteiro`)
 process.exit(ok === tot ? 0 : 1)

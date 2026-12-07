@@ -6,7 +6,7 @@ import {
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma } from '../lib/execucaoCronograma.js'
-import { janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
@@ -362,14 +362,22 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (!projeto) return null
     const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
     const real = simModo === 'real'
-    const janelas = real ? janelasReais({ inicioReal, fimReal }) : janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
+    const andares = janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos })
+    let janelas
+    if (real) janelas = janelasReais({ inicioReal, fimReal })
+    else {
+      // Planejado: o andar inteiro (todas as peças dele) aparece quando o nível começa e fica verde quando termina;
+      // a peça ligada a uma tarefa segue a janela da tarefa.
+      janelas = janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
+      for (const e of data.modelo.elementos) if (!janelas[e.id] && andares.janelas[e.pavimentoId]) janelas[e.id] = andares.janelas[e.pavimentoId]
+    }
     const caminhoes = (data.concretagens ?? []).filter((c) => c.data && c.chegada)
     // Executado: do primeiro dia marcado até hoje. Planejado: do início ao fim do cronograma.
     const datas = (real ? [...Object.values(inicioReal), ...Object.values(fimReal), ...caminhoes.map((c) => c.data)].filter((d) => d <= hoje).concat(hoje)
       : [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)]).sort()
     const idDoGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
     const instantes = datas.length && (!real || Object.keys(janelas).length) ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : []
-    return { janelas, caminhoes, idDoGuid, real, instantes }
+    return { janelas, caminhoes, idDoGuid, real, instantes, modoAndares: andares.modo, andaresLigados: Object.keys(andares.janelas).length }
   }, [base, simModo])
   const instanteSim = sim?.instantes[Math.min(simIdx, sim.instantes.length - 1)] ?? null
   const tSim = instanteSim?.t ?? 0
@@ -2655,7 +2663,10 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
   return (
     <div className="sim">
       {escolherModo}
-      <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece no dia do início, fica pronta no término.' : 'A torre cresce na ordem do cronograma: cada peça aparece quando a tarefa dela começa.'}</p>
+      <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece amarela no dia do início e fica verde no término.'
+        : sim.modoAndares === 'ordem' ? `Os andares aparecem na ordem do cronograma (${sim.andaresLigados} andares, de baixo para cima: o nível que começa primeiro é o andar mais baixo). Amarelo em execução, verde concluído.`
+        : sim.modoAndares === 'nome' ? `Cada andar (${sim.andaresLigados} ligados pelo nome) aparece amarelo quando o nível começa no cronograma e fica verde quando termina.`
+        : 'A torre cresce na ordem do cronograma: cada peça aparece quando a tarefa dela começa.'}</p>
       <p className="sim-data" aria-live="polite">{rotuloDoInstante(atual.t, atual.hora)}</p>
       <input type="range" min={0} max={sim.instantes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} aria-label="Data da simulação" className="sim-regua" />
       <div className="sim-controles">

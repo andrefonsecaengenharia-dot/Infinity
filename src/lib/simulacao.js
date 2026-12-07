@@ -2,7 +2,7 @@
 // do cronograma, as pilhas de material chegam e acabam, e os caminhões do concreto entram pelo
 // portão, ficam na peça e saem. Puras: sem React, sem 3D, sem banco. O tempo é um número de dias
 // (dia inteiro = 00:00 daquele dia; 0,5 = meio-dia), para dias e horas caberem na mesma régua.
-import { CORES_4D } from './project.js'
+import { CORES_4D, pavimentoCitado } from './project.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -55,6 +55,28 @@ export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
     })
   }
   return janelas
+}
+
+// Janela de cada andar pelo cronograma: as tarefas que citam o nível (no nome ou no resumo acima,
+// "Laje G1" › "Concretagem") vão do primeiro início ao último término. O andar do IFC acha o seu
+// nível pelo nome ("G1", "PAV. L5"); se nenhum casar, pela ordem: o nível que começa primeiro é o
+// andar mais baixo, e assim por diante. → { janelas: { pavimentoId: { de, ate } }, modo: 'nome' | 'ordem' | null }
+export function janelasDosAndares({ tarefas, pavimentos }) {
+  const niveis = {}
+  for (const x of tarefas) {
+    if (x.resumo || !DATA.test(x.inicio ?? '') || !DATA.test(x.fim ?? '')) continue
+    const cod = [x.nome, ...[...(x.acima ?? [])].reverse()].map(pavimentoCitado).find(Boolean)
+    if (!cod) continue
+    const j = (niveis[cod] ??= { de: Infinity, ate: -Infinity })
+    j.de = Math.min(j.de, diaNum(x.inicio)); j.ate = Math.max(j.ate, diaNum(x.fim) + 1)
+  }
+  const janelas = {}
+  for (const p of pavimentos) { const c = pavimentoCitado(p.nome); if (c && niveis[c]) janelas[p.id] = niveis[c] }
+  if (Object.keys(janelas).length) return { janelas, modo: 'nome' }
+  const ordemNiveis = Object.values(niveis).sort((a, b) => a.de - b.de)
+  const ordemPavs = [...pavimentos].sort((a, b) => (a.elevacao ?? 0) - (b.elevacao ?? 0))
+  ordemPavs.forEach((p, i) => { if (ordemNiveis[i]) janelas[p.id] = ordemNiveis[i] })
+  return { janelas, modo: ordemNiveis.length ? 'ordem' : null }
 }
 
 // Janelas pelo que foi feito na obra (Acompanhamento/Medição): a peça aparece no dia em que

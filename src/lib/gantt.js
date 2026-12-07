@@ -40,7 +40,8 @@ export const resumoDoGantt = (obra) => ({ evolucao: obra.executado, previsto: ob
 // ── Gantt da atividade (peça tocada na aba Cronograma) ──
 // As tarefas do mesmo grupo da atividade escolhida (no máximo maxLinhas, com ela no meio), numa
 // régua de dias (semanas acima de 21 dias, meses acima de 14 semanas), para ver a sequência e tocar a simulação.
-export const CORES_ATIVIDADE = { planejada: '#BFC6C2', execucao: '#3DDC6C', concluida: '#0E6B35' }
+// Executado em verde forte (o mesmo do 4D), em execução amarelo: no fundo escuro do 3D os dois aparecem bem.
+export const CORES_ATIVIDADE = { planejada: '#BFC6C2', execucao: '#F5C518', concluida: '#3BDC6C' }
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 

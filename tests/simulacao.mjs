@@ -1,5 +1,6 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
 import { janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { CORES_4D } from '../src/lib/project.js'
 
 let ok = 0
 let tot = 0
@@ -23,7 +24,7 @@ conferir('resumo não anima', j.x, undefined)
 conferir('futura', situacaoNaSimulacao(j.a, D('2026-12-02')).estado, 'futura')
 conferir('em construção no meio do dia dela', situacaoNaSimulacao(j.a, D('2026-12-03', '12:00')), { estado: 'construindo', f: 0.5 })
 conferir('pronta depois do fim', situacaoNaSimulacao(j.a, D('2026-12-05')).estado, 'pronta')
-conferir('pronta volta à cor do modelo', estiloNaSimulacao({ estado: 'pronta', f: 1 }), null)
+conferir('executada fica verde', estiloNaSimulacao({ estado: 'pronta', f: 1 }), { cor: CORES_4D.concluida, opacidade: 1 })
 conferir('em construção em laranja, ficando sólida', estiloNaSimulacao({ estado: 'construindo', f: 1 }).opacidade, 1)
 const j2 = janelasDasPecas({ tarefas: [...tarefas, { uid: 3, inicio: '2026-12-10', fim: '2026-12-11' }], ligacoes: [{ uid: 1, pecas: ['a'] }, { uid: 3, pecas: ['a'] }] })
 conferir('peça em duas tarefas: do primeiro início ao último fim', [j2.a.de, j2.a.ate].map((x) => dataDoNum(x)), ['2026-12-01', '2026-12-12'])

@@ -79,13 +79,13 @@ export function situacaoNaSimulacao(janela, t) {
   return { estado: 'construindo', f: Number.isFinite(janela.ate) ? (t - janela.de) / (janela.ate - janela.de) : 0.5 } // sem término: meio cheia
 }
 
-// Como a peça aparece: futura não aparece, em construção vai do laranja transparente ao cheio,
-// pronta volta à cor do modelo (null). Sem tarefa fica bem apagada.
+// Como a peça aparece: futura não aparece, em construção vai do amarelo transparente ao cheio,
+// executada fica verde. Sem tarefa fica quase invisível (só o contorno do prédio).
 export function estiloNaSimulacao({ estado, f }) {
-  if (estado === 'sem') return { cor: '#55625B', opacidade: 0.1 }
+  if (estado === 'sem') return { cor: '#55625B', opacidade: 0.05 }
   if (estado === 'futura') return { cor: '#9AA5A0', opacidade: 0 } // ainda não existe: não aparece
-  if (estado === 'construindo') return { cor: CORES_4D.andamento, opacidade: Math.round((0.35 + 0.65 * f) * 20) / 20 }
-  return null
+  if (estado === 'construindo') return { cor: CORES_4D.vinculada, opacidade: Math.round((0.35 + 0.65 * f) * 20) / 20 }
+  return { cor: CORES_4D.concluida, opacidade: 1 }
 }
 
 // Material do canteiro: entregas ({ data, quantidade }) e consumo ao longo de uma tarefa

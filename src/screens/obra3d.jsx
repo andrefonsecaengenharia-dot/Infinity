@@ -482,8 +482,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
         : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 0.5 } // toda peça da obra ainda não executada fica vermelha
         : { cor: '#55625B', opacidade: 0.1 })
-      : aba === 'cronograma' && ganttAtiv ? (() => { // o prédio cresce com a régua: o que ainda não começou quase some
-        const s = tarefaDaPecaAtiv[id] ? situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv) : null
+      : aba === 'cronograma' && ganttAtiv ? (() => { // o prédio cresce com a régua: executado verde, em execução amarelo, o resto some
+        // o que foi marcado na obra (término/início até o dia da régua) ganha do plano
+        const s = fimReal[id] && fimReal[id] <= diaAtiv ? 'concluida' : inicioReal[id] && inicioReal[id] <= diaAtiv ? 'execucao'
+          : tarefaDaPecaAtiv[id] ? situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv) : null
         return !s ? { cor: '#55625B', opacidade: 0.05 } : s === 'planejada' ? { cor: CORES_ATIVIDADE.planejada, opacidade: 0.06 } : { cor: CORES_ATIVIDADE[s], opacidade: 1 }
       })()
       : projeto && aba === 'cronograma'
@@ -2667,8 +2669,8 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
         </label>
       </div>
       <ul className="o3d-contagem">
-        <li><span className="cor-data" style={{ background: CORES_4D.andamento }} />Em construção<b>{conta.construindo}</b></li>
-        <li><span className="cor-data" style={{ background: '#C9D0CC' }} />Prontas<b>{conta.pronta}</b></li>
+        <li><span className="cor-data" style={{ background: CORES_4D.concluida }} />Executadas<b>{conta.pronta}</b></li>
+        <li><span className="cor-data" style={{ background: CORES_4D.vinculada }} />Em execução<b>{conta.construindo}</b></li>
         <li><span className="cor-data" style={{ background: '#55625B' }} />Ainda vêm<b>{conta.futura}</b></li>
       </ul>
 
@@ -2866,7 +2868,7 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
 function AtividadeSelecionada({ linha, grupo, dia, pecas, pintura }) {
   if (!linha) return null
   const s = situacaoDaAtividade(linha, dia)
-  const NOME = { planejada: 'Planejado', execucao: 'Em execução', concluida: 'Concluído' }
+  const NOME = { planejada: 'Ainda não começou (escondido)', execucao: 'Em execução', concluida: 'Executado' }
   return (
     <div className="gat-ativ">
       <p className="rotulo" style={{ margin: 0 }}>Atividade selecionada</p>

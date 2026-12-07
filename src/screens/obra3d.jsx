@@ -362,7 +362,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (!projeto) return null
     const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
     const real = simModo === 'real'
-    const andares = janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos })
+    const comPeca = new Set(data.modelo.elementos.map((e) => e.pavimentoId))
+    const andares = janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos.filter((p) => comPeca.has(p.id)) })
     let janelas
     if (real) janelas = janelasReais({ inicioReal, fimReal })
     else {

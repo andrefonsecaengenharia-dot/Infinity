@@ -79,7 +79,14 @@ const tarefasN = [{ uid: 1, nome: 'Laje G0', resumo: true, acima: [], inicio: '2
 const porNome = janelasDosAndares({ tarefas: tarefasN, pavimentos: [{ id: 'a', nome: 'G1', elevacao: 3 }, { id: 'b', nome: 'G0', elevacao: 0 }] })
 conferir('andar pelo nome: G0 do 1º início ao último término', [porNome.modo, porNome.janelas.b, porNome.janelas.a], ['nome', { de: D('2027-01-01'), ate: D('2027-01-21') }, { de: D('2027-02-01'), ate: D('2027-02-11') }])
 const porOrdem = janelasDosAndares({ tarefas: tarefasN, pavimentos: [{ id: 'x', nome: 'Pavimento Garagem Superior', elevacao: 3 }, { id: 'y', nome: 'Pavimento Garagem Inferior', elevacao: 0 }, { id: 'z', nome: 'Cobertura', elevacao: 6 }] })
-conferir('sem casar o nome: pela ordem, de baixo para cima', [porOrdem.modo, porOrdem.janelas.y?.de, porOrdem.janelas.x?.de, porOrdem.janelas.z], ['nome', D('2027-01-01'), D('2027-02-01'), undefined].map((v, i) => (i === 0 ? 'ordem' : v)))
+conferir('sem casar o nome: pela ordem; o topo recebe o último nível (nenhum andar fica de fora)', [porOrdem.modo, porOrdem.janelas.y?.de, porOrdem.janelas.x?.de, porOrdem.janelas.z?.de], ['ordem', D('2027-01-01'), D('2027-02-01'), D('2027-02-01')])
+{
+  // Cronograma com 3 níveis; IFC com 6 andares (dois por nível) e só alguns casando pelo nome.
+  const tr = ['G0', 'G1', 'L2'].map((c, i) => ({ uid: i + 1, nome: 'Concretagem', acima: ['Laje ' + c], inicio: `2027-0${i + 1}-01`, fim: `2027-0${i + 1}-10` }))
+  const pavs = [{ id: 'a', nome: 'G0', elevacao: 0 }, { id: 'b', nome: 'G0 piso', elevacao: 0.5 }, { id: 'c', nome: 'G1', elevacao: 3 }, { id: 'd', nome: 'TIP-12-33-022', elevacao: 3.5 }, { id: 'e', nome: 'TIP-13-36-022', elevacao: 6 }, { id: 'f', nome: 'Barrilete', elevacao: 6.5 }]
+  const j = janelasDosAndares({ tarefas: tr, pavimentos: pavs })
+  conferir('nome casando só em parte: todos os 6 andares entram, em ordem, até o topo', [j.modo, pavs.map((p) => dataDoNum(j.janelas[p.id].de))], ['ordem', ['2027-01-01', '2027-01-01', '2027-02-01', '2027-02-01', '2027-03-01', '2027-03-01']])
+}
 conferir('sem nível no cronograma: nada', janelasDosAndares({ tarefas: [{ uid: 1, nome: 'Pintura', acima: [], inicio: '2027-01-01', fim: '2027-01-02' }], pavimentos: [{ id: 'a', nome: 'X' }] }), { janelas: {}, modo: null })
 conferir('peça sem tarefa nem andar não aparece (nada de torre fantasma no 1º dia)', estiloNaSimulacao({ estado: 'sem', f: 0 }).opacidade, 0)
 console.log(`${ok}/${tot} — simulação do canteiro`)

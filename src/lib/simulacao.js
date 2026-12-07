@@ -58,9 +58,11 @@ export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
 }
 
 // Janela de cada andar pelo cronograma: as tarefas que citam o nível (no nome ou no resumo acima,
-// "Laje G1" › "Concretagem") vão do primeiro início ao último término. O andar do IFC acha o seu
-// nível pelo nome ("G1", "PAV. L5"); se nenhum casar, pela ordem: o nível que começa primeiro é o
-// andar mais baixo, e assim por diante. → { janelas: { pavimentoId: { de, ate } }, modo: 'nome' | 'ordem' | null }
+// "Laje G1" › "Concretagem") vão do primeiro início ao último término. Se TODO andar do IFC acha o
+// seu nível pelo nome ("G1", "PAV. L5"), vale o nome. Senão, pela ordem, espalhando os níveis por
+// todos os andares de baixo para cima (o 1º nível no andar mais baixo, o último no topo): com mais
+// andares no IFC que níveis no cronograma (Revit + TQS, níveis intermediários), nenhum andar fica de
+// fora. Passe só os andares que têm peça. → { janelas: { pavimentoId: { de, ate } }, modo: 'nome' | 'ordem' | null }
 export function janelasDosAndares({ tarefas, pavimentos }) {
   const niveis = {}
   for (const x of tarefas) {
@@ -72,11 +74,15 @@ export function janelasDosAndares({ tarefas, pavimentos }) {
   }
   const janelas = {}
   for (const p of pavimentos) { const c = pavimentoCitado(p.nome); if (c && niveis[c]) janelas[p.id] = niveis[c] }
-  if (Object.keys(janelas).length) return { janelas, modo: 'nome' }
+  if (pavimentos.length && Object.keys(janelas).length === pavimentos.length) return { janelas, modo: 'nome' }
   const ordemNiveis = Object.values(niveis).sort((a, b) => a.de - b.de)
+  if (!ordemNiveis.length) return { janelas: {}, modo: null }
   const ordemPavs = [...pavimentos].sort((a, b) => (a.elevacao ?? 0) - (b.elevacao ?? 0))
-  ordemPavs.forEach((p, i) => { if (ordemNiveis[i]) janelas[p.id] = ordemNiveis[i] })
-  return { janelas, modo: ordemNiveis.length ? 'ordem' : null }
+  const n = ordemNiveis.length
+  const m = ordemPavs.length
+  const porOrdem = {}
+  ordemPavs.forEach((p, i) => { porOrdem[p.id] = ordemNiveis[m === 1 ? 0 : Math.round((i * (n - 1)) / (m - 1))] })
+  return { janelas: porOrdem, modo: 'ordem' }
 }
 
 // Janelas pelo que foi feito na obra (Acompanhamento/Medição): a peça aparece no dia em que

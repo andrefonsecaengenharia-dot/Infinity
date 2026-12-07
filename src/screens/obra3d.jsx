@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, importarProject, listarFrentes,
+  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
@@ -75,6 +75,13 @@ export function Obra3D({ goto }) {
     acrescentarIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name, { acrescentar: true })), (m) => { avisar(`IFC acrescentado: agora são ${m.modelos.length} arquivos`); setVersao((v) => v + 1) })),
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
     removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => { avisar('Arquivo tirado da obra'); setVersao((v) => v + 1) }),
+    // Começar a obra do zero: pede para digitar ZERAR (apaga de verdade, sem volta).
+    zerar: () => {
+      const resposta = window.prompt('Isto apaga desta obra os IFCs, o cronograma, as peças marcadas, as medições da MDO, o concreto, o orçamento pelo modelo e o canteiro. Não tem volta. Diário, pendências, FVS, plantas e funcionários ficam.\n\nPara confirmar, digite ZERAR:')
+      if (resposta == null) return
+      if (resposta.trim().toUpperCase() !== 'ZERAR') return avisar('Nada foi apagado: para zerar, digite ZERAR.')
+      ler(zerarObra4D(), () => { avisar('Obra zerada: carregue o IFC e o cronograma da obra real'); setVersao((v) => v + 1) })
+    },
     escolherProject: (e) => escolher(e, EXT_CRONOGRAMA, (a) => ler(/\.pdf$/i.test(a.name) ? lerCronogramaPdf(a) : /\.csv$/i.test(a.name) ? lerTextoCsv(a).then((t) => importarCronogramaCsv(t, a.name)) : a.text().then((t) => importarProject(t, a.name)), aoLerProject)),
     exemploPdf: () => ler(fetch('/exemplo-cronograma.pdf').then((r) => r.blob()).then((b) => lerCronogramaPdf(new File([b], 'exemplo-cronograma.pdf (fictício)'))), aoLerProject),
     exemploProject: () => ler(carregarProjectExemplo(), aoLerProject),
@@ -1926,6 +1933,12 @@ function AbaArquivos({ escondidos, alternar, modelo, cronograma, ligacao, carga,
           <CarregarCronograma carga={carga} />
         </>
       )}
+
+      <p className="rotulo" style={{ marginTop: 32 }}>Começar a obra do zero</p>
+      <p className="sub" style={{ marginTop: 4 }}>Apaga os IFCs, o cronograma e tudo o que foi marcado no 4D-5D desta obra (execução, medições, concreto, orçamento, canteiro), para começar com os arquivos da obra real. Diário, pendências, FVS, plantas e funcionários ficam.</p>
+      <div className="o3d-carregar" style={{ justifyContent: 'flex-start' }}>
+        <button className="btn leve perigo" onClick={carga.zerar} disabled={carga.lendo}>Começar a obra do zero</button>
+      </div>
     </>
   )
 }

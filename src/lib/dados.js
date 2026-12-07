@@ -277,6 +277,32 @@ export async function removerIfc(id) {
   return r
 }
 
+// Começar a obra do zero no 4D-5D: tira os IFCs (e os arquivos da pasta), o cronograma, as marcas de
+// execução, medições da MDO, concreto, orçamento pelo modelo, preços, parâmetros das peças e o canteiro.
+// Diário, pendências, FVS, plantas e funcionários ficam. Um assunto por vez; o que falhar volta ao do
+// servidor e o erro é devolvido (os que já foram ficam apagados: é só apertar de novo).
+const ASSUNTOS_DO_4D = ['cronograma', 'execucao_obra', 'execucoes_mdo', 'concretagens', 'orcamento_modelo', 'precos', 'pecas_app', 'canteiro']
+export async function zerarObra4D() {
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const obra = obraAtualId
+  for (const chave of ASSUNTOS_DO_4D) {
+    if (GUARDAS[chave].ler(obra) == null) continue
+    GUARDAS[chave].por(obra, null)
+    const r = await salvo(chave, null, obra)
+    if (r.erro) return r
+  }
+  const anteriores = ifcsDaObra[obra] ?? []
+  if (anteriores.length) {
+    ifcsDaObra[obra] = []
+    delete juntados[obra]
+    const r = await salvo('ifcs', null, obra)
+    if (r.erro) return r
+    if (nuvem()) await apagarArquivos(anteriores)
+  }
+  return ok(true)
+}
+
 export async function carregarIfcExemplo() {
   try {
     const resposta = await fetch('/exemplo.ifc')

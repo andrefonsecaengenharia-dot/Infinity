@@ -172,6 +172,13 @@ conferir('canteiro no servidor (portão só x e z, material com id)', [r9.erro, 
 await dados.carregarDadosDaObra()
 conferir('canteiro volta ao abrir a obra', (await dados.obterCanteiro()).data.materiais[0].nome, 'Aço')
 
+// Começar a obra do zero: o 4D-5D sai do servidor (e o IFC da pasta); diário e funcionários ficam.
+const rz = await dados.zerarObra4D()
+const chavesFicam = [...servidor.linhas.keys()].filter((k) => k.startsWith('o1|')).sort()
+conferir('zerar: IFC, cronograma, marcas, concreto, preços e canteiro saem; diário e funcionários ficam', [rz.erro, chavesFicam, [...servidor.arquivos.keys()].filter((c) => c.includes('.ifc')).length], [null, ['o1|diarios', 'o1|funcionarios'], 0])
+await dados.carregarDadosDaObra()
+conferir('zerar: ao abrir de novo, a obra está vazia no 4D-5D', [(await dados.obterArquivoIfc()).data, (await dados.listarExecucaoObra()).data.length, (await dados.listarDiarios()).data.length > 0], [null, 0, true])
+
 // Cada obra só a sua.
 dados.definirObraAtual('o2')
 await dados.carregarDadosDaObra()

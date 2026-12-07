@@ -72,7 +72,6 @@ export function Obra3D({ goto }) {
     escolherIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name)), aoLerIfc)),
     exemploIfc: () => ler(carregarIfcExemplo(), aoLerIfc),
     // Junta mais um IFC aos da obra (ex.: a estrutura do TQS ao modelo do Revit).
-    acrescentarIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name, { acrescentar: true })), (m) => { avisar(`IFC acrescentado: agora são ${m.modelos.length} arquivos`); setVersao((v) => v + 1) })),
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
     removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => { avisar('Arquivo tirado da obra'); setVersao((v) => v + 1) }),
     // Começar a obra do zero: pede para digitar ZERAR (apaga de verdade, sem volta).
@@ -1895,17 +1894,6 @@ function ListaDeIfcs({ modelo, carga, escondidos = null, alternar = null }) {
   )
 }
 
-function AcrescentarIfc({ carga }) {
-  return (
-    <div className="o3d-carregar" style={{ justifyContent: 'flex-start' }}>
-      <label className="btn arquivo" aria-disabled={carga.lendo}>
-        <input type="file" accept=".ifc" onChange={carga.acrescentarIfc} disabled={carga.lendo} />
-        <Icone nome="somar" />{carga.lendo ? 'Lendo o arquivo…' : 'Acrescentar outro IFC (ex.: estrutura do TQS)'}
-      </label>
-    </div>
-  )
-}
-
 function AbaArquivos({ escondidos, alternar, modelo, cronograma, ligacao, carga, conferir }) {
   return (
     <>
@@ -1915,7 +1903,6 @@ function AbaArquivos({ escondidos, alternar, modelo, cronograma, ligacao, carga,
         <li>Pavimentos (juntos)<b>{modelo.pavimentos.length}</b></li>
         <li>Peças no 4D/5D<b>{modelo.elementos.length}</b></li>
       </ul>
-      <AcrescentarIfc carga={carga} />
       <CarregarIfc carga={carga} trocar />
 
       <p className="rotulo" style={{ marginTop: 26 }}>Cronograma (MS Project, PDF ou CSV)</p>
@@ -2313,7 +2300,6 @@ function Abertura({ data, carga, seguir }) {
             ? <p className="o3d-ok"><b>✓ {modelo.arquivo}</b><small>{modelo.elementos.length} peças no orçamento · {modelo.pavimentos.length} pavimentos</small></p>
             : <p className="sub">O arquivo .ifc exportado do Revit.</p>}
           {modelo && <ListaDeIfcs modelo={modelo} carga={carga} />}
-          {modelo && <AcrescentarIfc carga={carga} />}
           <CarregarIfc carga={carga} trocar={Boolean(modelo)} />
         </div>
         <div className="cartao o3d-passo" data-feito={Boolean(cronograma)}>

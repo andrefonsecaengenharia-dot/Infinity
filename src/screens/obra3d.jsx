@@ -670,7 +670,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <LigarPecaATarefa key={elemento.guid} elemento={elemento} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} nomePavimento={nomePav[elemento.pavimentoId]} carga={carga} />
           )}
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} />
+          <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -755,7 +755,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} />}
+        {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1014,7 +1014,7 @@ function LigarPecaATarefa({ elemento, modelo, projeto, ligacoes, nomeTarefa, nom
   const tarefas = projeto.tarefas.filter((x) => !x.resumo && !x.marco && x.inicio)
   const [filtro, setFiltro] = useState('')
   const [uid, setUid] = useState('')
-  const [todas, setTodas] = useState(iguais.length > 1)
+  const [todas, setTodas] = useState(false)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || x.uid === uid) : tarefas
@@ -1104,10 +1104,12 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 
 // Montar o cronograma por andar: escolhido o andar em cima do 3D, cada etapa (Estrutura,
 // Alvenaria, Esquadrias…) vira a tarefa "Etapa · Andar" com as peças dela, ou entra numa tarefa
-// que já existe no cronograma.
-function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga }) {
+// que já existe no cronograma. Padrão (pedido do dono, 07/12): uma peça por vez — a tarefa fica
+// escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
+function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas }) {
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
   const [etapa, setEtapa] = useState(etapas[0]?.id ?? '')
+  const [todas, setTodas] = useState(false)
   const [modo, setModo] = useState('nova')
   const [inicio, setInicio] = useState(hoje)
   const [fim, setFim] = useState(somarDias(hoje, 13))
@@ -1122,13 +1124,15 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
     setErro(null)
     if (modo === 'existente') {
       if (!uid) return setErro('Escolha a tarefa do cronograma.')
+      if (!todas) return escolherPecas(uid)
       setSalvando(true)
       await carga.ligarPecasATarefa(pecas.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uid, nomeTarefa[uid] ?? '')
     } else {
       const e = validarExecucaoPeca({ inicio, fim })
       if (e) return setErro(e === 'Escolha a data de início.' ? e : 'O término não pode ser antes do início.')
       setSalvando(true)
-      await carga.agendar(pecas.map((x) => x.guid), { grupo: nomeAndar, nome: nomeDaEtapa(etapa, nomeAndar), inicio, fim })
+      const r = await carga.agendar(todas ? pecas.map((x) => x.guid) : [], { grupo: nomeAndar, nome: nomeDaEtapa(etapa, nomeAndar), inicio, fim })
+      if (!todas && r?.data?.uid) escolherPecas(r.data.uid)
     }
     setSalvando(false)
   }
@@ -1160,8 +1164,9 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
           </select>
         </label>
       )}
+      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />Ligar de uma vez todas as {pecas.length} {pecas.length === 1 ? 'peça' : 'peças'} da etapa</label>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando || !pecas.length} onClick={salvar}>{salvando ? 'Salvando…' : `Ligar as ${pecas.length} ${pecas.length === 1 ? 'peça' : 'peças'} ao cronograma`}</button>
+      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando || !pecas.length} onClick={salvar}>{salvando ? 'Salvando…' : todas ? `Ligar as ${pecas.length} ${pecas.length === 1 ? 'peça' : 'peças'} ao cronograma` : modo === 'nova' ? 'Criar a tarefa e escolher as peças no 3D' : 'Escolher as peças no 3D'}</button>
     </div>
   )
 }
@@ -2220,7 +2225,7 @@ function NovaTarefa({ elemento, modelo, nomePav, projeto, hoje, carga }) {
   const iguais = modelo.elementos.filter((e) => e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId && e.guid)
   const grupos = projeto.tarefas.filter((x) => x.resumo || (x.criadaNoApp && !x.inicio))
   const [form, setForm] = useState({ nome: nomeSugerido(nomeTipo, nomePav[elemento.pavimentoId]), inicio: hoje, fim: somarDias(hoje, 6), pct: '0', paiUid: '', grupoNovo: '' })
-  const [todas, setTodas] = useState(iguais.length > 1)
+  const [todas, setTodas] = useState(false)
   const [erros, setErros] = useState({})
   const [salvando, setSalvando] = useState(false)
   const mudar = (c, v) => setForm((f) => ({ ...f, [c]: v }))
@@ -2458,7 +2463,7 @@ function LigarItemComPrazo({ elemento, modelo, orcamento, prazo, carga }) {
   const [itemId, setItemId] = useState(jaLigados[0]?.id ?? sugerirItemParaPeca(itens, elemento, modelo.pavimentos) ?? '')
   const [inicio, setInicio] = useState(prazo.planejado?.inicio ?? prazo.hoje)
   const [fim, setFim] = useState(prazo.planejado?.fim ?? somarDias(prazo.hoje, 6))
-  const [todas, setTodas] = useState(iguais.length > 1)
+  const [todas, setTodas] = useState(false)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const item = itens.find((it) => it.id === itemId)
@@ -2507,7 +2512,7 @@ function PrazoDaPeca({ elemento, modelo, orcamento, prazo, carga }) {
   const [nome, setNome] = useState(nomeSugerido(servico, prazo.nomePavimento))
   const [inicio, setInicio] = useState(prazo.planejado?.inicio ?? prazo.hoje)
   const [fim, setFim] = useState(prazo.planejado?.fim ?? somarDias(prazo.hoje, 6))
-  const [todas, setTodas] = useState(iguais.length > 1)
+  const [todas, setTodas] = useState(false)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   async function salvar() {
@@ -2632,7 +2637,7 @@ function NovoItem({ elemento = null, modelo = null, carga, aoCriar, aberto = fal
   const sugestao = elemento ? sugestaoDeItem(elemento) : { descricao: '', unidade: 'm³', material: '', maoDeObra: '' }
   const iguais = elemento ? modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId) : []
   const [form, setForm] = useState({ codigo: '', descricao: sugestao.descricao, unidade: sugestao.unidade, material: paraCampo(sugestao.material), maoDeObra: paraCampo(sugestao.maoDeObra), quantidadeAvulsa: '' })
-  const [todas, setTodas] = useState(iguais.length > 1)
+  const [todas, setTodas] = useState(false)
   const [erros, setErros] = useState({})
   const [salvando, setSalvando] = useState(false)
   const mudar = (c, v) => setForm((f) => ({ ...f, [c]: v }))

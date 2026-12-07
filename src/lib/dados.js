@@ -890,7 +890,8 @@ export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirCronograma()
   if (erro) return falha(erro)
-  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  // Lista vazia vale: cria a tarefa e o engenheiro escolhe as peças tocando no 3D.
+  if (!Array.isArray(guids) || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
   const invalidos = validarTarefa({ nome, inicio, fim, pct: 0 })
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
   if (!cronogramas[obraAtualId]) {

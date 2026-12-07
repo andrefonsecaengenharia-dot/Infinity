@@ -127,6 +127,9 @@ const ag = await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'La
 conferir('sem cronograma, o primeiro prazo começa um e liga a peça', [ag.erro, ag.data.cronograma.arquivo, ag.data.cronograma.pecas[lajeA.guid], ag.data.cronograma.projeto.tarefas.length], [null, 'criado no app', [ag.data.uid], 2])
 const ag2 = await dadosA.agendarPecas([lajeA.guid], { grupo: 'Térreo', nome: 'Lajes · Térreo', inicio: '2026-12-02', fim: '2026-12-09' })
 conferir('de novo: mesma tarefa, datas novas, sem ligar duas vezes', [ag2.data.uid === ag.data.uid, ag2.data.cronograma.pecas[lajeA.guid], ag2.data.cronograma.projeto.tarefas[1].fim], [true, [ag.data.uid], '2026-12-09'])
+const ag3 = await dadosA.agendarPecas([], { grupo: 'Térreo', nome: 'Pilares · Térreo', inicio: '2026-12-03', fim: '2026-12-06' })
+conferir('sem peça: cria a tarefa e não liga nenhuma à mão', [ag3.erro, ag3.data.criada, Object.values(ag3.data.cronograma.pecas).some((u) => u.includes(ag3.data.uid))], [null, true, false])
+conferir('peça inválida continua recusada', (await dadosA.agendarPecas(['x'], { nome: 'X', inicio: '2026-12-03', fim: '2026-12-06' })).erro, 'Peça inválida.')
 await dadosA.removerProject()
 
 console.log(`${ok}/${tot} — editar o cronograma no app`)

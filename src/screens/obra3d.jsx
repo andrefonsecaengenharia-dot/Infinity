@@ -482,7 +482,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
         : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 0.5 } // toda peça da obra ainda não executada fica vermelha
         : { cor: '#55625B', opacidade: 0.1 })
-      : aba === 'cronograma' && ganttAtiv ? (tarefaDaPecaAtiv[id] ? { cor: CORES_ATIVIDADE[situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv)], opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
+      : aba === 'cronograma' && ganttAtiv ? (() => { // o prédio cresce com a régua: o que ainda não começou quase some
+        const s = tarefaDaPecaAtiv[id] ? situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv) : null
+        return !s ? { cor: '#55625B', opacidade: 0.05 } : s === 'planejada' ? { cor: CORES_ATIVIDADE.planejada, opacidade: 0.06 } : { cor: CORES_ATIVIDADE[s], opacidade: 1 }
+      })()
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))

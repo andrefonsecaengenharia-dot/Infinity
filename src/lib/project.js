@@ -68,7 +68,10 @@ export function pavimentoCitado(texto) {
   if (sub) return `sub${sub[1] ?? sub[2] ?? 1}`
   if (/\b(cobertura|telhado|atico|barrilete)\b/.test(s)) return 'cob'
   const n = /\b(\d+)\s*(?:pav(?:imento)?s?\b|andar\b|pvto\b)/.exec(s) ?? /\b(?:pav(?:imento)?|andar|pvto)\.?\s*(\d+)\b/.exec(s)
-  return n ? n[1] : null
+  if (n) return n[1]
+  // Código do nível, como o TQS e o Project costumam usar: "Laje G1", "L27", "PAV. L5" → 'g1', 'l27', 'l5'.
+  const cod = /\b([a-z]{1,2})\s?-?(\d{1,3})\b/.exec(s)
+  return cod ? cod[1] + Number(cod[2]) : null
 }
 
 // Tipos de peça (os do orçamento) que o nome da tarefa cita.
@@ -90,7 +93,10 @@ export function tiposCitados(texto) {
 function adivinhar(t) {
   const textos = [t.nome, ...[...t.acima].reverse()]
   const pav = textos.map(pavimentoCitado).find(Boolean) ?? null
-  const tipos = textos.map(tiposCitados).find((x) => x.length) ?? []
+  const doNome = tiposCitados(t.nome)
+  const tipos = doNome.length ? doNome : textos.map(tiposCitados).find((x) => x.length) ?? []
+  // Serviço sem tipo (forma, armação, concretagem) dentro de "Laje G1": é a laje com as vigas daquele nível.
+  if (!doNome.length && tipos.length === 1 && tipos[0] === 'laje') return { pav, tipos: ['viga', 'laje'] }
   return { pav, tipos }
 }
 

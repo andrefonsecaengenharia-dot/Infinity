@@ -39,6 +39,12 @@ conferir('Project sem tarefas avisa', erro, 'O XML do Project abriu, mas não te
 // Pavimento e tipo pelo nome
 conferir('normaliza acento e ordinal', normalizar('Lajes do 2º  Pavimento'), 'lajes do 2 pavimento')
 conferir('pavimentos citados de vários jeitos', ['Térreo', '1o pavimento', '10º andar', 'Pav. 3', 'Laje do 2 pvto', 'Cobertura', '2º Subsolo', 'Instalações'].map(pavimentoCitado), ['t', '1', '10', '3', '2', 'cob', 'sub2', null])
+conferir('código do nível (TQS/Project): Laje G1, L27, PAV. L5, G 0', ['Laje G1', 'Laje L27', 'PAV. L5', 'G 0', 'G1 - Garagem'].map(pavimentoCitado), ['g1', 'l27', 'l5', 'g0', 'g1'])
+{
+  const modeloG = { pavimentos: [{ id: 'p0', nome: 'G0' }, { id: 'p1', nome: 'G1' }], elementos: [{ id: 'a', tipo: 'pilar', pavimentoId: 'p1' }, { id: 'b', tipo: 'viga', pavimentoId: 'p1' }, { id: 'c', tipo: 'laje', pavimentoId: 'p1' }, { id: 'd', tipo: 'laje', pavimentoId: 'p0' }] }
+  const projG = { tarefas: [{ uid: 1, nome: 'Laje G1', resumo: true, acima: [] }, { uid: 2, nome: 'Pilares, (Forma/Armação/Concretagem).', acima: ['Laje G1'] }, { uid: 3, nome: 'Concretagem', acima: ['Laje G1'] }] }
+  conferir('"Laje G1": pilares nos pilares do G1; concretagem na laje e nas vigas do G1', ligarTarefas(projG, modeloG).map((l) => [l.uid, l.pecas]), [[2, ['a']], [3, ['b', 'c']]])
+}
 conferir('tipos citados', ['Pilares e vigas', 'Alvenaria de vedação', 'Esquadrias', 'Estrutura', 'Pintura'].map(tiposCitados), [['pilar', 'viga'], ['parede'], ['porta', 'janela'], ['pilar', 'viga', 'laje'], []])
 
 // Ligação com o IFC de exemplo

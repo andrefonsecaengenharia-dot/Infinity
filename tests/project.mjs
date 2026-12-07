@@ -148,6 +148,13 @@ conferir('peça ligada clicando fica guardada', (await dados.ligarPeca(guidPilar
 conferir('não liga peça a tarefa que não existe', (await dados.ligarPeca(guidPilar, ['999'])).erro, 'Tarefa não encontrada no cronograma.')
 conferir('não liga peça com nome estranho', (await dados.ligarPeca('drop table', [uidEletr])).erro, 'Peça inválida.')
 conferir('null volta a peça ao automático', (await dados.ligarPeca(guidPilar, null)).data, {})
+// O andar inteiro de uma vez: uma gravação só; se uma peça estiver errada, nenhuma entra.
+const outrasGuids = modelo.elementos.filter((e) => e.guid && e.guid !== guidPilar).slice(0, 3).map((e) => e.guid)
+const varias = await dados.ligarPecas([guidPilar, ...outrasGuids].map((guid) => ({ guid, uids: [uidEletr] })))
+conferir('ligar várias de uma vez', [varias.erro, Object.keys(varias.data).length, Object.values(varias.data).every((u) => u[0] === uidEletr)], [null, 4, true])
+conferir('uma peça errada recusa todas', [(await dados.ligarPecas([{ guid: guidPilar, uids: [] }, { guid: 'x', uids: [uidEletr] }])).erro, (await dados.obterProject()).data.pecas[guidPilar]], ['Peça inválida.', [uidEletr]])
+conferir('lista vazia é recusada', (await dados.ligarPecas([])).erro, 'Escolha as peças.')
+await dados.ligarPecas([guidPilar, ...outrasGuids].map((guid) => ({ guid, uids: null })))
 await dados.ligarPeca(guidPilar, [uidEletr])
 await dados.importarProject(textoXml, 'versão 2.xml')
 conferir('recarregar o cronograma mantém a peça ligada à mão', (await dados.obterProject()).data.pecas, { [guidPilar]: [uidEletr] })

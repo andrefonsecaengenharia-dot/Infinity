@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
@@ -81,14 +81,12 @@ export function Obra3D({ goto }) {
     removerProject: () => ler(removerProject(), () => avisar('Cronograma removido')),
     salvarBase: () => ler(salvarLinhaDeBase(), () => avisar('Linha de base guardada: os desvios passam a contar a partir de hoje')),
     ajustar: async (uid, ajuste) => { const r = await ajustarLigacao(uid, ajuste); if (r.erro) return avisar(r.erro); recarregar() },
-    ligarPeca: async (guid, uids) => { const r = await ligarPeca(guid, uids); if (r.erro) return avisar(r.erro); recarregar() },
+    ligarPeca: async (guid, uids, aviso) => { const r = await ligarPeca(guid, uids); if (r.erro) return avisar(r.erro); if (aviso) avisar(aviso); recarregar() },
     // Várias peças numa tarefa de uma vez (Integração começando pela peça): um recarregamento só.
     ligarPecasATarefa: async (pecasAtuais, uid, nome) => {
-      for (const { guid, atuais } of pecasAtuais) {
-        const r = await ligarPeca(guid, [...new Set([...atuais, uid])])
-        if (r.erro) { avisar(r.erro); recarregar(); return r }
-      }
-      avisar(`${pecasAtuais.length} ${pecasAtuais.length === 1 ? 'peça ligada' : 'peças ligadas'} a "${nome}"`)
+      const r = await ligarPecas(pecasAtuais.map(({ guid, atuais }) => ({ guid, uids: [...new Set([...atuais, uid])] })))
+      if (r.erro) { avisar(r.erro); recarregar(); return r }
+      avisar(`✓ ${pecasAtuais.length} ${pecasAtuais.length === 1 ? 'peça integrada' : 'peças integradas'} ao cronograma em "${nome}": no 3D ficam azuis`)
       recarregar()
       return { erro: null }
     },
@@ -445,7 +443,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       if (!tarefaFixa || !id) return
       if (!porId[id]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'classe desconhecida'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.`)
       const atuais = tarefasDaPeca(ligacoes, id)
-      carga.ligarPeca(porId[id].guid, atuais.includes(tarefaFixa) ? atuais.filter((u) => u !== tarefaFixa) : [...atuais, tarefaFixa])
+      const tirar = atuais.includes(tarefaFixa)
+      carga.ligarPeca(porId[id].guid, tirar ? atuais.filter((u) => u !== tarefaFixa) : [...atuais, tarefaFixa], tirar ? `Peça tirada de "${nomeTarefa[tarefaFixa]}"` : `✓ Peça integrada ao cronograma em "${nomeTarefa[tarefaFixa]}"`)
     }
   })
 
@@ -504,7 +503,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
-    viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
+    // Selecionando vários: as escolhidas em azul cheio; o resto fica transparente para não se confundir
+    // com o azul de "integrada" da Integração.
+    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {

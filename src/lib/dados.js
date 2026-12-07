@@ -817,16 +817,25 @@ export function ajustarLigacao(uid, ajuste) {
 
 // Ligação feita clicando na peça do 3D, guardada pelo GlobalId do IFC (não muda quando o modelo
 // é exportado de novo): uids = tarefas da peça ([] = nenhuma), null = volta ao automático.
-export function ligarPeca(guid, uids) {
+export const ligarPeca = (guid, uids) => ligarPecas([{ guid, uids }])
+
+// Várias peças de uma vez (o andar inteiro): confere todas antes e grava UMA vez no servidor.
+// Peça por peça eram centenas de envios em fila e a tela parecia não integrar.
+export function ligarPecas(pares) {
   const erro = exigirCronograma()
   if (erro) return falha(erro)
   const c = cronogramas[obraAtualId]
   if (!c) return falha('Carregue o cronograma antes.')
-  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
-  if (uids === null) { delete c.pecas[guid]; return salvo('cronograma', copia(c.pecas)) }
+  if (!Array.isArray(pares) || !pares.length) return falha('Escolha as peças.')
   const validas = new Set(c.projeto.tarefas.filter((x) => !x.resumo).map((x) => x.uid))
-  if (!Array.isArray(uids) || uids.some((u) => !validas.has(u))) return falha('Tarefa não encontrada no cronograma.')
-  c.pecas[guid] = [...new Set(uids)]
+  for (const { guid, uids } of pares) {
+    if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+    if (uids !== null && (!Array.isArray(uids) || uids.some((u) => !validas.has(u)))) return falha('Tarefa não encontrada no cronograma.')
+  }
+  for (const { guid, uids } of pares) {
+    if (uids === null) delete c.pecas[guid]
+    else c.pecas[guid] = [...new Set(uids)]
+  }
   return salvo('cronograma', copia(c.pecas))
 }
 

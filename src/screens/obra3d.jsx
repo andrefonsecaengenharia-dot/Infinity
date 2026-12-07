@@ -215,7 +215,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
   const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
   const [simModo, setSimModo] = useState('plano') // 'plano' = pelo cronograma; 'real' = pelo que foi marcado feito na obra
-  const [simVel, setSimVel] = useState(1) // 1 = passo a passo (dia a dia e os caminhões de 10 em 10 min); 7 = uma semana por passo; 30 = um mês
+  const [simVel, setSimVel] = useState(7) // 1 = passo a passo (dia a dia e os caminhões de 10 em 10 min); 7 = uma semana por passo; 30 = um mês
   const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
   const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
   const [tocandoAtiv, setTocandoAtiv] = useState(false)
@@ -494,13 +494,17 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         // o que foi marcado na obra (término/início até o dia da régua) ganha do plano
         const s = fimReal[id] && fimReal[id] <= diaAtiv ? 'concluida' : inicioReal[id] && inicioReal[id] <= diaAtiv ? 'execucao'
           : tarefaDaPecaAtiv[id] ? situacaoDaAtividade(tarefaDaPecaAtiv[id], diaAtiv) : null
-        return !s ? { cor: '#55625B', opacidade: 0.05 } : s === 'planejada' ? { cor: CORES_ATIVIDADE.planejada, opacidade: 0.06 } : { cor: CORES_ATIVIDADE[s], opacidade: 1 }
+        return !s || s === 'planejada' ? { cor: '#55625B', opacidade: 0 } : { cor: CORES_ATIVIDADE[s], opacidade: 1 } // o que não começou não aparece
       })()
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
     viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono])
+  // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
+  useEffect(() => {
+    if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
+  }, [estado, aba, sim])
   // Canteiro na simulação: portão, pilhas de material (altura = saldo) e caminhões do concreto.
   useEffect(() => {
     const v = viz.current

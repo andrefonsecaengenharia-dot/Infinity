@@ -159,8 +159,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const caixaDe = (ids) => { const c = new THREE.Box3(); for (const id of ids) c.union(pecas.get(id).caixa); return c }
   const visiveis = () => [...pecas.keys()].filter((id) => pecas.get(id).visivel)
 
-  function enquadrar() {
-    const caixa = caixaDe(visiveis())
+  // ids: enquadra só essas peças (a simulação enquadra o prédio, não o terreno todo).
+  function enquadrar(ids) {
+    const lista = ids ? ids.filter((id) => pecas.has(id)) : visiveis()
+    const caixa = caixaDe(lista.length ? lista : visiveis())
     if (caixa.isEmpty()) return desenhar()
     const centro = caixa.getCenter(new THREE.Vector3())
     const raio = caixa.getSize(new THREE.Vector3()).length() / 2

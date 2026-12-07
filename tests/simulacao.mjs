@@ -81,5 +81,6 @@ conferir('andar pelo nome: G0 do 1º início ao último término', [porNome.modo
 const porOrdem = janelasDosAndares({ tarefas: tarefasN, pavimentos: [{ id: 'x', nome: 'Pavimento Garagem Superior', elevacao: 3 }, { id: 'y', nome: 'Pavimento Garagem Inferior', elevacao: 0 }, { id: 'z', nome: 'Cobertura', elevacao: 6 }] })
 conferir('sem casar o nome: pela ordem, de baixo para cima', [porOrdem.modo, porOrdem.janelas.y?.de, porOrdem.janelas.x?.de, porOrdem.janelas.z], ['nome', D('2027-01-01'), D('2027-02-01'), undefined].map((v, i) => (i === 0 ? 'ordem' : v)))
 conferir('sem nível no cronograma: nada', janelasDosAndares({ tarefas: [{ uid: 1, nome: 'Pintura', acima: [], inicio: '2027-01-01', fim: '2027-01-02' }], pavimentos: [{ id: 'a', nome: 'X' }] }), { janelas: {}, modo: null })
+conferir('peça sem tarefa nem andar não aparece (nada de torre fantasma no 1º dia)', estiloNaSimulacao({ estado: 'sem', f: 0 }).opacidade, 0)
 console.log(`${ok}/${tot} — simulação do canteiro`)
 process.exit(ok === tot ? 0 : 1)

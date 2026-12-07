@@ -71,16 +71,10 @@ export function Obra3D({ goto }) {
     lendo,
     escolherIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name)), aoLerIfc)),
     exemploIfc: () => ler(carregarIfcExemplo(), aoLerIfc),
-    // Junta mais um IFC aos da obra (ex.: a estrutura do TQS ao modelo do Revit).
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
     removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => { avisar('Arquivo tirado da obra'); setVersao((v) => v + 1) }),
-    // Começar a obra do zero: pede para digitar ZERAR (apaga de verdade, sem volta).
-    zerar: () => {
-      const resposta = window.prompt('Isto apaga desta obra os IFCs, o cronograma, as peças marcadas, as medições da MDO, o concreto, o orçamento pelo modelo e o canteiro. Não tem volta. Diário, pendências, FVS, plantas e funcionários ficam.\n\nPara confirmar, digite ZERAR:')
-      if (resposta == null) return
-      if (resposta.trim().toUpperCase() !== 'ZERAR') return avisar('Nada foi apagado: para zerar, digite ZERAR.')
-      ler(zerarObra4D(), () => { avisar('Obra zerada: carregue o IFC e o cronograma da obra real'); setVersao((v) => v + 1) })
-    },
+    // Começar a obra do zero (a confirmação "digite ZERAR" fica na própria tela, em ZerarObra).
+    zerar: () => ler(zerarObra4D(), () => { avisar('Obra zerada: carregue o IFC e o cronograma da obra real'); setVersao((v) => v + 1) }),
     escolherProject: (e) => escolher(e, EXT_CRONOGRAMA, (a) => ler(/\.pdf$/i.test(a.name) ? lerCronogramaPdf(a) : /\.csv$/i.test(a.name) ? lerTextoCsv(a).then((t) => importarCronogramaCsv(t, a.name)) : a.text().then((t) => importarProject(t, a.name)), aoLerProject)),
     exemploPdf: () => ler(fetch('/exemplo-cronograma.pdf').then((r) => r.blob()).then((b) => lerCronogramaPdf(new File([b], 'exemplo-cronograma.pdf (fictício)'))), aoLerProject),
     exemploProject: () => ler(carregarProjectExemplo(), aoLerProject),
@@ -1862,7 +1856,7 @@ function CarregarIfc({ carga, trocar = false }) {
     <div className="o3d-carregar">
       <label className={`btn arquivo ${trocar ? 'leve' : ''}`} aria-disabled={carga.lendo}>
         <input type="file" accept=".ifc" onChange={carga.escolherIfc} disabled={carga.lendo} />
-        <Icone nome="somar" />{carga.lendo ? 'Lendo o arquivo…' : trocar ? 'Trocar todos os IFCs' : 'Carregar meu IFC'}
+        <Icone nome="somar" />{carga.lendo ? 'Lendo o arquivo…' : trocar ? 'Trocar o IFC' : 'Carregar meu IFC'}
       </label>
       <button className="btn leve" onClick={carga.exemploIfc} disabled={carga.lendo}>Usar o IFC de exemplo</button>
     </div>
@@ -1934,11 +1928,36 @@ function AbaArquivos({ escondidos, alternar, modelo, cronograma, ligacao, carga,
         </>
       )}
 
+      <ZerarObra carga={carga} />
+    </>
+  )
+}
+
+// Começar a obra do zero, com a confirmação na própria tela: a janelinha do navegador
+// (window.prompt) pode vir bloqueada e aí o botão não fazia nada, sem aviso.
+function ZerarObra({ carga }) {
+  const [aberto, setAberto] = useState(false)
+  const [texto, setTexto] = useState('')
+  const ok = texto.trim().toUpperCase() === 'ZERAR'
+  const fechar = () => { setAberto(false); setTexto('') }
+  return (
+    <>
       <p className="rotulo" style={{ marginTop: 32 }}>Começar a obra do zero</p>
-      <p className="sub" style={{ marginTop: 4 }}>Apaga os IFCs, o cronograma e tudo o que foi marcado no 4D-5D desta obra (execução, medições, concreto, orçamento, canteiro), para começar com os arquivos da obra real. Diário, pendências, FVS, plantas e funcionários ficam.</p>
-      <div className="o3d-carregar" style={{ justifyContent: 'flex-start' }}>
-        <button className="btn leve perigo" onClick={carga.zerar} disabled={carga.lendo}>Começar a obra do zero</button>
-      </div>
+      <p className="sub" style={{ marginTop: 4 }}>Apaga o IFC, o cronograma e tudo o que foi marcado no 4D-5D desta obra (execução, medições, concreto, orçamento, canteiro), para começar com os arquivos da obra real. Diário, pendências, FVS, plantas e funcionários ficam.</p>
+      {!aberto ? (
+        <div className="o3d-carregar" style={{ justifyContent: 'flex-start' }}>
+          <button className="btn leve perigo" onClick={() => setAberto(true)} disabled={carga.lendo}>Começar a obra do zero</button>
+        </div>
+      ) : (
+        <div className="o3d-carregar" style={{ justifyContent: 'flex-start', alignItems: 'flex-end' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <small>Não tem volta. Para confirmar, digite ZERAR:</small>
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} autoFocus aria-label="Digite ZERAR para confirmar" />
+          </label>
+          <button className="btn perigo" disabled={!ok || carga.lendo} onClick={() => { carga.zerar(); fechar() }}>Apagar tudo do 4D-5D</button>
+          <button className="link" onClick={fechar}>Cancelar</button>
+        </div>
+      )}
     </>
   )
 }
@@ -2299,7 +2318,6 @@ function Abertura({ data, carga, seguir }) {
           {modelo
             ? <p className="o3d-ok"><b>✓ {modelo.arquivo}</b><small>{modelo.elementos.length} peças no orçamento · {modelo.pavimentos.length} pavimentos</small></p>
             : <p className="sub">O arquivo .ifc exportado do Revit.</p>}
-          {modelo && <ListaDeIfcs modelo={modelo} carga={carga} />}
           <CarregarIfc carga={carga} trocar={Boolean(modelo)} />
         </div>
         <div className="cartao o3d-passo" data-feito={Boolean(cronograma)}>
@@ -2313,6 +2331,7 @@ function Abertura({ data, carga, seguir }) {
       </div>
       {modelo && !cronograma && <button className="link" style={{ marginTop: 14 }} onClick={seguir}>Abrir só com o modelo, sem cronograma</button>}
       {!modelo && cronograma && <p className="sub">Falta o modelo IFC para abrir o 4D/5D.</p>}
+      {(modelo || cronograma) && <ZerarObra carga={carga} />}
     </section>
   )
 }

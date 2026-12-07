@@ -15,12 +15,14 @@ export const ETAPAS = {
   cobertura: { nome: 'Cobertura', tipos: ['cobertura'] },
   guarda_corpo: { nome: 'Guarda-corpos', tipos: ['guarda_corpo'] },
   outros: { nome: 'Outros elementos', tipos: ['outro'] },
+  todas: { nome: 'Todas as peças do andar', tipos: null }, // null = todos os tipos (ligar o andar inteiro de uma vez)
 }
 
 // Peças (com GlobalId) do andar que pertencem à etapa. Sem andar, as do prédio inteiro.
 export function pecasDaEtapaNoAndar(elementos, pavimentoId, etapa) {
-  const tipos = ETAPAS[etapa]?.tipos ?? []
-  return elementos.filter((e) => e.guid && tipos.includes(e.tipo) && (!pavimentoId || e.pavimentoId === pavimentoId))
+  if (!ETAPAS[etapa]) return []
+  const tipos = ETAPAS[etapa].tipos
+  return elementos.filter((e) => e.guid && (!tipos || tipos.includes(e.tipo)) && (!pavimentoId || e.pavimentoId === pavimentoId))
 }
 
 // As etapas que têm peças no andar, com quantas peças cada uma (para a lista da tela).

@@ -1140,7 +1140,7 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
     <div className="o3d-prazo" style={{ marginTop: 14 }}>
       <p className="rotulo" style={{ margin: '10px 0 6px' }}>Etapa no {nomeAndar}</p>
       <label className="gv-campo">Etapa
-        <select value={etapa} onChange={(e) => setEtapa(e.target.value)}>
+        <select value={etapa} onChange={(e) => { setEtapa(e.target.value); setTodas(e.target.value === 'todas') }}>
           {etapas.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
         </select>
       </label>

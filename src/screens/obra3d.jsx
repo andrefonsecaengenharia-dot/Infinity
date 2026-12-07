@@ -478,10 +478,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const estiloBase = (id) => (dataDaPeca ? (dataDaPeca[porId[id]?.guid] ? { cor: coresDatas[dataDaPeca[porId[id].guid]], opacidade: 1 } : null)
       : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
-      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.andamento, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.andamento, opacidade: 0.4 } : { cor: '#55625B', opacidade: 0.35 }) // integradas em laranja (as de outra tarefa, transparentes)
       : etapaVista ? (etapaVista.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
-      : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : { cor: SITUACOES.atrasado.cor, opacidade: 1 })
+      : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? { cor: CORES_4D.andamento, opacidade: 1 } : { cor: SITUACOES.atrasado.cor, opacidade: 1 })
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 } : { cor: COR_QUALIDADE[situacaoQualidade(concretoPorGuid[porId[id].guid])], opacidade: 1 })
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
@@ -609,7 +609,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           )}
           {tarefaFixa && (
             <div className="o3d-modo" role="status">
-              <span>Ligando à tarefa <b>{nomeTarefa[tarefaFixa]}</b>: toque numa peça para pôr ou tirar. {pecasDaFixa.size === 0 ? "Ainda sem peça." : pecasDaFixa.size === 1 ? "Em amarelo, a peça dela." : `Em amarelo, as ${pecasDaFixa.size} peças dela.`}</span>
+              <span>Ligando à tarefa <b>{nomeTarefa[tarefaFixa]}</b>: toque numa peça para pôr ou tirar. {pecasDaFixa.size === 0 ? "Ainda sem peça." : pecasDaFixa.size === 1 ? "Em laranja, a peça dela." : `Em laranja, as ${pecasDaFixa.size} peças dela.`} Laranja apagado: já ligada a outra tarefa.</span>
               <button className="btn" onClick={() => setTarefaFixa(null)}>Concluir</button>
             </div>
           )}
@@ -1295,7 +1295,7 @@ function AbaIntegracao({ semTipo, pendencias, nomeTarefa, tarefaFixa, ligar, con
         <li><i style={{ background: SITUACOES.atrasado.cor }} />Peças sem tarefa<b>{pecasSemTarefa.length}</b></li>
         <li>Tarefas que constroem peças<b>{tarefas - tarefasSemPeca.length} de {tarefas}</b></li>
       </ul>
-      <p className="sub">O app ligou as tarefas às peças pelo nome (pavimento e tipo). No 3D: verde tem tarefa, vermelho ainda não. Para corrigir, use <b>Conferir a ligação</b> ou toque em <b>Ligar peças</b> numa tarefa e depois nas peças do 3D.</p>
+      <p className="sub">O app ligou as tarefas às peças pelo nome (pavimento e tipo). No 3D: laranja já integrada ao cronograma, vermelho ainda não. Para corrigir, use <b>Conferir a ligação</b> ou toque em <b>Ligar peças</b> numa tarefa e depois nas peças do 3D.</p>
       <button className="btn" onClick={conferir}>Conferir a ligação</button>
       <AvisoSemTipo semTipo={semTipo} />
       <p className="rotulo" style={{ margin: '20px 0 6px' }}>Tarefas sem peça · {tarefasSemPeca.length}</p>

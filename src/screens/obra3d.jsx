@@ -478,10 +478,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const estiloBase = (id) => (dataDaPeca ? (dataDaPeca[porId[id]?.guid] ? { cor: coresDatas[dataDaPeca[porId[id].guid]], opacidade: 1 } : null)
       : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
-      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.andamento, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.andamento, opacidade: 0.4 } : { cor: '#55625B', opacidade: 0.35 }) // integradas em laranja (as de outra tarefa, transparentes)
-      : etapaVista ? (etapaVista.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
+      // Integração (pedido do dono, 07/12): integrada ao cronograma em azul, não integrada em vermelho;
+      // ligando a uma tarefa, as dela em azul cheio e as de outra tarefa em azul transparente.
+      : tarefaFixa ? (pecasDaFixa.has(id) ? COR_INTEGRADA : etapaVista && !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : ligadas.has(id) ? { cor: COR_SELECIONADA, opacidade: 0.4 } : COR_NAO_INTEGRADA)
+      : etapaVista ? (!etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
-      : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? { cor: CORES_4D.andamento, opacidade: 1 } : { cor: SITUACOES.atrasado.cor, opacidade: 1 })
+      : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 } : { cor: COR_QUALIDADE[situacaoQualidade(concretoPorGuid[porId[id].guid])], opacidade: 1 })
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
@@ -609,7 +611,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           )}
           {tarefaFixa && (
             <div className="o3d-modo" role="status">
-              <span>Ligando à tarefa <b>{nomeTarefa[tarefaFixa]}</b>: toque numa peça para pôr ou tirar. {pecasDaFixa.size === 0 ? "Ainda sem peça." : pecasDaFixa.size === 1 ? "Em laranja, a peça dela." : `Em laranja, as ${pecasDaFixa.size} peças dela.`} Laranja apagado: já ligada a outra tarefa.</span>
+              <span>Ligando à tarefa <b>{nomeTarefa[tarefaFixa]}</b>: toque numa peça para pôr ou tirar. {pecasDaFixa.size === 0 ? "Ainda sem peça." : pecasDaFixa.size === 1 ? "Em azul, a peça dela." : `Em azul, as ${pecasDaFixa.size} peças dela.`} Azul apagado: já ligada a outra tarefa; vermelho: ainda sem tarefa.</span>
               <button className="btn" onClick={() => setTarefaFixa(null)}>Concluir</button>
             </div>
           )}
@@ -1102,7 +1104,7 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 // escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
 function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
-  const [etapa, setEtapa] = useState(etapas[0]?.id ?? '')
+  const [etapa, setEtapa] = useState((etapas.find((x) => x.id !== 'todas') ?? etapas[0])?.id ?? '')
   const [todas, setTodas] = useState(false)
   const [modo, setModo] = useState('nova')
   const [inicio, setInicio] = useState(hoje)
@@ -1141,10 +1143,10 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
       <p className="rotulo" style={{ margin: '10px 0 6px' }}>Etapa no {nomeAndar}</p>
       <label className="gv-campo">Etapa
         <select value={etapa} onChange={(e) => { setEtapa(e.target.value); setTodas(e.target.value === 'todas') }}>
-          {etapas.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
+          {[...etapas].sort((a, b) => (b.id === 'todas') - (a.id === 'todas')).map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
         </select>
       </label>
-      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, em azul, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}.</p>
+      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}: azul já integrada ao cronograma, vermelho ainda não.</p>
       <div className="segmentado o3d-modo-etapa" role="tablist" aria-label="Como ligar a etapa">
         <button role="tab" aria-selected={modo === 'nova'} onClick={() => setModo('nova')}>Nova tarefa</button>
         <button role="tab" aria-selected={modo === 'existente'} disabled={!tarefas.length} onClick={() => setModo('existente')}>Tarefa que já existe</button>
@@ -1203,6 +1205,8 @@ function ExportarCronograma({ projeto, nomeObra, hoje, execProj, carga }) {
 }
 
 const COR_SELECIONADA = '#00D1FF'
+const COR_INTEGRADA = { cor: COR_SELECIONADA, opacidade: 1 } // Integração: peça já ligada ao cronograma
+const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integração: peça sem tarefa
 
 // Seleção de várias peças no 3D: quantas estão marcadas e o que fazer com elas de uma vez —
 // ligar a uma tarefa do cronograma, marcar concluídas (com a data) ou não concluídas.
@@ -1295,7 +1299,7 @@ function AbaIntegracao({ semTipo, pendencias, nomeTarefa, tarefaFixa, ligar, con
         <li><i style={{ background: SITUACOES.atrasado.cor }} />Peças sem tarefa<b>{pecasSemTarefa.length}</b></li>
         <li>Tarefas que constroem peças<b>{tarefas - tarefasSemPeca.length} de {tarefas}</b></li>
       </ul>
-      <p className="sub">O app ligou as tarefas às peças pelo nome (pavimento e tipo). No 3D: laranja já integrada ao cronograma, vermelho ainda não. Para corrigir, use <b>Conferir a ligação</b> ou toque em <b>Ligar peças</b> numa tarefa e depois nas peças do 3D.</p>
+      <p className="sub">O app ligou as tarefas às peças pelo nome (pavimento e tipo). No 3D: azul já integrada ao cronograma, vermelho ainda não. Para corrigir, use <b>Conferir a ligação</b> ou toque em <b>Ligar peças</b> numa tarefa e depois nas peças do 3D.</p>
       <button className="btn" onClick={conferir}>Conferir a ligação</button>
       <AvisoSemTipo semTipo={semTipo} />
       <p className="rotulo" style={{ margin: '20px 0 6px' }}>Tarefas sem peça · {tarefasSemPeca.length}</p>

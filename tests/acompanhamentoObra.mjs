@@ -1,7 +1,7 @@
 // Acompanhamento da obra: execução real de cada peça, situação e percentual executado.
 import { readFileSync } from 'node:fs'
 import { andamentoPorAndar, contarPorSituacao, diasDeTrabalho, fimRealDasPecas, inicioRealDasPecas, percentualExecutado, situacaoDaPeca, validarExecucaoPeca } from '../src/lib/acompanhamentoObra.js'
-import { curvaS, estiloDoAvanco, executadoXProjetado, pctProjetado, pendenciasDaLigacao, pesoNaTarefa, situacaoDoDesvio, situacaoNoAvanco } from '../src/lib/project.js'
+import { curvaS, estiloDoAvanco, executadoNaoExecutado, executadoXProjetado, pctProjetado, pendenciasDaLigacao, pesoNaTarefa, situacaoDoDesvio, situacaoNoAvanco } from '../src/lib/project.js'
 import { custosDaPeca } from '../src/lib/orcamentoModelo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -80,6 +80,9 @@ conferir('obra: projetado pelo custo (laje inteira + metade do pilar), executado
 conferir('tarefas: projetado, executado, datas reais e situação', ep.tarefas.map((x) => [x.nome, x.projetado, x.executado, x.inicioReal, x.fimReal, x.situacao]),
   [['Lajes', 100, 100, '2026-11-02', '2026-11-09', 'no_prazo'], ['Pintura', 100, null, null, null, null], ['Pilares', 50, 0, null, null, 'atrasada']])
 conferir('o que termina depois da data ainda não conta como executado', executadoXProjetado({ projeto: projX, ligacoes: ligX, elementos: [laje, pilar], pecas: pecasX, precos: {}, custoPeca: { [laje.id]: 750, [pilar.id]: 250 }, fimReal: { [laje.id]: '2026-11-09' }, data: '2026-11-05' }).obra.executado, 0)
+conferir('nada marcado: 0% executado, tudo não executado, atraso = previsto', executadoNaoExecutado({ executado: 0, projetado: 45.1 }), { executado: 0, naoExecutado: 100, previsto: 45.1, atraso: 45.1, adiantado: 0 })
+conferir('adiantado não tem atraso', executadoNaoExecutado({ executado: 30, projetado: 20.4 }), { executado: 30, naoExecutado: 70, previsto: 20.4, atraso: 0, adiantado: 9.6 })
+conferir('o % do arquivo não entra: sem término marcado, executado 0', executadoXProjetado({ projeto: projX, ligacoes: ligX, elementos: [laje, pilar], pecas: pecasX, precos: {}, custoPeca: { [laje.id]: 750, [pilar.id]: 250 }, data: '2026-11-15' }).obra.executado, 0)
 
 // Avanço do cronograma no 3D
 const plano = { inicio: '2026-11-10', fim: '2026-11-20' }

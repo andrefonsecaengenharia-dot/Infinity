@@ -310,6 +310,13 @@ export function pctProjetado(inicio, fim, data) {
 // Situação pelo desvio (executado − projetado, em pontos): 5 pontos de folga para cada lado.
 export const situacaoDoDesvio = (desvio) => (desvio >= 5 ? 'adiantada' : desvio <= -5 ? 'atrasada' : 'no_prazo')
 
+// Aba Execução %: só o que foi marcado como executado (término) conta; o resto é não executado.
+// Atraso = previsto no cronograma até hoje − executado (zero quando está em dia ou adiantado).
+export function executadoNaoExecutado({ executado, projetado }) {
+  const r = (x) => Math.round(x * 10) / 10
+  return { executado, naoExecutado: r(100 - executado), previsto: projetado, atraso: r(Math.max(0, projetado - executado)), adiantado: r(Math.max(0, executado - projetado)) }
+}
+
 // Obra e cada tarefa: o que o cronograma mandava ter feito até a data (projetado) e o que
 // terminou de fato (executado: peças com fimReal até a data), pesado pelo custo das peças
 // (sem custo, cada peça vale 1). inicioReal/fimReal: { id da peça: data }.

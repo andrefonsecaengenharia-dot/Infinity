@@ -29,7 +29,7 @@ import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca
 import { montarOrcamento4D, TIPOS } from '../lib/orcamento4d.js'
 import {
   cronogramaDasPecas, custoAteData, custoPorTarefa, desvioDaTarefa, ligarTarefas, resumoDaLigacao, semanasDoProjeto,
-  situacaoPeloProject, tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoXProjetado, pendenciasDaLigacao,
+  situacaoPeloProject, tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoNaoExecutado, executadoXProjetado, pendenciasDaLigacao,
   CORES_4D, estiloDoAvanco, pesoNaTarefa, situacaoNoAvanco, SITUACOES_AVANCO,
 } from '../lib/project.js'
 import { percentual } from '../lib/regras.js'
@@ -485,8 +485,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const estiloBase = (id) => (dataDaPeca ? (dataDaPeca[porId[id]?.guid] ? { cor: coresDatas[dataDaPeca[porId[id].guid]], opacidade: 1 } : null)
       : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
-      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
-      : etapaVista ? (etapaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
+      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+      : etapaVista ? (etapaVista.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : { cor: SITUACOES.atrasado.cor, opacidade: 1 })
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
@@ -494,7 +494,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
-      : aba === 'execucao' && execCron ? (execCron.executadas.has(id) ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 0.5 } : { cor: '#55625B', opacidade: 0.1 })
+      : aba === 'execucao' ? (fimReal[id] && fimReal[id] <= hoje ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
@@ -657,9 +657,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
 
       {painel && (
       <section className="cartao o3d-aba o3d-painel" ref={painelRef} aria-label={ABAS[aba]}>
-        {aba === 'execucao' && execCron && (
-          <AbaExecucao exec={execCron} projetado={execProj?.obra.projetado ?? null} marcado={pctObra} nomePav={nomePav} nomeTarefa={nomeTarefa}
-            ordemAndares={pavimentosEmOrdem(data.modelo.pavimentos).map((p) => p.id)} irParaIntegracao={() => setAba('integracao')} />
+        {aba === 'execucao' && execProj && (
+          <AbaExecucao obra={execProj.obra} pecas={ligadas.size} />
         )}
         {aba === 'simulacao' && sim && (
           <AbaSimulacao sim={sim} idx={Math.min(simIdx, Math.max(0, sim.instantes.length - 1))} setIdx={(i) => { setTocando(false); setSimIdx(i) }} tocando={tocando} simular={simular}
@@ -1152,7 +1151,7 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
           {etapas.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
         </select>
       </label>
-      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, em verde, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}.</p>
+      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, em azul, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}.</p>
       <div className="segmentado o3d-modo-etapa" role="tablist" aria-label="Como ligar a etapa">
         <button role="tab" aria-selected={modo === 'nova'} onClick={() => setModo('nova')}>Nova tarefa</button>
         <button role="tab" aria-selected={modo === 'existente'} disabled={!tarefas.length} onClick={() => setModo('existente')}>Tarefa que já existe</button>
@@ -2806,38 +2805,20 @@ function FormMaterial({ material, tarefas, nomeTarefa, salvar, fechar }) {
   )
 }
 
-// Aba Execução %: quanto da obra está feito pelo "% concluída" que o cronograma já traz, assim
-// que ele é ligado ao 3D (sem marcar peça por peça). Por andar e por tarefa, com o 3D pintado.
-function AbaExecucao({ exec, projetado, marcado, nomePav, nomeTarefa, ordemAndares, irParaIntegracao }) {
+// Aba Execução % (pedido do dono, 07/12): só executado × não executado e o atraso. Executado é só o
+// que foi marcado com término (Acompanhamento ou seleção); o "% concluída" do arquivo não entra.
+function AbaExecucao({ obra, pecas }) {
   const pct = (x) => `${x.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
-  const Barra = ({ valor }) => <span className="exe-barra" aria-hidden="true"><span style={{ width: `${Math.min(100, valor)}%` }} /></span>
-  const andares = [...exec.porAndar].sort((a, b) => ordemAndares.indexOf(b.andar) - ordemAndares.indexOf(a.andar)) // de cima para baixo, como o prédio
-  const comPeca = exec.tarefas.filter((x) => x.pecas > 0)
-  const semPeca = exec.tarefas.length - comPeca.length
+  const r = executadoNaoExecutado(obra)
   return (
     <div className="exe">
       <div className="exe-numeros">
-        <div><span>Obra executada (cronograma)</span><b>{pct(exec.obra.pelasTarefas)}</b></div>
-        {projetado != null && <div><span>Previsto até hoje</span><b>{pct(projetado)}</b></div>}
-        <div><span>Peças do 3D feitas</span><b>{pct(exec.obra.pelasPecas)}</b><small>{exec.obra.feitas} de {exec.obra.pecas} peças · {exec.obra.base === 'custo' ? 'pelo custo' : 'por peça'}</small></div>
-        <div><span>Marcado no Acompanhamento</span><b>{pct(marcado.pct)}</b></div>
-        {exec.obra.valorTotal != null && <div><span>Valor executado (5D)</span><b>{formatarReaisCurto(exec.obra.valorFeito)}</b><small>de {formatarReaisCurto(exec.obra.valorTotal)} ligados ao 3D</small></div>}
+        <div><span>Executado</span><b style={{ color: CORES_4D.concluida }}>{pct(r.executado)}</b><small>marcado como concluído</small></div>
+        <div><span>Não executado</span><b>{pct(r.naoExecutado)}</b></div>
+        <div><span>Atraso no cronograma</span><b style={{ color: r.atraso > 0 ? CORES_4D.atrasada : CORES_4D.concluida }}>{r.atraso > 0 ? pct(r.atraso) : 'em dia'}</b><small>previsto até hoje {pct(r.previsto)}{r.adiantado > 0 ? ` · adiantado ${pct(r.adiantado)}` : ''}</small></div>
       </div>
-      <p className="sub" style={{ margin: '8px 0 0' }}>Vem do "% feito" de cada tarefa do cronograma, que sobe sozinho quando você marca peças como concluídas no Acompanhamento. No 3D: verde feito, amarelo ligado e ainda por fazer.</p>
-
-      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Por andar</p>
-      <ul className="exe-lista">
-        {andares.map((a) => <li key={a.andar ?? 'sem'}><span>{a.andar ? nomePav[a.andar] ?? '—' : 'Sem andar'}</span><Barra valor={a.pct} /><b>{pct(a.pct)}</b></li>)}
-      </ul>
-
-      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Por tarefa</p>
-      <ul className="exe-lista">
-        {comPeca.map((x) => (
-          <li key={x.uid}><span title={nomeTarefa[x.uid] ?? x.nome}>{[...x.acima.slice(-1), x.nome].join(' › ')}<small>{x.feitas} de {x.pecas} {x.pecas === 1 ? 'peça' : 'peças'} · vale {pct(x.pesoObra)} da obra{x.valor != null ? ` · ${formatarReaisCurto(x.valor)}` : ''}</small></span><Barra valor={x.pct} /><b>{pct(x.pct)}</b></li>
-        ))}
-      </ul>
-      {comPeca.length === 0 && <p className="sub">Nenhuma tarefa ligada a peças ainda.</p>}
-      {semPeca > 0 && <p className="sub">{semPeca} {semPeca === 1 ? 'tarefa sem peça ligada entra' : 'tarefas sem peça ligada entram'} no % da obra, mas não aparece{semPeca === 1 ? '' : 'm'} no 3D. <button className="link" onClick={irParaIntegracao}>Ligar na Integração</button></p>}
+      <span className="exe-barra" aria-hidden="true" style={{ display: 'block', marginTop: 12 }}><span style={{ width: `${Math.min(100, r.executado)}%` }} /></span>
+      <p className="sub" style={{ margin: '8px 0 0' }}>Conta só as {pecas} peças ligadas ao cronograma (pelo custo, quando há orçamento). Uma peça vira executada quando você marca o término no Acompanhamento. No 3D: verde executado, vermelho não executado.</p>
     </div>
   )
 }

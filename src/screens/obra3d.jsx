@@ -6,7 +6,7 @@ import {
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma } from '../lib/execucaoCronograma.js'
-import { caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
@@ -214,6 +214,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
   const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
+  const [simModo, setSimModo] = useState('plano') // 'plano' = pelo cronograma; 'real' = pelo que foi marcado feito na obra
   const [simVel, setSimVel] = useState(1) // 1 = passo a passo (dia a dia e os caminhões de 10 em 10 min); 7 = uma semana por passo; 30 = um mês
   const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
   const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
@@ -360,12 +361,16 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const sim = useMemo(() => {
     if (!projeto) return null
     const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
-    const janelas = janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
+    const real = simModo === 'real'
+    const janelas = real ? janelasReais({ inicioReal, fimReal }) : janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
     const caminhoes = (data.concretagens ?? []).filter((c) => c.data && c.chegada)
-    const datas = [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)].sort()
+    // Executado: do primeiro dia marcado até hoje. Planejado: do início ao fim do cronograma.
+    const datas = (real ? [...Object.values(inicioReal), ...Object.values(fimReal), ...caminhoes.map((c) => c.data)].filter((d) => d <= hoje).concat(hoje)
+      : [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)]).sort()
     const idDoGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
-    return { janelas, caminhoes, idDoGuid, instantes: datas.length ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : [] }
-  }, [base])
+    const instantes = datas.length && (!real || Object.keys(janelas).length) ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : []
+    return { janelas, caminhoes, idDoGuid, real, instantes }
+  }, [base, simModo])
   const instanteSim = sim?.instantes[Math.min(simIdx, sim.instantes.length - 1)] ?? null
   const tSim = instanteSim?.t ?? 0
   const [dataEscolhida, setDataEscolhida] = useState(null)
@@ -482,7 +487,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
     viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, ganttAtiv, diaAtiv, pinturaCrono])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono])
   // Canteiro na simulação: portão, pilhas de material (altura = saldo) e caminhões do concreto.
   useEffect(() => {
     const v = viz.current
@@ -591,7 +596,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         </div>
         <div className="visor-3d" ref={area}>
           {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
-          {estado === 'pronto' && !sel && !modoSel && <p className="o3d-dica">Toque numa peça para ver os dados dela</p>}
+          {estado === 'pronto' && aba === 'simulacao' && instanteSim && <p className="o3d-data-sim" aria-hidden="true">{simModo === 'real' ? 'Executado' : 'Planejado'} · {rotuloDoInstante(instanteSim.t, instanteSim.hora)}</p>}
+          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Toque numa peça para ver os dados dela</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
         <div className="o3d-sel" aria-live="polite">
@@ -630,7 +636,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'simulacao' && sim && (
           <AbaSimulacao sim={sim} idx={Math.min(simIdx, Math.max(0, sim.instantes.length - 1))} setIdx={(i) => { setTocando(false); setSimIdx(i) }} tocando={tocando} simular={simular}
-            vel={simVel} setVel={setSimVel} canteiro={data.canteiro ?? { portao: null, materiais: [] }} tarefas={projeto.tarefas} nomeTarefa={nomeTarefa}
+            vel={simVel} setVel={setSimVel} modo={simModo} setModo={(m) => { setTocando(false); setSimIdx(0); setSimModo(m) }} canteiro={data.canteiro ?? { portao: null, materiais: [] }} tarefas={projeto.tarefas} nomeTarefa={nomeTarefa}
             marcando={marcando} setMarcando={setMarcando} salvar={carga.salvarCanteiro} />
         )}
         {aba === 'integracao' && (
@@ -2623,9 +2629,15 @@ function NovoItem({ elemento = null, modelo = null, carga, aoCriar, aberto = fal
 
 // Aba Simulação: a régua de tempo (play, velocidade) com as peças sendo construídas, o saldo das
 // pilhas de material e os caminhões do concreto; embaixo, o canteiro (portão e materiais).
-function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, canteiro, tarefas, nomeTarefa, marcando, setMarcando, salvar }) {
+function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, setModo, canteiro, tarefas, nomeTarefa, marcando, setMarcando, salvar }) {
   const [editando, setEditando] = useState(null) // material em edição (ou {} para novo)
-  if (!sim.instantes.length) return <p className="sub">Para simular, o cronograma precisa de tarefas com início e término.</p>
+  const escolherModo = (
+    <div className="gat-modo sim-modo" role="group" aria-label="O que a torre mostra">
+      <button aria-pressed={modo === 'plano'} onClick={() => setModo('plano')}>Planejado (cronograma)</button>
+      <button aria-pressed={modo === 'real'} onClick={() => setModo('real')}>Executado (o que foi feito)</button>
+    </div>
+  )
+  if (!sim.instantes.length) return <div className="sim">{escolherModo}<p className="sub">{sim.real ? 'Nenhuma peça marcada ainda. Marque o início ou o término das peças no Acompanhamento (ou conclua a medição) e a torre vai aparecendo aqui na ordem em que foi feita.' : 'Para simular, o cronograma precisa de tarefas com início e término.'}</p></div>
   const atual = sim.instantes[idx]
   const conta = { futura: 0, construindo: 0, pronta: 0 }
   for (const j of Object.values(sim.janelas)) conta[situacaoNaSimulacao(j, atual.t).estado]++
@@ -2637,6 +2649,8 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, canteir
   const apagar = (id) => window.confirm('Tirar este material do canteiro?') && salvar({ ...canteiro, materiais: canteiro.materiais.filter((m) => m.id !== id) }, 'Material tirado do canteiro')
   return (
     <div className="sim">
+      {escolherModo}
+      <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece no dia do início, fica pronta no término.' : 'A torre cresce na ordem do cronograma: cada peça aparece quando a tarefa dela começa.'}</p>
       <p className="sim-data" aria-live="polite">{rotuloDoInstante(atual.t, atual.hora)}</p>
       <input type="range" min={0} max={sim.instantes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} aria-label="Data da simulação" className="sim-regua" />
       <div className="sim-controles">

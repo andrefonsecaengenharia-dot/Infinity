@@ -57,12 +57,26 @@ export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
   return janelas
 }
 
+// Janelas pelo que foi feito na obra (Acompanhamento/Medição): a peça aparece no dia em que
+// começou e fica pronta no fim do dia do término. Só término: aparece pronta naquele dia.
+// Começada e sem término: em construção até hoje (ate = Infinity, nunca fica pronta).
+export function janelasReais({ inicioReal = {}, fimReal = {} }) {
+  const janelas = {}
+  for (const id of new Set([...Object.keys(inicioReal), ...Object.keys(fimReal)])) {
+    const ini = DATA.test(inicioReal[id] ?? '') ? inicioReal[id] : null
+    const fim = DATA.test(fimReal[id] ?? '') ? fimReal[id] : null
+    if (fim) janelas[id] = { de: diaNum(ini && ini <= fim ? ini : fim), ate: diaNum(fim) + 1 }
+    else if (ini) janelas[id] = { de: diaNum(ini), ate: Infinity }
+  }
+  return janelas
+}
+
 // Situação da peça no instante: futura, em construção (f de 0 a 1) ou pronta.
 export function situacaoNaSimulacao(janela, t) {
   if (!janela) return { estado: 'sem', f: 0 }
   if (t < janela.de) return { estado: 'futura', f: 0 }
   if (t >= janela.ate) return { estado: 'pronta', f: 1 }
-  return { estado: 'construindo', f: (t - janela.de) / (janela.ate - janela.de) }
+  return { estado: 'construindo', f: Number.isFinite(janela.ate) ? (t - janela.de) / (janela.ate - janela.de) : 0.5 } // sem término: meio cheia
 }
 
 // Como a peça aparece: futura não aparece, em construção vai do laranja transparente ao cheio,

@@ -1,5 +1,5 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
-import { caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 
 let ok = 0
 let tot = 0
@@ -66,5 +66,12 @@ conferir('material sem nome', validarMaterialCanteiro({ nome: '', unidade: 'kg' 
 conferir('entrega sem data', validarMaterialCanteiro({ nome: 'Aço', unidade: 'kg', entregas: [{ data: '', quantidade: 3 }] }), 'Cada entrega precisa de uma data.')
 conferir('material certo', validarMaterialCanteiro(cimento), null)
 
+// Pelo executado na obra: aparece no início marcado, pronta no fim do dia do término.
+const jr = janelasReais({ inicioReal: { a: '2026-12-02', b: '2026-12-03', c: '2026-12-09' }, fimReal: { a: '2026-12-04', d: '2026-12-05', c: '2026-12-08' } })
+conferir('real: começou e terminou', [situacaoNaSimulacao(jr.a, D('2026-12-01')).estado, situacaoNaSimulacao(jr.a, D('2026-12-03')).estado, situacaoNaSimulacao(jr.a, D('2026-12-05')).estado], ['futura', 'construindo', 'pronta'])
+conferir('real: começada sem término fica em construção (meio cheia)', [situacaoNaSimulacao(jr.b, D('2030-01-01'))], [{ estado: 'construindo', f: 0.5 }])
+conferir('real: só término aparece pronta naquele dia', [situacaoNaSimulacao(jr.d, D('2026-12-04')).estado, situacaoNaSimulacao(jr.d, D('2026-12-06')).estado], ['futura', 'pronta'])
+conferir('real: início depois do término vale o término', jr.c, { de: D('2026-12-08'), ate: D('2026-12-09') })
+conferir('real: sem marca não tem janela', [jr.e, Object.keys(janelasReais({})).length], [undefined, 0])
 console.log(`${ok}/${tot} — simulação do canteiro`)
 process.exit(ok === tot ? 0 : 1)

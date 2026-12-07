@@ -207,6 +207,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [fichaAberta, setFichaAberta] = useState(false)
   const [conferindo, setConferindo] = useState(false)
   const [tarefaFixa, setTarefaFixa] = useState(null) // modo "ligar várias": cada peça tocada entra ou sai desta tarefa
+  const [etapaVista, setEtapaVista] = useState(null) // ids das peças da etapa escolhida em "Etapa no andar" (acesas no 3D)
   const [itemFixo, setItemFixo] = useState(null) // modo "ligar peças ao item" do orçamento
   const [painel, setPainel] = useState(true) // o conteúdo do ambiente fica sempre aberto embaixo do 3D
   const painelRef = useRef(null)
@@ -484,7 +485,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const estiloBase = (id) => (dataDaPeca ? (dataDaPeca[porId[id]?.guid] ? { cor: coresDatas[dataDaPeca[porId[id].guid]], opacidade: 1 } : null)
       : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
-      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+      : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : etapaVista?.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+      : etapaVista ? (etapaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? { cor: CORES_4D.vinculada, opacidade: 1 } : { cor: SITUACOES.atrasado.cor, opacidade: 1 })
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
@@ -508,7 +510,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
     viz.current?.pintar((id) => (modoSel && selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : estiloBase(id)))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
@@ -670,7 +672,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <LigarPecaATarefa key={elemento.guid} elemento={elemento} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} nomePavimento={nomePav[elemento.pavimentoId]} carga={carga} />
           )}
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />
+          <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -755,7 +757,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
+        {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1106,7 +1108,7 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 // Alvenaria, Esquadrias…) vira a tarefa "Etapa · Andar" com as peças dela, ou entra numa tarefa
 // que já existe no cronograma. Padrão (pedido do dono, 07/12): uma peça por vez — a tarefa fica
 // escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
-function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas }) {
+function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
   const [etapa, setEtapa] = useState(etapas[0]?.id ?? '')
   const [todas, setTodas] = useState(false)
@@ -1116,6 +1118,12 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
   const [uid, setUid] = useState('')
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
+  // A etapa escolhida acende as peças dela no 3D (verde destaque; o resto apagado); some ao sair.
+  const idsDaEtapa = andar && etapa ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa).map((e) => e.id).join(',') : ''
+  useEffect(() => {
+    mostrarEtapa(idsDaEtapa ? new Set(idsDaEtapa.split(',')) : null)
+    return () => mostrarEtapa(null)
+  }, [idsDaEtapa, mostrarEtapa])
   if (!andar) return <p className="sub" style={{ marginTop: 14 }}>Para montar o cronograma por andar, escolha o <b>Andar</b> em cima do 3D.</p>
   if (!etapas.length) return <p className="sub" style={{ marginTop: 14 }}>O {nomeAndar} não tem peças que o app reconheça.</p>
   const pecas = pecasDaEtapaNoAndar(modelo.elementos, andar, etapa)
@@ -1144,6 +1152,7 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
           {etapas.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
         </select>
       </label>
+      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, em verde, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}.</p>
       <div className="segmentado o3d-modo-etapa" role="tablist" aria-label="Como ligar a etapa">
         <button role="tab" aria-selected={modo === 'nova'} onClick={() => setModo('nova')}>Nova tarefa</button>
         <button role="tab" aria-selected={modo === 'existente'} disabled={!tarefas.length} onClick={() => setModo('existente')}>Tarefa que já existe</button>

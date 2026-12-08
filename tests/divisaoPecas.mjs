@@ -1,6 +1,6 @@
 // Peça dividida em partes por porcentagem: volume e propriedades na proporção, 3D pela peça inteira.
 import { readFileSync } from 'node:fs'
-import { dividirModelo, envolverDesenho, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
+import { cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
 
 let ok = 0
 let tot = 0
@@ -47,6 +47,17 @@ v.selecionar('#10~p1')
 v.enquadrar(['#10~p1', '#10~p2', '#11'])
 conferir('o desenho recebe a peça inteira: pintura da maior parte, visível se alguma parte for', [chamadas.pintar, chamadas.vis, chamadas.sel, chamadas.enq, v.foto('#10~p2'), v.canteiro()], [['#10~p2', '#11'], [true, false], '#10', ['#10', '#11'], '#10', 'ok'])
 
+// Corte com o mouse (trim): a posição vira a % de cada parte, e o 3D corta o desenho.
+conferir('% pela posição dos cortes', [pctsDoCorte([0.3]), pctsDoCorte([0.25, 0.5]), pctsDoCorte([1 / 3])], [[30, 70], [25, 25, 50], [33.33, 66.67]])
+conferir('corte no mesmo eixo soma, em outro recomeça', [cortarEm(null, 'x', 0.5), cortarEm({ eixo: 'x', em: [0.5] }, 'x', 0.2), cortarEm({ eixo: 'x', em: [0.5] }, 'z', 0.3)], [{ eixo: 'x', em: [0.5] }, { eixo: 'x', em: [0.2, 0.5] }, { eixo: 'z', em: [0.3] }])
+conferir('corte na ponta ou colado em outro é recusado', [validarCorte({ eixo: 'x', em: [0.4] }), Boolean(validarCorte({ eixo: 'x', em: [0.995] })), Boolean(validarCorte({ eixo: 'x', em: [0.5, 0.51] })), Boolean(validarCorte({ eixo: 'w', em: [0.5] }))], [null, true, true, true])
+const dc = dividirModelo(modelo, { [G]: { partes: [30, 70], corte: { eixo: 'x', em: [0.3] } } })
+conferir('peça cortada: o 3D recebe a lista dos cortes com as partes', cortesDoModelo(dc.elementos), [{ id: '#10', eixo: 'x', em: [0.3], partes: ['#10~p1', '#10~p2'] }])
+const chamadasC = {}
+const vc = envolverDesenho({ ...falso, pintar: (f) => { chamadasC.pintar = ['#10~p1', '#10~p2', '#11'].map(f) }, selecionar: (id) => { chamadasC.sel = id } }, dc.elementos)
+vc.pintar((id) => id); vc.selecionar('#10~p1')
+conferir('parte cortada vai direto ao 3D, com a sua pintura', [chamadasC.pintar, chamadasC.sel, vc.partes], [['#10~p1', '#10~p2', '#11'], '#10~p1', {}])
+
 // Na camada de dados: dividir, herdar ligações, recusar com registro e desfazer.
 const dados = await import('../src/lib/dados.js')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data); dados.definirObraAtual('o1')
@@ -74,6 +85,11 @@ conferir('peça com medição não se divide', (await dados.dividirPeca(pilar.gu
 const outra = base.elementos.find((e) => e.tipo === 'viga' && e.volume)
 await dados.dividirPeca(outra.guid, [50, 50])
 conferir('desfazer volta a peça inteira com os itens', [(await dados.dividirPeca(outra.guid, null)).erro, (await dados.obterModeloIfc()).data.elementos.some((e) => e.guid === outra.guid), (await dados.obterOrcamentoModelo()).data.pecas[outra.guid]], [null, true, ['it-viga']])
+const terceira = base.elementos.filter((e) => e.tipo === 'viga' && e.volume)[1]
+conferir('corte com o mouse: % pela posição e o corte guardado', [(await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.25] })).erro, (await dados.obterDadosDasPecas()).data[terceira.guid].partes, (await dados.obterDadosDasPecas()).data[terceira.guid].corte], [null, [25, 75], { eixo: 'x', em: [0.25] }])
+conferir('o modelo traz o corte nas partes', cortesDoModelo((await dados.obterModeloIfc()).data.elementos).find((c) => c.id === terceira.id)?.partes.length, 2)
+conferir('dividir de novo só por % tira o corte', [(await dados.dividirPeca(terceira.guid, [50, 50])).erro, (await dados.obterDadosDasPecas()).data[terceira.guid].corte], [null, undefined])
+conferir('corte inválido volta com o motivo', (await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.999] })).erro, 'Corte muito perto da ponta da peça ou de outro corte.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
 conferir('a equipe de campo não divide', (await dados.dividirPeca(outra.guid, [50, 50])).erro, 'Só o engenheiro edita os dados das peças.')
 

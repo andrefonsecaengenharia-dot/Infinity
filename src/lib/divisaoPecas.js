@@ -2,7 +2,9 @@
 // 30/70). Cada parte vira uma peça do app, com GlobalId e id próprios ("<guid>~p1", "<id>~p1"),
 // o volume, a área e o comprimento na proporção e as propriedades do IFC copiadas (as quantidades
 // também na proporção). Cada parte se marca, se mede e se liga ao cronograma sozinha.
-// No 3D a peça continua inteira (o IFC é só lido): ela leva a pintura da maior parte.
+// Dividida só em porcentagem, no 3D a peça continua inteira e leva a pintura da maior parte.
+// Cortada com a ferramenta de corte (trim), a peça leva `corte: { eixo, em }`: o 3D corta o desenho
+// nesses planos e cada parte aparece sozinha, com a sua cor; a % de cada parte vem da posição do corte.
 // Puras: sem React, sem banco.
 
 const SEP = '~p'
@@ -39,19 +41,61 @@ export function partesIguais(n) {
 // O que se divide com a peça: volume, área, peso e o comprimento ao longo dela. Espessura, altura,
 // largura e perímetro ficam como estão (metade de uma laje tem a mesma espessura).
 const SE_DIVIDE = (q) => q.unidade === 'm³' || q.unidade === 'm²' || q.unidade === 'kg' || (q.unidade === 'm' && /^(net|gross)?length$|^comprimento/i.test(q.nome))
+// Corte (trim): eixo 'x' | 'y' | 'z' do desenho e em = posições dos cortes ao longo da peça, de 0 a 1.
+export const EIXOS = ['x', 'y', 'z']
+const FOLGA_CORTE = 0.02 // corte a menos de 2% da ponta ou de outro corte não vale (parte de nada)
+
+export function validarCorte(corte) {
+  if (!corte || !EIXOS.includes(corte.eixo) || !Array.isArray(corte.em) || !corte.em.length) return 'Corte inválido.'
+  if (corte.em.length > MAX_PARTES - 1) return `No máximo ${MAX_PARTES} partes.`
+  const pontos = [0, ...corte.em, 1]
+  for (let i = 1; i < pontos.length; i++) if (!(pontos[i] - pontos[i - 1] >= FOLGA_CORTE)) return 'Corte muito perto da ponta da peça ou de outro corte.'
+  return null
+}
+
+// % de cada parte pela posição dos cortes: [0.3] → [30, 70]. Vale para peça de seção constante ao
+// longo do eixo (laje, viga, pilar, parede); a última parte leva a sobra do arredondamento.
+export function pctsDoCorte(em) {
+  const pontos = [0, ...em, 1]
+  const pcts = pontos.slice(1).map((p, i) => Math.round((p - pontos[i]) * 10000) / 100)
+  pcts[pcts.length - 1] = Math.round((100 - pcts.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
+  return pcts
+}
+
+// Mais um corte na peça: no mesmo eixo, entra junto com os que já tem; em outro eixo, recomeça.
+export function cortarEm(atual, eixo, posicao) {
+  const p = Math.round(posicao * 10000) / 10000
+  const em = atual?.eixo === eixo ? [...atual.em, p].sort((a, b) => a - b) : [p]
+  return { eixo, em }
+}
+
+// As peças cortadas do modelo, para o 3D: [{ id (da peça inteira), eixo, em, partes: [ids das partes] }].
+export function cortesDoModelo(elementos) {
+  const m = {}
+  for (const e of elementos) {
+    if (!e.parte?.corte) continue
+    const c = (m[e.parte.idInteiro] ??= { id: e.parte.idInteiro, eixo: e.parte.corte.eixo, em: e.parte.corte.em, partes: [] })
+    c.partes[e.parte.n - 1] = e.id
+  }
+  return Object.values(m)
+}
+
 const proporcao = (v, f) => (typeof v === 'number' ? Math.round(v * f * 1e6) / 1e6 : v)
 
 // modelo: o do lerIfc/juntarModelos; divisoes: { guid: [pct, ...] }. Devolve um modelo novo com cada
 // peça dividida trocada pelas partes (a peça inteira sai, para não contar duas vezes).
 export function dividirModelo(modelo, divisoes) {
   if (!modelo) return modelo
-  const validas = Object.entries(divisoes ?? {}).filter(([, pcts]) => !validarDivisao(pcts))
+  // divisoes[guid]: [pcts] (só porcentagem) ou { partes: [pcts], corte } (cortada no 3D)
+  const validas = Object.entries(divisoes ?? {}).map(([g, d]) => [g, Array.isArray(d) ? { partes: d } : d])
+    .filter(([, d]) => !validarDivisao(d.partes) && (!d.corte || !validarCorte(d.corte)))
   if (!validas.length) return modelo
   const porGuid = Object.fromEntries(validas)
   const parametros = { ...modelo.parametros }
   const elementos = modelo.elementos.flatMap((e) => {
-    const pcts = e.guid && porGuid[e.guid]
-    if (!pcts) return [e]
+    const div = e.guid && porGuid[e.guid]
+    if (!div) return [e]
+    const pcts = div.partes
     const ficha = modelo.parametros?.[e.id]
     return pcts.map((pct, i) => {
       const n = i + 1
@@ -60,14 +104,14 @@ export function dividirModelo(modelo, divisoes) {
       if (ficha) {
         parametros[id] = {
           ...ficha,
-          atributos: [...ficha.atributos.map((a) => (a.nome === 'GlobalId' ? { ...a, valor: `${e.guid}${SEP}${n}` } : a)), { nome: 'Parte', valor: `${n} de ${pcts.length} (${pct}% da peça ${e.guid})` }],
+          atributos: [...ficha.atributos.map((a) => (a.nome === 'GlobalId' ? { ...a, valor: `${e.guid}${SEP}${n}` } : a)), { nome: 'Parte', valor: `${n} de ${pcts.length} (${String(pct).replace('.', ',')}% da peça ${e.guid})` }],
           conjuntos: ficha.conjuntos.map((c) => (c.origem === 'quantidades' ? { ...c, itens: c.itens.map((q) => (SE_DIVIDE(q) ? { ...q, valor: proporcao(q.valor, f) } : q)) } : c)),
         }
       }
       return {
-        ...e, id, guid: `${e.guid}${SEP}${n}`, nome: `${e.nome || 'Peça'} · parte ${n}/${pcts.length} (${pct}%)`,
+        ...e, id, guid: `${e.guid}${SEP}${n}`, nome: `${e.nome || 'Peça'} · parte ${n}/${pcts.length} (${String(pct).replace('.', ',')}%)`,
         volume: proporcao(e.volume, f), area: proporcao(e.area, f), comprimento: proporcao(e.comprimento, f),
-        parte: { n, de: pcts.length, pct, guidInteiro: e.guid, idInteiro: e.id },
+        parte: { n, de: pcts.length, pct, guidInteiro: e.guid, idInteiro: e.id, ...(div.corte ? { corte: div.corte } : {}) },
       }
     })
   })
@@ -77,7 +121,7 @@ export function dividirModelo(modelo, divisoes) {
 // Partes de cada peça do desenho: { idDoDesenho: [idDaParte...] } (a maior primeiro).
 export function partesNoDesenho(elementos) {
   const m = {}
-  for (const e of elementos) if (e.parte) (m[e.parte.idInteiro] ??= []).push(e)
+  for (const e of elementos) if (e.parte && !e.parte.corte) (m[e.parte.idInteiro] ??= []).push(e) // a cortada o 3D já conhece
   for (const k of Object.keys(m)) m[k] = m[k].sort((a, b) => b.parte.pct - a.parte.pct || a.parte.n - b.parte.n).map((e) => e.id)
   return m
 }
@@ -95,15 +139,17 @@ export function parteDoToque(id3d, atual, partes) {
 export function envolverDesenho(v, elementos) {
   const partes = partesNoDesenho(elementos)
   const principal = (id) => partes[id]?.[0] ?? id
+  const nativas = new Set(cortesDoModelo(elementos).flatMap((c) => c.partes)) // partes cortadas: o 3D desenha cada uma
+  const paraDesenho = (id) => (nativas.has(id) ? id : idNoDesenho(id))
   return {
     ...v,
     partes,
     pintar: (estiloDe) => v.pintar((id) => estiloDe(principal(id))),
     definirVisiveis: (visivel) => v.definirVisiveis((id) => (partes[id] ? partes[id].some(visivel) : visivel(id))),
     fotoDoConjunto: (visivel, estiloDe) => v.fotoDoConjunto((id) => (partes[id] ? partes[id].some(visivel) : visivel(id)), (id) => estiloDe(principal(id))),
-    selecionar: (id) => v.selecionar(idNoDesenho(id)),
-    foto: (id) => v.foto(idNoDesenho(id)),
-    centroDe: (id) => v.centroDe(idNoDesenho(id)),
-    enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(idNoDesenho))] : ids),
+    selecionar: (id) => v.selecionar(paraDesenho(id)),
+    foto: (id) => v.foto(paraDesenho(id)),
+    centroDe: (id) => v.centroDe(paraDesenho(id)),
+    enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(paraDesenho))] : ids),
   }
 }

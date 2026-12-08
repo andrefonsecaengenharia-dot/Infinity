@@ -6,7 +6,7 @@ import { criarMock } from './mockData.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
-import { dividirModelo, guidDaPeca, guidValido, validarDivisao } from './divisaoPecas.js'
+import { dividirModelo, guidDaPeca, guidValido, pctsDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
@@ -197,7 +197,7 @@ function modeloDaObra(obra = obraAtualId) {
 // O modelo que as telas e as contas usam: o do IFC com as peças divididas trocadas pelas partes
 // (divisaoPecas.js). Refeito só quando o IFC ou alguma divisão muda. O que sobe como 'ifcs' é o de cima.
 const comPartes = {}
-const divisoesDaObra = (obra) => Object.fromEntries(Object.entries(pecasDoApp[obra] ?? {}).filter(([, p]) => p.partes).map(([g, p]) => [g, p.partes]))
+const divisoesDaObra = (obra) => Object.fromEntries(Object.entries(pecasDoApp[obra] ?? {}).filter(([, p]) => p.partes).map(([g, p]) => [g, p.corte ? { partes: p.partes, corte: p.corte } : p.partes]))
 function modeloComPartes(obra = obraAtualId) {
   const base = modeloDaObra(obra)
   if (!base) return null
@@ -1377,7 +1377,15 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
 // Divide a peça em partes por porcentagem ([50, 50], [30, 70]…); null desfaz. Cada parte herda as
 // tarefas e os itens do orçamento da peça e a medida digitada nela, na proporção. Não divide peça que
 // já tem execução, medição ou concreto lançado (o registro ficaria sem dono), nem desfaz se as partes têm.
-export async function dividirPeca(guid, pcts) {
+// Corte com o mouse no 3D (trim): corte = { eixo, em: [posições de 0 a 1] }; a % de cada parte sai
+// da posição. O 3D corta o desenho e mostra cada parte sozinha. As mesmas travas de dividirPeca.
+export function cortarPeca(guid, corte) {
+  const invalido = validarCorte(corte)
+  if (invalido) return falha(invalido)
+  return dividirPeca(guid, pctsDoCorte(corte.em), { corte: { eixo: corte.eixo, em: [...corte.em] } })
+}
+
+export async function dividirPeca(guid, pcts, { corte = null } = {}) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirEdicaoPeca()
   if (erro) return falha(erro)
@@ -1413,6 +1421,8 @@ export async function dividirPeca(guid, pcts) {
   for (const g of partesAntes) delete daObra[g]
   if (pcts) {
     inteira.partes = pcts
+    if (corte) inteira.corte = corte
+    else delete inteira.corte
     pcts.forEach((pct, i) => {
       const medidas = Object.fromEntries(Object.entries(medidasBase).map(([m, v]) => [m, Math.round(v * pct / 100 * 1e6) / 1e6]))
       if (Object.keys(medidas).length) daObra[partesNovas[i]] = { parametros: {}, medidas, medidasInteira: medidasBase }
@@ -1420,6 +1430,7 @@ export async function dividirPeca(guid, pcts) {
     inteira.medidas = {}
   } else {
     delete inteira.partes
+    delete inteira.corte
     inteira.medidas = { ...medidasBase }
   }
   if (Object.keys(inteira.parametros).length || Object.keys(inteira.medidas).length || inteira.partes) daObra[guid] = inteira

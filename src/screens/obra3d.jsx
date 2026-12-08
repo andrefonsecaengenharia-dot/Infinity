@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
-import { envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
+import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -110,6 +110,7 @@ export function Obra3D({ goto }) {
       const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
+    cortar: async (guid, corte) => { const r = await cortarPeca(guid, corte); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.em.length + 1} partes`); recarregar() } return r },
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
@@ -208,6 +209,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [pavEscolhido, setPavEscolhido] = useState(null)
   const [sel, setSel] = useState(null)
   const [dividindo, setDividindo] = useState(false)
+  const [cortando, setCortando] = useState(null) // { id da peça inteira, guid, eixo }
   const vizBase = useRef(null)
   const [fichaAberta, setFichaAberta] = useState(false)
   const [conferindo, setConferindo] = useState(false)
@@ -444,7 +446,22 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     return () => { vivo = false; vizBase.current?.destruir(); vizBase.current = null; viz.current = null }
   }, [])
   // Peça dividida em partes (divisaoPecas.js): o 3D conhece a peça inteira; o envoltório traduz.
-  useEffect(() => { if (vizBase.current) viz.current = envolverDesenho(vizBase.current, data.modelo.elementos) }, [data.modelo])
+  useEffect(() => {
+    if (!vizBase.current) return
+    vizBase.current.cortes(cortesDoModelo(data.modelo.elementos)) // as cortadas (trim) o 3D desenha em partes
+    viz.current = envolverDesenho(vizBase.current, data.modelo.elementos)
+    viz.current.selecionar(sel?.id ?? null) // as partes foram refeitas: a seleção volta a acender
+  }, [data.modelo, estado])
+  // Ferramenta de corte (trim): o plano segue o mouse na peça; o toque corta ali.
+  useEffect(() => {
+    if (!vizBase.current) return
+    if (!cortando) { vizBase.current.modoCortar(null); return }
+    const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em }) => {
+      const r = await carga.cortar(cortando.guid, cortarEm(data.pecasApp?.[cortando.guid]?.corte ?? null, e, em))
+      if (!r.erro) { setCortando(null); setSel({ id: `${cortando.id}~p1`, info: sel?.info ?? null }) }
+    })
+    if (eixo && eixo !== cortando.eixo) setCortando({ ...cortando, eixo })
+  }, [cortando, estado, data])
 
   // O 3D chama aoTocar a cada toque; no modo "ligar várias", a peça entra ou sai da tarefa.
   useEffect(() => {
@@ -675,8 +692,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             </div>
           )}
           {dividindo && elemento?.guid && (
-            <DividirPeca key={elemento.parte?.guidInteiro ?? elemento.guid} elemento={elemento} carga={carga} fechar={() => setDividindo(false)}
-              escolher={(id) => setSel(id ? { id, info: sel.info } : null)} />
+            <DividirPeca key={elemento.parte?.guidInteiro ?? elemento.guid} elemento={elemento} carga={carga} fechar={() => { setDividindo(false); setCortando(null) }}
+              escolher={(id) => setSel(id ? { id, info: sel.info } : null)} cortando={cortando}
+              cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: elemento.parte?.corte?.eixo ?? null } : null)}
+              trocarEixo={() => setCortando((c) => c && { ...c, eixo: { x: 'z', z: 'y', y: 'x' }[c.eixo] ?? 'x' })} />
           )}
         </div>
       </div>
@@ -3042,7 +3061,9 @@ function ConcretoPorClasse({ modelo, pecasApp, medidasApp, obra, avisar }) {
 
 // Dividir a peça em partes por porcentagem (laje concretada em duas etapas: 50/50, 30/70…). Cada
 // parte se marca, se mede e se liga ao cronograma sozinha; no 3D a peça continua inteira.
-function DividirPeca({ elemento, carga, fechar, escolher }) {
+const NOME_EIXO = { x: 'no sentido X', z: 'no sentido Z', y: 'na altura' }
+
+function DividirPeca({ elemento, carga, fechar, escolher, cortando, cortar, trocarEixo }) {
   const parte = elemento.parte
   const [texto, setTexto] = useState(parte ? '' : '50 / 50')
   const [erro, setErro] = useState(null)
@@ -3063,9 +3084,21 @@ function DividirPeca({ elemento, carga, fechar, escolher }) {
   }
   return (
     <div className="o3d-dividir">
-      <p className="sub" style={{ margin: 0 }}>{parte
+      <p className="sub" style={{ margin: 0 }}>{parte?.corte
+        ? `Peça cortada em ${parte.de} partes, cada uma de uma cor no 3D: toque na parte para marcar ou medir. Pode cortar de novo na mesma direção para mais uma parte.`
+        : parte
         ? `Peça dividida em ${parte.de} partes. Tocar de novo na peça no 3D passa de uma parte para a outra. Para mudar a divisão, escreva as novas porcentagens.`
         : 'Divida a peça em partes (ex.: laje concretada em duas etapas). O volume, a área e as quantidades se dividem na mesma proporção; as propriedades vão para todas as partes.'}</p>
+      <div className="o3d-corte">
+        {!cortando
+          ? <button className="btn" onClick={() => cortar(true)}>✂ Cortar com o mouse{parte?.corte ? ' (mais um corte)' : ''}</button>
+          : <>
+            <p className="sub" style={{ margin: 0 }} role="status">Passe o mouse na peça: o plano branco mostra onde vai cortar ({NOME_EIXO[cortando.eixo] ?? ''}). Clique para cortar ali. Cada parte fica de uma cor.</p>
+            <button className="btn leve" onClick={trocarEixo}>Trocar a direção do corte</button>
+            <button className="link" onClick={() => cortar(false)}>Cancelar o corte</button>
+          </>}
+      </div>
+      <p className="sub" style={{ margin: '10px 0 0' }}>Ou divida só pela porcentagem (a peça fica inteira no 3D):</p>
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
         {[2, 3, 4].map((n) => <button key={n} className="btn leve" onClick={() => { setTexto(partesIguais(n).map((p) => p.toLocaleString('pt-BR')).join(' / ')); setErro(null) }}>{n} partes iguais</button>)}
       </div>

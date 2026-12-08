@@ -12,6 +12,8 @@ import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
 const SOLIDO_A_PARTIR = 0.9 // opacidade pedida igual ou acima disto é desenhada sólida
+// Cor de cada parte de uma peça cortada (trim), quando a aba não pinta: uma diferente da outra.
+const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#E8E8E8', '#2EE668', '#A0522D'] // nada perto do azul da seleção
 
 // arquivos: [{ prefixo, texto }] — os IFCs da obra juntos (arquitetura + estrutura…). O id de
 // cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa.
@@ -109,11 +111,20 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const p = pecas.get(id)
     if (!p) return
     const sel = id === selecionado
+    if (p.malhas) { // parte de peça cortada: malhas próprias, recortadas pelos planos do corte
+      const opacidade = p.estilo ? p.estilo.opacidade : 1
+      const transparente = opacidade < SOLIDO_A_PARTIR
+      if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.depthWrite = !transparente; p.mat.needsUpdate = true }
+      p.mat.opacity = transparente ? OPACIDADE_VIDRO : 1
+      p.mat.color.copy(corDoTexto(sel ? corSelecao : p.estilo ? p.estilo.cor : p.corBase))
+      for (const m of p.malhas) m.visible = p.visivel && opacidade > 0.02
+      return
+    }
     for (const parte of p.partes) {
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
       const cor = sel ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
-      const noSolido = p.visivel && opacidade >= SOLIDO_A_PARTIR
-      const noVidro = p.visivel && !noSolido && opacidade > 0.02
+      const noSolido = p.visivel && !p.cortada && opacidade >= SOLIDO_A_PARTIR
+      const noVidro = p.visivel && !p.cortada && !noSolido && opacidade > 0.02
       solido.setVisibleAt(parte.iS, noSolido)
       vidro.setVisibleAt(parte.iV, noVidro)
       if (noSolido) solido.setColorAt(parte.iS, cor)
@@ -124,6 +135,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000)
   const desenho = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false })
+  desenho.localClippingEnabled = true // as partes de uma peça cortada são a peça recortada por planos
   desenho.setPixelRatio(Math.min(window.devicePixelRatio, 2)) // ao girar cai para 1 (ver os controles)
   desenho.domElement.style.touchAction = 'none'
   desenho.domElement.setAttribute('aria-label', 'Modelo 3D do projeto. Arraste para girar.')
@@ -157,7 +169,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   observador.observe(pai)
 
   const caixaDe = (ids) => { const c = new THREE.Box3(); for (const id of ids) c.union(pecas.get(id).caixa); return c }
-  const visiveis = () => [...pecas.keys()].filter((id) => pecas.get(id).visivel)
+  const visiveis = () => [...pecas.keys()].filter((id) => pecas.get(id).visivel && !pecas.get(id).cortada)
 
   // ids: enquadra só essas peças (a simulação enquadra o prédio, não o terreno todo).
   function enquadrar(ids) {
@@ -188,9 +200,95 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z })
       return
     }
-    const acerto = raio.intersectObjects([solido, vidro], false)[0]
-    const id = acerto ? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null : null
+    if (corte) { // ferramenta de corte: o toque corta a peça ali
+      const em = posicaoNoCorte()
+      if (em != null) corte.aoCortar({ eixo: corte.eixo, em })
+      return
+    }
+    // As malhas das partes cortadas: o raio não sabe do recorte, então só vale o ponto do lado de dentro dos planos.
+    const acerto = raio.intersectObjects([solido, vidro, ...malhasCortadas], false)
+      .find((h) => !h.object.userData.id || (h.object.visible && h.object.material.clippingPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4)))
+    const id = !acerto ? null : acerto.object.userData.id ?? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null
     aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
+  })
+
+  // ── Corte (trim): a peça é desenhada recortada em partes, cada uma com a sua cor ──
+  // lista: [{ id (peça inteira), eixo: 'x'|'y'|'z', em: [posições 0 a 1], partes: [ids das partes] }]
+  const malhasCortadas = []
+  const vetorDo = (eixo, sinal) => new THREE.Vector3(eixo === 'x' ? sinal : 0, eixo === 'y' ? sinal : 0, eixo === 'z' ? sinal : 0)
+  function cortes(lista) {
+    for (const [id, p] of [...pecas]) {
+      if (p.malhas) { for (const m of p.malhas) cena.remove(m); p.mat.dispose(); pecas.delete(id); if (selecionado === id) selecionado = null }
+      else if (p.cortada) { p.cortada = false; aplicar(id) }
+    }
+    malhasCortadas.length = 0
+    for (const { id, eixo, em, partes } of lista) {
+      const inteira = pecas.get(id)
+      if (!inteira?.partes) continue
+      inteira.cortada = true
+      aplicar(id)
+      const min = inteira.caixa.min[eixo], max = inteira.caixa.max[eixo]
+      const limites = [min, ...em.map((f) => min + f * (max - min)), max]
+      partes.forEach((idParte, i) => {
+        const a = limites[i], b = limites[i + 1]
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: [new THREE.Plane(vetorDo(eixo, 1), -a), new THREE.Plane(vetorDo(eixo, -1), b)] })
+        const malhas = inteira.partes.map((pedaco) => {
+          const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
+          m.matrixAutoUpdate = false
+          m.matrix.copy(pedaco.matriz)
+          m.userData.id = idParte
+          cena.add(m)
+          malhasCortadas.push(m)
+          return m
+        })
+        const caixaParte = inteira.caixa.clone()
+        caixaParte.min[eixo] = a; caixaParte.max[eixo] = b
+        pecas.set(idParte, { malhas, mat, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length] })
+        aplicar(idParte)
+      })
+    }
+    desenhar()
+  }
+
+  // Ferramenta de corte: com uma peça, o plano de corte segue o mouse ao longo do eixo e o toque
+  // chama aoCortar({ eixo, em }) com a posição de 0 a 1. eixo null = o lado mais comprido da peça.
+  // Devolve o eixo usado. modoCortar(null) sai.
+  let corte = null
+  const plano = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false }))
+  plano.renderOrder = 10
+  plano.visible = false
+  cena.add(plano)
+  const pontoTmp = new THREE.Vector3()
+  function posicaoNoCorte() {
+    const c = pecas.get(corte.id).caixa
+    if (!raio.ray.intersectBox(c, pontoTmp)) return null
+    const k = corte.eixo
+    const f = (pontoTmp[k] - c.min[k]) / (c.max[k] - c.min[k] || 1)
+    return Math.min(0.98, Math.max(0.02, f))
+  }
+  function modoCortar(id, eixo, aoCortar) {
+    const p = id && pecas.get(id)
+    if (!p) { corte = null; plano.visible = false; desenhar(); return null }
+    const tam = p.caixa.getSize(new THREE.Vector3())
+    const e = eixo ?? ['x', 'y', 'z'].reduce((m, k) => (tam[k] > tam[m] ? k : m), 'x')
+    corte = { id, eixo: e, aoCortar }
+    const centro = p.caixa.getCenter(new THREE.Vector3())
+    plano.rotation.set(e === 'y' ? -Math.PI / 2 : 0, e === 'x' ? Math.PI / 2 : 0, 0)
+    plano.scale.set((e === 'x' ? tam.z : tam.x) * 1.15 + 0.2, (e === 'y' ? tam.z : tam.y) * 1.15 + 0.2, 1)
+    plano.position.copy(centro)
+    plano.visible = true
+    desenhar()
+    return e
+  }
+  desenho.domElement.addEventListener('pointermove', (e) => {
+    if (!corte) return
+    const r = desenho.domElement.getBoundingClientRect()
+    raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
+    const f = posicaoNoCorte()
+    if (f == null) return
+    const c = pecas.get(corte.id).caixa
+    plano.position[corte.eixo] = c.min[corte.eixo] + f * (c.max[corte.eixo] - c.min[corte.eixo])
+    desenhar()
   })
 
   // ── Canteiro: chão com grade, clique no chão e objetos (portão, pilhas de material, caminhões) ──
@@ -360,12 +458,17 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     escolherNoChao,
     centroDe,
     canteiro,
+    cortes,
+    modoCortar,
     destruir() {
       destruido = true
       cancelAnimationFrame(quadro)
       observador.disconnect()
       controles.dispose()
       solido.dispose(); vidro.dispose(); matSolido.dispose(); matVidro.dispose()
+      for (const p of pecas.values()) if (p.mat) p.mat.dispose()
+      for (const f of formas) f.g.dispose()
+      plano.geometry.dispose(); plano.material.dispose()
       grupoCanteiro.traverse((o) => o.geometry?.dispose()); for (const m of matDe.values()) m.dispose()
       if (grade) { grade.geometry.dispose(); grade.material.dispose() }
       desenho.dispose()

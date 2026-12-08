@@ -8,6 +8,7 @@ import {
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
@@ -744,6 +745,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <PecaDoPainel elemento={elemento} sel={sel} nomePav={nomePav} abrirFicha={() => setFichaAberta(true)} />
             {elemento?.guid && <QualidadeDaPeca key={elemento.guid} elemento={elemento} caminhoes={concretoPorGuid[elemento.guid] ?? []} hoje={hoje} carga={carga} relatorio={() => relatorioControle(elemento)} />}
             <ResumoQualidade elementos={data.modelo.elementos} concretoPorGuid={concretoPorGuid} />
+            <ConcretoPorClasse modelo={data.modelo} pecasApp={data.pecasApp} medidasApp={medidasApp} obra={nomeObra} avisar={carga.avisar} />
           </>
         )}
         {aba === 'orcamento' && (
@@ -2980,5 +2982,36 @@ function AtividadeSelecionada({ linha, grupo, dia, pecas, pintura }) {
         ? <ul className="gat-legenda">{Object.entries(NOME).map(([k, n]) => <li key={k}><span style={{ background: CORES_ATIVIDADE[k] }} />{n}</li>)}</ul>
         : <ul className="gat-legenda"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.vinculada }} />Em andamento</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li></ul>}
     </div>
+  )
+}
+
+// Volume de concreto do IFC separado pela classe (C40, C50…): o total da obra e por andar,
+// com o relatório para imprimir. A classe digitada na peça (aba IFC) ganha da do arquivo.
+function ConcretoPorClasse({ modelo, pecasApp, medidasApp, obra, avisar }) {
+  const { geral, porAndar } = useMemo(() => {
+    const classeDe = (e) => classeDaPeca(e, modelo.parametros?.[e.id], e.guid ? pecasApp?.[e.guid]?.parametros : null)
+    const volumeDe = (e) => comMedidas(e, medidasApp).volume ?? null
+    return { geral: volumePorClasse(modelo.elementos, classeDe, volumeDe), porAndar: volumePorClasseEAndar(modelo.elementos, modelo.pavimentos, classeDe, volumeDe) }
+  }, [modelo, pecasApp, medidasApp])
+  if (!geral.classes.length) return null
+  const m3 = (v) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³`
+  const semClasse = geral.classes.find((g) => g.classe === SEM_CLASSE)
+  function imprimir() {
+    const janela = window.open('', '_blank')
+    if (!janela) return avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
+    janela.document.write(htmlConcretoPorClasse({ obra, geral, porAndar, geradoEm: new Date().toLocaleString('pt-BR') }))
+    janela.document.close()
+    setTimeout(() => { janela.focus(); janela.print() }, 400)
+  }
+  return (
+    <details className="o3d-secao" style={{ marginTop: 14 }} open>
+      <summary>Concreto por classe (volume do IFC)</summary>
+      <ul className="o3d-contagem" style={{ marginTop: 10 }}>
+        {geral.classes.map((g) => <li key={g.classe}>{g.classe}<b>{m3(g.volume)}</b><small>{g.pecas} {g.pecas === 1 ? 'peça' : 'peças'}{g.semVolume ? ` · ${g.semVolume} sem volume` : ''}</small></li>)}
+        <li>Total<b>{m3(geral.total)}</b></li>
+      </ul>
+      {semClasse && <p className="sub">{semClasse.pecas} {semClasse.pecas === 1 ? 'peça de concreto não diz' : 'peças de concreto não dizem'} a classe no IFC (nem no material, nem num parâmetro como fck ou classe). Para corrigir, toque na peça, aba IFC, e acrescente o parâmetro "Classe do concreto" com o valor (ex.: C40).</p>}
+      <button className="btn leve" style={{ marginTop: 8 }} onClick={imprimir}>Imprimir por classe e por andar (PDF)</button>
+    </details>
   )
 }

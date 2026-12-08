@@ -205,6 +205,7 @@ export function lerIfc(conteudo) {
   }
 
   const semTipo = {} // classe → quantas peças dos pavimentos o app ainda não reconhece
+  const tipoDaPeca = {} // ref da peça → ref do tipo (para herdar o material do tipo)
   for (const e of ent.values()) {
     if (e.classe === 'IFCRELDEFINESBYPROPERTIES') {
       const [, , , , objetos, definicao] = args(e)
@@ -218,7 +219,7 @@ export function lerIfc(conteudo) {
       const tipo = ent.get(tipoRef)
       if (!tipo) continue
       const conjuntos = (args(tipo)[5] ?? []).map((ref) => lerConjunto(ref, ' (do tipo)')).filter(Boolean)
-      for (const ref of objetos ?? []) { const f = fichaDe(ref); f.tipo = args(tipo)[2] ?? null; f.conjuntos.push(...conjuntos) }
+      for (const ref of objetos ?? []) { const f = fichaDe(ref); f.tipo = args(tipo)[2] ?? null; f.conjuntos.push(...conjuntos); tipoDaPeca[ref] = tipoRef }
     }
   }
 
@@ -238,6 +239,45 @@ export function lerIfc(conteudo) {
   for (const el of elementos.values()) {
     const itens = (parametros[el.id]?.conjuntos ?? []).filter((c) => c.origem === 'quantidades' && !c.doTipo).flatMap((c) => c.itens)
     for (const medida of Object.keys(PRIORIDADE)) el[medida] = escolherQuantidade(itens, medida)
+  }
+
+  // Material de cada peça (ou do tipo dela): o nome e as propriedades do material (IFC4
+  // IfcMaterialProperties, onde pode vir a resistência). É daí que sai a classe do concreto (C40…).
+  const propsDoMaterial = {}
+  for (const e of ent.values()) {
+    if (e.classe !== 'IFCMATERIALPROPERTIES') continue
+    const [, , props, material] = args(e)
+    const itens = (props ?? []).map((p) => ent.get(p)).filter((p) => p?.classe === 'IFCPROPERTYSINGLEVALUE').map((p) => ({ nome: args(p)[0] ?? '', valor: args(p)[2] ?? null }))
+    ;(propsDoMaterial[material] ??= []).push(...itens)
+  }
+  const materiaisDe = (ref, visto = new Set()) => {
+    const m = ent.get(ref)
+    if (!m || visto.has(ref)) return []
+    visto.add(ref)
+    const a = args(m)
+    const filhos = (lista) => (lista ?? []).flatMap((r) => materiaisDe(r, visto))
+    switch (m.classe) {
+      case 'IFCMATERIAL': return [{ nome: a[0] ?? '', props: propsDoMaterial[ref] ?? [] }]
+      case 'IFCMATERIALLAYERSETUSAGE': case 'IFCMATERIALPROFILESETUSAGE': return materiaisDe(a[0], visto)
+      case 'IFCMATERIALLAYERSET': case 'IFCMATERIALLIST': return filhos(a[0])
+      case 'IFCMATERIALLAYER': return materiaisDe(a[0], visto)
+      case 'IFCMATERIALCONSTITUENTSET': case 'IFCMATERIALPROFILESET': return filhos(a[2])
+      case 'IFCMATERIALCONSTITUENT': case 'IFCMATERIALPROFILE': return materiaisDe(a[2], visto)
+      default: return []
+    }
+  }
+  const materialDaRef = {}
+  for (const e of ent.values()) {
+    if (e.classe !== 'IFCRELASSOCIATESMATERIAL') continue
+    const [, , , , objetos, material] = args(e)
+    const lista = materiaisDe(material)
+    if (lista.length) for (const ref of objetos ?? []) materialDaRef[ref] = [...(materialDaRef[ref] ?? []), ...lista]
+  }
+  for (const el of elementos.values()) {
+    const lista = materialDaRef[el.id] ?? materialDaRef[tipoDaPeca[el.id]] ?? []
+    if (!lista.length) continue
+    el.materiais = lista
+    fichaDe(el.id).atributos.push({ nome: 'Material', valor: [...new Set(lista.map((x) => x.nome))].join(' · ') })
   }
 
   // Elemento dentro de outro (lance de escada dentro da escada) herda o pavimento do pai.

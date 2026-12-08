@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
-import { FUNCOES, htmlMedicaoDaPeca, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
+import { FUNCOES, htmlMedicaoDaPeca, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
 import { formatarPreco } from '../lib/formato.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
 import { TIPOS } from '../lib/orcamento4d.js'
@@ -44,7 +44,10 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
   const volumeDe = producao?.volumeDe ?? ((e) => e.volume ?? null)
   const [quantidade, setQuantidade] = useState(paraCampo(registro?.quantidade ?? volumeDe(elemento)))
   const [preco, setPreco] = useState(paraCampo(registro?.precoMO ?? producao?.precoMO ?? null))
-  const valor = valorDaMedicao(quantidade, preco)
+  // Quem tem R$ por m³ cadastrado recebe m³ × o preço dele; aí a equipe vale a soma.
+  const pag = pagamentosDaEquipe(quantidade, funcionarios.filter((f) => marcados.has(f.id)))
+  const valor = pag.linhas.length ? pag.total : valorDaMedicao(quantidade, preco)
+  const [editando, setEditando] = useState(null)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const alternar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
@@ -98,19 +101,29 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Produção e pagamento</p>
       <div className="o3d-datas">
         <label className="gv-campo">m³ produzido<input type="text" inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0,000" /></label>
-        <label className="gv-campo">Mão de obra (R$ por m³)<input type="text" inputMode="decimal" value={preco} onChange={(e) => setPreco(e.target.value)} placeholder="0,00" /></label>
+        <label className="gv-campo">Mão de obra (R$ por m³)<input type="text" inputMode="decimal" value={pag.linhas.length ? paraCampo(pag.preco) : preco} disabled={pag.linhas.length > 0} onChange={(e) => setPreco(e.target.value)} placeholder="0,00" /></label>
       </div>
-      <p className="mdo-valor">Valor a pagar: <b>{valor == null ? '—' : formatarPreco(valor)}</b>{valor != null && <small> = {quantidade} m³ × {formatarPreco(lerPreco(preco))}</small>}</p>
-      {!producao?.precoMO && !registro?.precoMO && <p className="sub" style={{ margin: '0 0 6px' }}>Sem mão de obra por m³ no orçamento desta peça: digite o valor combinado.</p>}
+      <p className="mdo-valor">Valor a pagar: <b>{valor == null ? '—' : formatarPreco(valor)}</b>{valor != null && !pag.linhas.length && <small> = {quantidade} m³ × {formatarPreco(lerPreco(preco))}</small>}</p>
+      {pag.linhas.length > 0 && (
+        <ul className="mdo-pagamentos" aria-label="A pagar por funcionário">
+          {pag.linhas.map((l) => <li key={l.id}>{l.nome}<small>{l.funcao} · {quantidade || '0'} m³ × {formatarPreco(l.preco)}</small><b>{l.valor == null ? '—' : formatarPreco(l.valor)}</b></li>)}
+        </ul>
+      )}
+      {pag.linhas.length > 0 && marcados.size > pag.linhas.length && <p className="sub" style={{ margin: '0 0 6px' }}>Quem está marcado sem R$ por m³ cadastrado não entra no valor: toque em <b>editar</b> ao lado do nome para pôr o valor.</p>}
+      {!pag.linhas.length && !producao?.precoMO && !registro?.precoMO && <p className="sub" style={{ margin: '0 0 6px' }}>Sem mão de obra por m³ no orçamento desta peça: digite o valor combinado ou cadastre o R$ por m³ de cada funcionário.</p>}
 
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Equipe da {servico.toLowerCase()}</p>
       {funcionarios.length === 0 && <p className="sub">Nenhum funcionário cadastrado nesta obra.</p>}
       <NovoFuncionario aoSalvar={aoSalvar} />
+      {editando && <NovoFuncionario key={editando.id} funcionario={editando} aoSalvar={aoSalvar} aoFechar={() => setEditando(null)} />}
       {porFuncao(funcionarios).map((g) => (
         <fieldset key={g.funcao} className="mdo-funcao">
           <legend>{g.funcao}</legend>
           {g.funcionarios.map((f) => (
-            <label key={f.id} className="marcar-linha"><input type="checkbox" checked={marcados.has(f.id)} onChange={() => alternar(f.id)} />{f.nome}<small>{f.empresa}</small></label>
+            <div key={f.id} className="mdo-pessoa">
+              <label className="marcar-linha"><input type="checkbox" checked={marcados.has(f.id)} onChange={() => alternar(f.id)} />{f.nome}<small>{[f.empresa, f.precoM3 != null ? `${formatarPreco(f.precoM3)}/m³` : 'sem R$/m³'].filter(Boolean).join(' · ')}</small></label>
+              <button className="link" onClick={() => setEditando(f)} aria-label={`Editar ${f.nome}`}>editar</button>
+            </div>
           ))}
         </fieldset>
       ))}
@@ -131,33 +144,38 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
   )
 }
 
-// Cadastro rápido de funcionário da obra, direto na medição. Depois de salvar, a lista recarrega.
-function NovoFuncionario({ aoSalvar }) {
-  const [aberto, setAberto] = useState(false)
-  const [nome, setNome] = useState('')
-  const [funcao, setFuncao] = useState(FUNCOES[0])
-  const [empresa, setEmpresa] = useState('')
+// Cadastro rápido de funcionário da obra, direto na medição (com funcionario: edita o que existe).
+// Depois de salvar, a lista recarrega.
+function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null }) {
+  const [aberto, setAberto] = useState(Boolean(funcionario))
+  const [nome, setNome] = useState(funcionario?.nome ?? '')
+  const [funcao, setFuncao] = useState(funcionario?.funcao ?? FUNCOES[0])
+  const [empresa, setEmpresa] = useState(funcionario?.empresa ?? '')
+  const [precoM3, setPrecoM3] = useState(paraCampo(funcionario?.precoM3 ?? null))
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   if (!aberto) return <button className="link" style={{ margin: '4px 0 8px' }} onClick={() => setAberto(true)}>+ Cadastrar funcionário</button>
   async function salvar() {
     if (salvando) return
     setSalvando(true)
-    const r = await salvarFuncionario({ nome, funcao, empresa })
+    const r = await salvarFuncionario({ id: funcionario?.id, nome, funcao, empresa, precoM3 })
     setSalvando(false)
     if (r.erro) return setErro(r.erro)
-    setNome(''); setEmpresa(''); setErro(null); setAberto(false)
-    aoSalvar(`${nome.trim()} cadastrado na obra`)
+    setNome(''); setEmpresa(''); setPrecoM3(''); setErro(null); setAberto(false)
+    aoFechar?.()
+    aoSalvar(funcionario ? `${nome.trim()} atualizado` : `${nome.trim()} cadastrado na obra`)
   }
+  const funcoes = FUNCOES.includes(funcao) ? FUNCOES : [...FUNCOES, funcao]
   return (
     <fieldset className="mdo-funcao">
-      <legend>Novo funcionário</legend>
+      <legend>{funcionario ? `Editar ${funcionario.nome}` : 'Novo funcionário'}</legend>
       <label className="gv-campo">Nome<input value={nome} onChange={(e) => setNome(e.target.value)} /></label>
-      <label className="gv-campo">Função<select value={funcao} onChange={(e) => setFuncao(e.target.value)}>{FUNCOES.map((x) => <option key={x}>{x}</option>)}</select></label>
+      <label className="gv-campo">Função<select value={funcao} onChange={(e) => setFuncao(e.target.value)}>{funcoes.map((x) => <option key={x}>{x}</option>)}</select></label>
+      <label className="gv-campo">Valor pago por m³ (R$)<input type="text" inputMode="decimal" value={precoM3} onChange={(e) => setPrecoM3(e.target.value)} placeholder="0,00" /></label>
       <label className="gv-campo">Empresa (opcional)<input value={empresa} onChange={(e) => setEmpresa(e.target.value)} /></label>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Cadastrar'}</button>
-      <button className="link" onClick={() => setAberto(false)}>Cancelar</button>
+      <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : funcionario ? 'Salvar' : 'Cadastrar'}</button>
+      <button className="link" onClick={() => { setAberto(false); aoFechar?.() }}>Cancelar</button>
     </fieldset>
   )
 }

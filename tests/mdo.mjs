@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
-  htmlMedicaoDaPeca, servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
+  htmlMedicaoDaPeca, pagamentosDaEquipe, servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -114,6 +114,19 @@ conferir('serviço é obrigatório', (await dados.registrarExecucao([pilar.guid]
 const arm = await dados.registrarExecucao([laje.guid], [fs1[1].id], { servico: 'Armação', inicio: '2026-11-03' })
 const conc = await dados.registrarExecucao([laje.guid], [fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05' })
 conferir('armação e concretagem da mesma peça ficam separadas', [arm.erro, conc.data.filter((x) => x.guid === laje.guid).map((x) => [x.servico, x.equipe[0]]).sort()], [null, [['Armação', fs1[1].id], ['Concretagem', fs1[2].id]]])
+// Pagamento por funcionário (pedido do dono, 08/12): cada um com o seu R$ por m³.
+const pg = pagamentosDaEquipe('2,5', [{ id: 'a', nome: 'Ana', funcao: 'Pedreiro', precoM3: 40 }, { id: 'b', nome: 'Bia', funcao: 'Servente', precoM3: 25.5 }, { id: 'c', nome: 'Caio', funcao: 'Armador', precoM3: null }])
+conferir('cada um recebe m³ × o preço dele; sem preço fica de fora', [pg.linhas.map((l) => [l.id, l.valor]), pg.total, pg.preco], [[['a', 100], ['b', 63.75]], 163.75, 65.5])
+conferir('ninguém com preço: sem pagamento', pagamentosDaEquipe(3, [{ id: 'c', precoM3: null }]), { linhas: [], total: null, preco: null })
+conferir('preço por m³ negativo é recusado', (await dados.salvarFuncionario({ nome: 'Zé Teste', funcao: 'Pedreiro', precoM3: '-3' })).erro, 'Valor pago por m³: um número igual ou maior que zero.')
+const cad = (await dados.salvarFuncionario({ nome: 'Rui Fictício', funcao: 'Pedreiro', precoM3: '45,50' })).data.find((f) => f.nome === 'Rui Fictício')
+conferir('cadastra o funcionário com o R$ por m³', cad.precoM3, 45.5)
+const pago = (await dados.registrarExecucao([laje.guid], [cad.id, fs1[2].id], { servico: 'Concretagem', inicio: '2026-11-05', quantidades: { [laje.guid]: '2' }, precoMO: '999' })).data.find((x) => x.guid === laje.guid && x.servico === 'Concretagem')
+conferir('medição: paga só quem tem preço, e a equipe vale a soma', [pago.pagamentos.map((x) => [x.nome, x.valor]), pago.valor, pago.precoMO], [[['Rui Fictício', 91]], 91, 45.5])
+await dados.salvarFuncionario({ id: cad.id, nome: 'Rui Fictício', funcao: 'Pedreiro', precoM3: '60' })
+conferir('mudar o preço depois não muda a medição já feita', (await dados.listarExecucoes()).data.find((x) => x.guid === laje.guid && x.servico === 'Concretagem').valor, 91)
+const htmlPago = htmlMedicaoDaPeca({ obra: 'X', peca: { tipo: 'Laje', nome: 'L1', andar: 'Térreo' }, registro: pago, equipe: [{ id: cad.id, nome: 'Rui Fictício', funcao: 'Pedreiro' }], geradoEm: '' })
+conferir('o relatório da medição traz quanto pagar a cada um', [htmlPago.includes('A pagar'), htmlPago.replace(/\s/g, ' ').includes('R$ 91,00')], [true, true])
 conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Peça inválida.')
 dados.definirObraAtual('o2')
 conferir('obra 2 não vê os funcionários da obra 1', (await dados.listarFuncionarios()).data.some((f) => f.obra_id === 'o1'), false)

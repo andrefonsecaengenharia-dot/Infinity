@@ -79,6 +79,17 @@ export function validarProducao({ quantidade, preco }) {
   return null
 }
 
+// Pagamento de cada funcionário da equipe que tem preço por m³ cadastrado: m³ da peça × preço dele.
+// Quem não tem preço fica de fora (é pago de outro jeito). → { linhas: [{ id, nome, funcao, preco, valor }], total, preco }
+// preco = soma dos preços (R$/m³ da equipe); null quando ninguém tem preço.
+export function pagamentosDaEquipe(quantidade, equipe) {
+  const q = numeroOuNada(quantidade, lerMedida)
+  const linhas = equipe.filter((f) => f.precoM3 != null).map((f) => ({ id: f.id, nome: f.nome, funcao: f.funcao, preco: f.precoM3, valor: valorDaMedicao(q, f.precoM3) }))
+  if (!linhas.length) return { linhas, total: null, preco: null }
+  const total = q == null || !Number.isFinite(q) ? null : Math.round(linhas.reduce((s, l) => s + l.valor, 0) * 100) / 100
+  return { linhas, total, preco: Math.round(linhas.reduce((s, l) => s + l.preco, 0) * 100) / 100 }
+}
+
 // Soma do valor a pagar de todos os registros (cada serviço medido conta).
 export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100
 
@@ -213,7 +224,10 @@ ${linhas.length ? `<table><thead><tr><th>#</th><th>Elemento</th><th>Andar</th><t
 export function htmlMedicaoDaPeca({ obra, peca, registro, equipe, foto = null, geradoEm, responsavel }) {
   const dias = registro.fim ? diasEntre(registro.inicio, registro.fim) + 1 : null
   const situacao = registro.concluida ? FEITO[registro.servico] ?? 'Concluída' : 'Em execução'
-  const linhasEquipe = equipe.map((p) => `<tr><td>${esc(p.nome)}</td><td>${esc(p.funcao)}</td><td>${esc(p.empresa ?? '')}</td></tr>`).join('')
+  const pago = Object.fromEntries((registro.pagamentos ?? []).map((p) => [p.id, p]))
+  const comPagamento = Object.keys(pago).length > 0
+  const reais = (v) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
+  const linhasEquipe = equipe.map((p) => `<tr><td>${esc(p.nome)}</td><td>${esc(p.funcao)}</td><td>${esc(p.empresa ?? '')}</td>${comPagamento ? `<td>${pago[p.id] ? `${esc(reais(pago[p.id].preco))}/m³` : '—'}</td><td>${esc(reais(pago[p.id]?.valor ?? null))}</td>` : ''}</tr>`).join('')
   const m3 = registro.quantidade == null ? '—' : `${registro.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³`
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Medição - ${esc(peca.tipo)} ${esc(peca.nome)} - ${esc(obra)}</title>
 <style>
@@ -253,15 +267,18 @@ ${foto && FOTO_VALIDA.test(foto) ? `<div class="foto"><img src="${foto}" alt="A 
 </div>
 <div class="valor"><span>Valor a pagar (${m3} × ${registro.precoMO == null ? '—' : reais(registro.precoMO)})</span><b>${registro.valor == null ? '—' : reais(registro.valor)}</b></div>
 <p style="margin:14px 0 4px;font-weight:bold">Equipe (${equipe.length} ${equipe.length === 1 ? 'pessoa' : 'pessoas'})</p>
-${equipe.length ? `<table><thead><tr><th>Nome</th><th>Função</th><th>Empresa</th></tr></thead><tbody>${linhasEquipe}</tbody></table>` : '<p>Nenhum funcionário marcado.</p>'}
+${equipe.length ? `<table><thead><tr><th>Nome</th><th>Função</th><th>Empresa</th>${comPagamento ? '<th>R$ por m³</th><th>A pagar</th>' : ''}</tr></thead><tbody>${linhasEquipe}</tbody></table>` : '<p>Nenhum funcionário marcado.</p>'}
 <div class="assinaturas"><div>${esc(responsavel ?? 'Engenheiro responsável')}</div><div>Encarregado / empreiteiro</div></div>
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Foto: vista da peça no modelo IFC. Valor = m³ produzido × mão de obra por m³.</footer>
 </body></html>`
 }
 
 // Funcionário da obra: nome e função são obrigatórios (a empresa é opcional).
-export function validarFuncionario({ nome, funcao }) {
+// precoM3 (opcional): quanto ele recebe por m³ executado.
+export function validarFuncionario({ nome, funcao, precoM3 }) {
   if (String(nome ?? '').trim().length < 3) return 'Escreva o nome do funcionário.'
   if (!String(funcao ?? '').trim()) return 'Escolha a função.'
+  const p = numeroOuNada(precoM3, lerPreco)
+  if (p != null && !(p >= 0)) return 'Valor pago por m³: um número igual ou maior que zero.'
   return null
 }

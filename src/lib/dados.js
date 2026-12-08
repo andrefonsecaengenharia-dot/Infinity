@@ -9,7 +9,7 @@ import { lerIfc } from './ifc.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
-import { SERVICOS, validarExecucao, validarFuncionario, validarProducao, valorDaMedicao } from './mdo.js'
+import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, validarProducao, valorDaMedicao } from './mdo.js'
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
@@ -962,12 +962,14 @@ export function listarFuncionarios() {
 
 // Cadastra (sem id) ou edita (com id) um funcionário da obra. ativo: false tira das listas sem
 // apagar (os registros antigos continuam com o nome dele).
-export function salvarFuncionario({ id, nome, funcao, empresa, ativo = true }) {
+// precoM3 (opcional): quanto ele recebe por m³; vazio = sem preço (fora da conta do pagamento).
+export function salvarFuncionario({ id, nome, funcao, empresa, precoM3 = null, ativo = true }) {
   const erro = exigirMdo()
   if (erro) return falha(erro)
-  const invalido = validarFuncionario({ nome, funcao })
+  const invalido = validarFuncionario({ nome, funcao, precoM3 })
   if (invalido) return falha(invalido)
-  const campos = { nome: nome.trim(), funcao: funcao.trim(), empresa: String(empresa ?? '').trim(), ativo: Boolean(ativo) }
+  const preco = String(precoM3 ?? '').trim() === '' ? null : typeof precoM3 === 'number' ? precoM3 : lerPreco(precoM3)
+  const campos = { nome: nome.trim(), funcao: funcao.trim(), empresa: String(empresa ?? '').trim(), precoM3: preco, ativo: Boolean(ativo) }
   const daObraAtual = daObra(banco.funcionarios)
   const repetido = daObraAtual.find((x) => x.id !== id && x.ativo && x.nome.toLowerCase() === campos.nome.toLowerCase())
   if (repetido) return falha(`${repetido.nome} já está cadastrado nesta obra.`)
@@ -993,7 +995,8 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
   const erro = exigirMdo()
   if (erro) return falha(erro)
   if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
-  const daObraIds = new Set(daObra(banco.funcionarios).filter((f) => f.ativo).map((f) => f.id))
+  const ativos = daObra(banco.funcionarios).filter((f) => f.ativo)
+  const daObraIds = new Set(ativos.map((f) => f.id))
   if (!Array.isArray(funcionarioIds) || funcionarioIds.some((id) => !daObraIds.has(id))) return falha('Funcionário não encontrado nesta obra.')
   if (!SERVICOS.includes(servico)) return falha('Escolha o serviço (armação, concretagem ou execução).')
   const invalida = validarExecucao({ inicio, fim, concluida }) ?? guids.map((g) => validarProducao({ quantidade: quantidades[g], preco: precoMO })).find(Boolean)
@@ -1004,7 +1007,11 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
     const chave = `${guid}|${servico}`
     if (funcionarioIds.length === 0 && !fim && !concluida) { delete daObraAtual[chave]; continue }
     const quantidade = String(quantidades[guid] ?? '').trim() === '' ? null : lerMedida(quantidades[guid])
-    daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), quantidade, precoMO: preco, valor: valorDaMedicao(quantidade, preco), por: usuarioAtual.nome }
+    // Funcionário com preço por m³: cada um recebe m³ × o preço dele (guardado como foi na hora:
+    // mudar o preço depois não muda medição antiga); a equipe vale a soma.
+    const pag = pagamentosDaEquipe(quantidade, ativos.filter((f) => funcionarioIds.includes(f.id)))
+    const precoFinal = pag.preco ?? preco
+    daObraAtual[chave] = { guid, servico, equipe: [...new Set(funcionarioIds)], inicio, fim: fim || null, concluida: Boolean(concluida), quantidade, precoMO: precoFinal, valor: pag.linhas.length ? pag.total : valorDaMedicao(quantidade, precoFinal), pagamentos: pag.linhas, por: usuarioAtual.nome }
   }
   return depoisDeMarcar(salvo('execucoes_mdo', copia(Object.values(daObraAtual))), guids)
 }

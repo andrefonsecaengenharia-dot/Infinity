@@ -91,6 +91,14 @@ export function Obra3D({ goto }) {
       recarregar()
       return { erro: null }
     },
+    // Tira as peças de todas as tarefas ([] = sem tarefa, ganha também da ligação pelo nome).
+    desligarPecas: async (guids) => {
+      const r = await ligarPecas(guids.map((guid) => ({ guid, uids: [] })))
+      if (r.erro) { avisar(r.erro); recarregar(); return r }
+      avisar(`✓ ${guids.length} ${guids.length === 1 ? 'peça desligada' : 'peças desligadas'} do cronograma: no 3D ficam vermelhas`)
+      recarregar()
+      return { erro: null }
+    },
     comecar: () => ler(comecarCronogramaNoApp(), () => avisar('Cronograma novo começado: toque numa peça para criar a primeira tarefa')),
     // Devolve o resultado para a janela saber se deu certo (e não limpar o que foi digitado).
     salvarTarefa: async (uid, dados, opcoes) => { const r = await salvarTarefa(uid, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(uid ? 'Tarefa salva' : 'Tarefa criada'); recarregar() } return r },
@@ -1126,6 +1134,7 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
   const [uid, setUid] = useState('')
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
+  const [confirmarDesligar, setConfirmarDesligar] = useState(false)
   // A etapa escolhida acende as peças dela no 3D (verde destaque; o resto apagado); some ao sair.
   const idsDaEtapa = andar && etapa ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa).map((e) => e.id).join(',') : ''
   useEffect(() => {
@@ -1136,6 +1145,13 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
   if (!etapas.length) return <p className="sub" style={{ marginTop: 14 }}>O {nomeAndar} não tem peças que o app reconheça.</p>
   const pecas = pecasDaEtapaNoAndar(modelo.elementos, andar, etapa)
   const tarefas = (projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)
+  const integradas = pecas.filter((e) => e.guid && tarefasDaPeca(ligacoes, e.id).length > 0)
+  async function desligar() {
+    setSalvando(true)
+    await carga.desligarPecas(integradas.map((e) => e.guid))
+    setSalvando(false)
+    setConfirmarDesligar(false)
+  }
   async function salvar() {
     setErro(null)
     if (modo === 'existente') {
@@ -1184,6 +1200,15 @@ function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa,
       <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />Ligar de uma vez todas as {pecas.length} {pecas.length === 1 ? 'peça' : 'peças'} da etapa</label>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando || !pecas.length} onClick={salvar}>{salvando ? 'Salvando…' : todas ? `Ligar as ${pecas.length} ${pecas.length === 1 ? 'peça' : 'peças'} ao cronograma` : modo === 'nova' ? 'Criar a tarefa e escolher as peças no 3D' : 'Escolher as peças no 3D'}</button>
+      {integradas.length > 0 && (confirmarDesligar ? (
+        <div className="o3d-desligar" role="alert">
+          <p className="sub" style={{ margin: 0 }}>Desligar {integradas.length === 1 ? 'a peça integrada' : `as ${integradas.length} peças integradas`} {etapa === 'todas' ? `do ${nomeAndar}` : 'desta etapa'} de todas as tarefas do cronograma? As tarefas continuam no cronograma; o que foi marcado nas peças (execução, medição) também fica.</p>
+          <button className="btn perigo largo" disabled={salvando} onClick={desligar}>{salvando ? 'Desligando…' : `Sim, desligar ${integradas.length} ${integradas.length === 1 ? 'peça' : 'peças'}`}</button>
+          <button className="link" onClick={() => setConfirmarDesligar(false)}>Cancelar</button>
+        </div>
+      ) : (
+        <button className="btn leve largo" style={{ marginTop: 8 }} disabled={salvando} onClick={() => setConfirmarDesligar(true)}>Desligar do cronograma ({integradas.length} {integradas.length === 1 ? 'peça integrada' : 'peças integradas'} {etapa === 'todas' ? `no ${nomeAndar}` : 'nesta etapa'})</button>
+      ))}
     </div>
   )
 }

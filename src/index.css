@@ -708,3 +708,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 }
 
 .o3d-data-sim { position: absolute; top: 10px; left: 12px; margin: 0; padding: 6px 10px; border-radius: 6px; background: rgba(0,0,0,.6); color: var(--tinta); font-size: 14px; font-weight: 600; letter-spacing: .04em; pointer-events: none; font-variant-numeric: tabular-nums; }
+
+/* Medição: pagamento por funcionário */
+.mdo-pessoa { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mdo-pagamentos { list-style: none; margin: 4px 0 8px; padding: 0; }
+.mdo-pagamentos li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-bottom: 1px solid var(--linha); font-size: 13px; }
+.mdo-pagamentos small { grid-column: 1; color: var(--tinta-2); }
+.mdo-pagamentos b { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--destaque); }
+.o3d-desligar { margin-top: 10px; padding: 10px; border: 1px solid #FF5A52; border-radius: 8px; display: grid; gap: 8px; }

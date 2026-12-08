@@ -35,6 +35,7 @@ export function validarConcretagem({ data, classe, pedidoM3, pecas }) {
 export function validarCaminhaoDoDia(c, dataConcretagem) {
   if (!String(c.nf ?? '').trim()) return 'Informe o número da nota fiscal.'
   if (!(c.m3 > 0 && c.m3 <= 20)) return 'Informe os m³ do caminhão (maior que 0 e até 20).'
+  if (c.cps != null && !(Number.isInteger(c.cps) && c.cps >= 0 && c.cps <= 30)) return 'Corpos de prova moldados: número inteiro de 0 a 30.'
   if (c.classe && !lerClasse(c.classe)) return 'Classe da nota inválida (ex.: C30).'
   if (c.usina && !HORA.test(c.usina)) return 'Hora de saída da usina inválida.'
   if (c.usina && c.chegada && HORA.test(c.chegada) && c.usina > c.chegada) return 'A saída da usina não pode ser depois da chegada na obra.'
@@ -60,6 +61,10 @@ export function aceiteDoCaminhao(caminhao, fck) {
   if (!r || !fck) return { situacao: 'aguardando', idade: null, mpa: null }
   return { situacao: r.mpa >= fck ? 'aprovado' : 'reprovado', idade: r.idade, mpa: r.mpa }
 }
+
+// Corpos de prova moldados por caminhão: o informado; sem ele, 2 por idade de rompimento.
+export const CPS_PADRAO = 2 * IDADES_CP.length
+export const cpsDoCaminhao = (c) => c.cps ?? CPS_PADRAO
 
 // Avisos de um caminhão: passou do tempo, classe da nota diferente da pedida.
 export function alertasDoCaminhao(c, classeConcretagem) {
@@ -87,7 +92,7 @@ export function resumoDaConcretagem(conc, volumeDe) {
     fck, entregue, pedido: conc.pedidoM3 ?? null, projeto, semVolume: vols.filter((v) => v == null).length,
     sobraDoPedido: conc.pedidoM3 != null ? r3(conc.pedidoM3 - entregue) : null,
     difProjeto: projeto != null && caminhoes.length ? r3(entregue - projeto) : null,
-    caminhoes: caminhoes.length, alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe).length, 0),
+    caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe).length, 0),
     aprovados: aceites.filter((x) => x.situacao === 'aprovado').length, reprovados: aceites.filter((x) => x.situacao === 'reprovado').length,
     situacao,
   }
@@ -118,11 +123,11 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
     const al = alertasDoCaminhao(c, conc.classe)
-    return `<tr><td>${i + 1}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(c.lacre || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}</td>
-<td class="n">${num(c.m3)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}</td>
-<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="11" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
+    return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(c.lacre || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}</td>
+<td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}</td>
+<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="13" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
   }
-  const cps = lista.map((c, i) => `<tr><td>${i + 1} · NF ${esc(c.nf)}</td>${IDADES_CP.map((idade) => {
+  const cps = lista.map((c, i) => `<tr><td>${i + 1}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · NF ${esc(c.nf)} · ${cpsDoCaminhao(c)} CPs</td>${IDADES_CP.map((idade) => {
     const mpa = c.rompimentos?.find((x) => x.idade === idade)?.mpa
     const res = resultadoDaIdade(mpa)
     const sit = situacaoDoCP({ dataConcretagem: conc.data, idade, mpa: res, hoje })
@@ -147,14 +152,14 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div class="cards">
 <div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>
 <div>Pedido<b>${num(resumo.pedido)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
-<div>Entregue<b>${num(resumo.entregue)} m³</b><small>${resumo.caminhoes} caminhões</small></div>
+<div>Entregue<b>${num(resumo.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
 <div>Projeto (IFC)<b>${num(resumo.projeto)} m³</b><small>${pecas.length} peças</small></div>
 <div>Entregue − projeto<b>${num(resumo.difProjeto)} m³</b></div>
 <div>Resultado<b class="${resumo.situacao}">${resumo.situacao === 'sem_caminhao' ? '—' : NOME_ACEITE[resumo.situacao]}</b><small>${resumo.aprovados} aprov. · ${resumo.reprovados} reprov.</small></div>
 </div></div>
 <h2>Caminhões</h2>
-<table><thead><tr><th>#</th><th>Nota fiscal</th><th>Placa</th><th>Lacre</th><th>Classe</th><th class="n">m³</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump (cm)</th><th>Aceite (fck)</th></tr></thead>
-<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="12">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
+<table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Lacre</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump (cm)</th><th>Aceite (fck)</th></tr></thead>
+<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="14">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
 <h2>Corpos de prova (MPa)</h2>
 <table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
 <h2>Peças concretadas</h2>

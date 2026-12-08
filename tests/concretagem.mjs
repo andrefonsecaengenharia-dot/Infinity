@@ -82,5 +82,10 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const c = { data: '2026-12-01', caminhoes: [{ rompimentos: [{ idade: 7, mpa: [] }, { idade: 28, mpa: [] }] }, { rompimentos: [{ idade: 7, mpa: [31] }] }] }
   conferir('CP vencido: só o de 7 dias sem resultado (o de 28 ainda não chegou, o outro rompeu)', cpsVencidos(c, '2026-12-10'), 1)
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  conferir('CPs por caminhão: o informado, senão 2 por idade; total na concretagem', [m.cpsDoCaminhao({ cps: 6 }), m.cpsDoCaminhao({}), m.resumoDaConcretagem({ classe: 'C30', pecas: [], caminhoes: [{ m3: 8, cps: 6 }, { m3: 8 }] }, () => null).cps], [6, 8, 14])
+  conferir('CPs moldados inválidos são recusados', [m.validarCaminhaoDoDia({ nf: '1', m3: 8, cps: 2.5 }), m.validarCaminhaoDoDia({ nf: '1', m3: 8, cps: 40 })], Array(2).fill('Corpos de prova moldados: número inteiro de 0 a 30.'))
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

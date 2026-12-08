@@ -90,6 +90,16 @@ export function pagamentosDaEquipe(quantidade, equipe) {
   return { linhas, total, preco: Math.round(linhas.reduce((s, l) => s + l.preco, 0) * 100) / 100 }
 }
 
+// Medição de várias peças de uma vez (pedido do dono, 08/12): os serviços que dá para lançar nelas
+// (os de pelo menos uma), as peças em que o serviço escolhido vale, o volume de cada uma e o total.
+// Cada funcionário recebe o volume total × o preço dele (pagamentosDaEquipe sobre o total).
+export const servicosDasPecas = (elementos) => SERVICOS.filter((s) => elementos.some((e) => servicosDaPeca(e).includes(s)))
+export function medicaoDeVarias(elementos, servico, volumeDe = (e) => e.volume ?? null) {
+  const pecas = elementos.filter((e) => e.guid && servicosDaPeca(e).includes(servico)).map((e) => ({ guid: e.guid, id: e.id, volume: volumeDe(e) ?? null }))
+  const volume = Math.round(pecas.reduce((s, p) => s + (p.volume ?? 0), 0) * 1000) / 1000
+  return { pecas, volume, semVolume: pecas.filter((p) => p.volume == null).length, foraDoServico: elementos.length - pecas.length }
+}
+
 // Soma do valor a pagar de todos os registros (cada serviço medido conta).
 export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
-import { FUNCOES, htmlMedicaoDaPeca, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
+import { FUNCOES, htmlMedicaoDaPeca, medicaoDeVarias, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, servicosDasPecas, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
 import { formatarPreco } from '../lib/formato.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
 import { TIPOS } from '../lib/orcamento4d.js'
@@ -177,5 +177,88 @@ function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null }) {
       <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : funcionario ? 'Salvar' : 'Cadastrar'}</button>
       <button className="link" onClick={() => { setAberto(false); aoFechar?.() }}>Cancelar</button>
     </fieldset>
+  )
+}
+
+// Medição de várias peças selecionadas no 3D de uma vez: o serviço, a equipe e as datas valem para
+// todas; cada peça leva o volume dela e cada funcionário recebe o volume total × o preço dele.
+// volumeDe(peça) → m³ (o digitado na peça ou o do IFC).
+export function MedicaoDeVarias({ elementos, funcionarios, volumeDe, aoSalvar }) {
+  const servicos = servicosDasPecas(elementos)
+  const [servicoEscolhido, setServico] = useState(servicos.includes('Concretagem') ? 'Concretagem' : servicos[0])
+  const [marcados, setMarcados] = useState(new Set())
+  const [inicio, setInicio] = useState(hojeISO())
+  const [fim, setFim] = useState('')
+  const [concluida, setConcluida] = useState(false)
+  const [preco, setPreco] = useState('')
+  const [erro, setErro] = useState(null)
+  const [salvando, setSalvando] = useState(false)
+  const [editando, setEditando] = useState(null)
+  if (!elementos.length) return <p className="sub" style={{ marginTop: 10 }}>Toque nas peças do 3D para selecionar (em azul) e lançar a medição de todas de uma vez.</p>
+  const servico = servicos.includes(servicoEscolhido) ? servicoEscolhido : servicos[0] // a seleção mudou: fica num serviço que vale
+  const med = medicaoDeVarias(elementos, servico, volumeDe)
+  const pag = pagamentosDaEquipe(med.volume, funcionarios.filter((f) => marcados.has(f.id)))
+  const valor = pag.linhas.length ? pag.total : valorDaMedicao(med.volume, preco)
+  const alternar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const m3 = (v) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³`
+  async function salvar() {
+    const invalido = (!marcados.size ? 'Marque quem trabalhou nestas peças.' : null) ?? validarExecucao({ inicio, fim, concluida }) ?? validarProducao({ quantidade: med.volume, preco: pag.linhas.length ? null : preco })
+    if (invalido) return setErro(invalido)
+    if (!med.pecas.length) return setErro(`Nenhuma peça selecionada tem ${servico.toLowerCase()}.`)
+    if (salvando) return
+    setSalvando(true)
+    const quantidades = Object.fromEntries(med.pecas.map((p) => [p.guid, paraCampo(p.volume)]))
+    const r = await registrarExecucao(med.pecas.map((p) => p.guid), [...marcados], { servico, inicio, fim: fim || null, concluida, quantidades, precoMO: pag.linhas.length ? null : preco })
+    setSalvando(false)
+    if (r.erro) return setErro(r.erro)
+    setErro(null)
+    aoSalvar(`✓ Medição de ${servico.toLowerCase()} lançada em ${med.pecas.length} ${med.pecas.length === 1 ? 'peça' : 'peças'} (${m3(med.volume)}): ${valor == null ? 'sem valor' : formatarPreco(valor)} a pagar`)
+  }
+  return (
+    <div className="mdo-varias">
+      <p className="rotulo" style={{ margin: '10px 0 6px' }}>Medição de {elementos.length} {elementos.length === 1 ? 'peça selecionada' : 'peças selecionadas'}</p>
+      {servicos.length > 1 && (
+        <div className="segmentado" role="tablist" aria-label="Serviço">
+          {servicos.map((s) => <button key={s} role="tab" aria-selected={servico === s} onClick={() => setServico(s)}>{s}</button>)}
+        </div>
+      )}
+      <p className="mdo-valor" style={{ marginTop: 8 }}>Volume das peças: <b>{m3(med.volume)}</b><small> · {med.pecas.length} {med.pecas.length === 1 ? 'peça' : 'peças'} de {servico.toLowerCase()}</small></p>
+      {med.foraDoServico > 0 && <p className="sub" style={{ margin: 0 }}>{med.foraDoServico} {med.foraDoServico === 1 ? 'peça selecionada não tem' : 'peças selecionadas não têm'} {servico.toLowerCase()} e {med.foraDoServico === 1 ? 'fica' : 'ficam'} de fora.</p>}
+      {med.semVolume > 0 && <p className="sub" style={{ margin: 0 }}>{med.semVolume} {med.semVolume === 1 ? 'peça está' : 'peças estão'} sem volume (nem no IFC nem digitado): {med.semVolume === 1 ? 'entra' : 'entram'} com 0 m³. Para corrigir, digite o volume na peça.</p>}
+      <div className="o3d-datas" style={{ marginTop: 10 }}>
+        <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
+        <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
+      </div>
+      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />{ROTULO_CONCLUIDO[servico]} (todas)</label>
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>Quem trabalhou</p>
+      <NovoFuncionario aoSalvar={aoSalvar} />
+      {editando && <NovoFuncionario key={editando.id} funcionario={editando} aoSalvar={aoSalvar} aoFechar={() => setEditando(null)} />}
+      {porFuncao(funcionarios).map((g) => (
+        <fieldset key={g.funcao} className="mdo-funcao">
+          <legend>{g.funcao}</legend>
+          {g.funcionarios.map((f) => (
+            <div key={f.id} className="mdo-pessoa">
+              <label className="marcar-linha"><input type="checkbox" checked={marcados.has(f.id)} onChange={() => alternar(f.id)} />{f.nome}<small>{[f.empresa, f.precoM3 != null ? `${formatarPreco(f.precoM3)}/m³` : 'sem R$/m³'].filter(Boolean).join(' · ')}</small></label>
+              <button className="link" onClick={() => setEditando(f)} aria-label={`Editar ${f.nome}`}>editar</button>
+            </div>
+          ))}
+        </fieldset>
+      ))}
+
+      <p className="rotulo" style={{ margin: '16px 0 6px' }}>A pagar</p>
+      {pag.linhas.length > 0 ? (
+        <ul className="mdo-pagamentos" aria-label="A pagar por funcionário">
+          {pag.linhas.map((l) => <li key={l.id}>{l.nome}<small>{l.funcao} · {m3(med.volume)} × {formatarPreco(l.preco)}</small><b>{l.valor == null ? '—' : formatarPreco(l.valor)}</b></li>)}
+        </ul>
+      ) : (
+        <label className="gv-campo">Mão de obra (R$ por m³)<input type="text" inputMode="decimal" value={preco} onChange={(e) => setPreco(e.target.value)} placeholder="0,00" /></label>
+      )}
+      {pag.linhas.length > 0 && marcados.size > pag.linhas.length && <p className="sub" style={{ margin: '0 0 6px' }}>Quem está marcado sem R$ por m³ não entra no valor: toque em <b>editar</b> para pôr o valor.</p>}
+      <p className="mdo-valor">Total a pagar: <b>{valor == null ? '—' : formatarPreco(valor)}</b></p>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      <p className="sub">Salvar troca o registro anterior de {servico.toLowerCase()} destas peças.</p>
+      <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : `Lançar a medição em ${med.pecas.length} ${med.pecas.length === 1 ? 'peça' : 'peças'}`}</button>
+    </div>
   )
 }

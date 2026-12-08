@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
-  htmlMedicaoDaPeca, pagamentosDaEquipe, servicosDaPeca, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
+  htmlMedicaoDaPeca, medicaoDeVarias, pagamentosDaEquipe, servicosDaPeca, servicosDasPecas, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -127,6 +127,14 @@ await dados.salvarFuncionario({ id: cad.id, nome: 'Rui Fictício', funcao: 'Pedr
 conferir('mudar o preço depois não muda a medição já feita', (await dados.listarExecucoes()).data.find((x) => x.guid === laje.guid && x.servico === 'Concretagem').valor, 91)
 const htmlPago = htmlMedicaoDaPeca({ obra: 'X', peca: { tipo: 'Laje', nome: 'L1', andar: 'Térreo' }, registro: pago, equipe: [{ id: cad.id, nome: 'Rui Fictício', funcao: 'Pedreiro' }], geradoEm: '' })
 conferir('o relatório da medição traz quanto pagar a cada um', [htmlPago.includes('A pagar'), htmlPago.replace(/\s/g, ' ').includes('R$ 91,00')], [true, true])
+// Várias peças de uma vez: volume de cada uma, total, e o pagamento sobre o total.
+const pecasV = [{ id: '1', guid: 'g1', tipo: 'pilar', volume: 1.2 }, { id: '2', guid: 'g2', tipo: 'viga', volume: 0.8 }, { id: '3', guid: 'g3', tipo: 'laje', volume: null }, { id: '4', guid: 'g4', tipo: 'parede', volume: 3 }]
+conferir('serviços das peças: os de pelo menos uma, na ordem', servicosDasPecas(pecasV), ['Armação', 'Concretagem', 'Execução'])
+const mv = medicaoDeVarias(pecasV, 'Concretagem')
+conferir('concretagem: só as de concreto, volume somado, sem volume contado à parte', [mv.pecas.map((p) => p.guid), mv.volume, mv.semVolume, mv.foraDoServico], [['g1', 'g2', 'g3'], 2, 1, 1])
+conferir('cada funcionário recebe o volume total × o preço dele', pagamentosDaEquipe(mv.volume, [{ id: 'a', nome: 'Ana', funcao: 'Pedreiro', precoM3: 50 }]).linhas.map((l) => l.valor), [100])
+const vg = (await dados.registrarExecucao([laje.guid, pilar.guid], [cad.id], { servico: 'Concretagem', inicio: '2026-11-06', quantidades: { [laje.guid]: '1,5', [pilar.guid]: '0,5' } })).data.filter((x) => [laje.guid, pilar.guid].includes(x.guid) && x.servico === 'Concretagem')
+conferir('lançar em várias: cada peça com o seu volume e o pagamento dele; a soma é o total', [vg.map((x) => x.valor).sort(), Math.round(vg.reduce((s, x) => s + x.valor, 0) * 100) / 100], [[30, 90], 120])
 conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Peça inválida.')
 dados.definirObraAtual('o2')
 conferir('obra 2 não vê os funcionários da obra 1', (await dados.listarFuncionarios()).data.some((f) => f.obra_id === 'o1'), false)

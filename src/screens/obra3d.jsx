@@ -13,7 +13,7 @@ import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, so
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
-import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
+import { MedicaoDaPeca, MedicaoDeVarias } from '../components/medicaoPeca.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../lib/etapasObra.js'
@@ -614,6 +614,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               tarefas={(projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)} nomeTarefa={nomeTarefa} hoje={hoje} lendo={carga.lendo}
               ligar={(uid) => carga.ligarPecasATarefa([...selecionados].map((id) => ({ guid: porId[id].guid, atuais: tarefasDaPeca(ligacoes, id) })), uid, nomeTarefa[uid] ?? '')}
               concluir={(fim) => carga.concluirPecas([...selecionados].map((id) => porId[id].guid), fim)}
+              medir={aba === 'medicao' ? null : () => setAba('medicao')}
               limpar={() => setSelecionados(new Set())} sair={() => setModoSel(false)} />
           )}
           {itemFixo && (
@@ -719,8 +720,11 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'medicao' && (
           <>
-            <PecaDoPainel elemento={elemento} sel={sel} nomePav={nomePav} abrirFicha={() => setFichaAberta(true)} />
-            {elemento?.guid && (
+            {modoSel && <MedicaoDeVarias elementos={[...selecionados].map((id) => porId[id]).filter(Boolean)} funcionarios={data.funcionarios ?? []}
+              volumeDe={(p) => comMedidas(p, medidasApp).volume ?? null} aoSalvar={carga.mdoSalva} />}
+            {!modoSel && <p className="sub" style={{ margin: '0 0 8px' }}>Para lançar a medição de várias peças de uma vez, toque em <b>Selecionar vários</b> em cima do 3D.</p>}
+            {!modoSel && <PecaDoPainel elemento={elemento} sel={sel} nomePav={nomePav} abrirFicha={() => setFichaAberta(true)} />}
+            {!modoSel && elemento?.guid && (
               <>
                 <CustoDaPeca custos={data.orcamentoModelo ? custosDaPeca(data.orcamentoModelo, elemento) : null} />
                 <MedicaoDaPeca key={elemento.guid} elemento={elemento} modelo={data.modelo} nomePavimento={nomePav[elemento.pavimentoId]} funcionarios={data.funcionarios ?? []}
@@ -1249,7 +1253,7 @@ const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integraç�
 
 // Seleção de várias peças no 3D: quantas estão marcadas e o que fazer com elas de uma vez —
 // ligar a uma tarefa do cronograma, marcar concluídas (com a data) ou não concluídas.
-function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, limpar, sair }) {
+function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, medir, limpar, sair }) {
   const [uid, setUid] = useState('')
   const [fim, setFim] = useState(hoje)
   const [erro, setErro] = useState(null)
@@ -1276,6 +1280,7 @@ function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje
         <button className="btn leve" disabled={vazio || lendo || !fim} onClick={() => concluir(fim)}>✓ Marcar concluídas</button>
         <button className="btn leve" disabled={vazio || lendo} onClick={() => concluir(null)}>Não concluídas</button>
       </span>
+      {medir && <span className="o3d-selecao-acao"><button className="btn leve" disabled={vazio} onClick={medir}>Lançar medição (aba Medição)</button></span>}
       {erro && <p className="erro-campo" role="alert" style={{ width: '100%', margin: 0 }}>{erro}</p>}
     </div>
   )

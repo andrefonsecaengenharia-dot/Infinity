@@ -726,3 +726,4 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-aceite { font-size: 13px; font-weight: 700; color: var(--tinta-2); }
 .o3d-aceite.aprovado { color: var(--ok); }
 .o3d-aceite.reprovado { color: var(--critico); }
+.o3d-cor-etapa { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

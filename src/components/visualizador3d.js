@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
+import { pctsPelaArea } from '../lib/divisaoPecas.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
@@ -266,6 +267,28 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const f = (pontoTmp[k] - c.min[k]) / (c.max[k] - c.min[k] || 1)
     return Math.min(0.98, Math.max(0.02, f))
   }
+  // % de cada parte pela área em planta das faces de cima/baixo (laje em L, recorte): a regra é da lib.
+  function pctsDoCorte(id, eixo, em) {
+    const p = pecas.get(id)
+    if (!p?.partes || eixo === 'y') return null
+    const tri = []
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), ab = new THREE.Vector3()
+    for (const pedaco of p.partes) {
+      const g = formas[pedaco.forma].g
+      const pos = g.attributes.position, ind = g.index.array
+      for (let i = 0; i + 2 < ind.length; i += 3) {
+        a.fromBufferAttribute(pos, ind[i]).applyMatrix4(pedaco.matriz)
+        b.fromBufferAttribute(pos, ind[i + 1]).applyMatrix4(pedaco.matriz)
+        c.fromBufferAttribute(pos, ind[i + 2]).applyMatrix4(pedaco.matriz)
+        n.subVectors(c, b).cross(ab.subVectors(a, b))
+        const len = n.length()
+        if (len > 0 && Math.abs(n.y) / len > 0.5) tri.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z) // de cima e de baixo (o IFC nem sempre vira as faces igual): somam em dobro, a proporção fica
+      }
+    }
+    const min = p.caixa.min[eixo], max = p.caixa.max[eixo]
+    return pctsPelaArea(tri, eixo, [min, ...em.map((f) => min + f * (max - min)), max])
+  }
+
   function modoCortar(id, eixo, aoCortar) {
     const p = id && pecas.get(id)
     if (!p) { corte = null; plano.visible = false; desenhar(); return null }
@@ -460,6 +483,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     canteiro,
     cortes,
     modoCortar,
+    pctsDoCorte,
     destruir() {
       destruido = true
       cancelAnimationFrame(quadro)

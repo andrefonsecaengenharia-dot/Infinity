@@ -22,7 +22,7 @@ export function lerClasse(texto) {
 export const fckDaClasse = (classe) => (classe ? Number(String(classe).slice(1)) : null)
 
 // Uma concretagem é a que tem peças (os caminhões antigos, um por peça, têm `guid`).
-export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas)
+export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // a etapa do plano também tem peças
 
 export function validarConcretagem({ data, classe, pedidoM3, pecas }) {
   if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'

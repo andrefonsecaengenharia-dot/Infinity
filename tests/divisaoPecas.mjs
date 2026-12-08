@@ -1,6 +1,6 @@
 // Peça dividida em partes por porcentagem: volume e propriedades na proporção, 3D pela peça inteira.
 import { readFileSync } from 'node:fs'
-import { cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
+import { pctsPelaArea, cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
 
 let ok = 0
 let tot = 0
@@ -57,6 +57,13 @@ const chamadasC = {}
 const vc = envolverDesenho({ ...falso, pintar: (f) => { chamadasC.pintar = ['#10~p1', '#10~p2', '#11'].map(f) }, selecionar: (id) => { chamadasC.sel = id } }, dc.elementos)
 vc.pintar((id) => id); vc.selecionar('#10~p1')
 conferir('parte cortada vai direto ao 3D, com a sua pintura', [chamadasC.pintar, chamadasC.sel, vc.partes], [['#10~p1', '#10~p2', '#11'], '#10~p1', {}])
+
+// Volume pela área cortada: laje em L (quadrado 10×10 sem o canto 5×5 de cima à direita), em planta x × z.
+const quad = (x0, z0, x1, z1) => [x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z0, x1, 0, z1, x0, 0, z1]
+const L = [...quad(0, 0, 10, 5), ...quad(0, 5, 5, 10)] // 75 m² ao todo
+conferir('laje em L cortada no meio: 50 m² e 25 m², não 50/50', pctsPelaArea(L, 'x', [0, 5, 10]), [66.67, 33.33])
+conferir('laje retangular: a área dá o mesmo que a posição', pctsPelaArea(quad(0, 0, 10, 4), 'z', [0, 1, 4]), [25, 75])
+conferir('corte na altura ou sem faces: fica a posição', [pctsPelaArea(L, 'y', [0, 1, 2]), pctsPelaArea([], 'x', [0, 1, 2])], [null, null])
 
 // Na camada de dados: dividir, herdar ligações, recusar com registro e desfazer.
 const dados = await import('../src/lib/dados.js')

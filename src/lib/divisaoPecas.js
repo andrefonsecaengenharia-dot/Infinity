@@ -62,6 +62,38 @@ export function pctsDoCorte(em) {
   return pcts
 }
 
+// % de cada parte pela ÁREA cortada (laje em L, recorte, viga com mísula): triangulos = [x1,y1,z1, x2,…]
+// das faces de cima/baixo da peça no desenho; eixo 'x' ou 'z'; limites = posições reais dos planos
+// [min, corte1, …, max]. Soma a área em planta de cada faixa entre dois planos. Sem área → null
+// (fica a % pela posição). Para corte na altura (eixo 'y') a seção é a mesma: vale a posição.
+export function pctsPelaArea(triangulos, eixo, limites) {
+  if (eixo === 'y' || !triangulos?.length) return null
+  const k = eixo === 'x' ? 0 : 2 // a outra coordenada em planta
+  const o = eixo === 'x' ? 2 : 0
+  const areas = limites.slice(1).map(() => 0)
+  for (let t = 0; t + 8 < triangulos.length; t += 9) {
+    const poli = [0, 3, 6].map((i) => [triangulos[t + i + k], triangulos[t + i + o]])
+    for (let f = 0; f < areas.length; f++) areas[f] += areaDoPoligono(recortar(recortar(poli, limites[f], true), limites[f + 1], false))
+  }
+  const total = areas.reduce((s, a) => s + a, 0)
+  if (!(total > 1e-9)) return null
+  const pcts = areas.map((a) => Math.round((a / total) * 10000) / 100)
+  pcts[pcts.length - 1] = Math.round((100 - pcts.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
+  return pcts.every((p) => p > 0) ? pcts : null
+}
+// Polígono [[u, v]…] cortado pela reta u = valor, ficando com u ≥ valor (acima) ou u ≤ valor.
+function recortar(poli, valor, acima) {
+  const dentro = (p) => (acima ? p[0] >= valor : p[0] <= valor)
+  const saida = []
+  for (let i = 0; i < poli.length; i++) {
+    const a = poli[i], b = poli[(i + 1) % poli.length]
+    if (dentro(a)) saida.push(a)
+    if (dentro(a) !== dentro(b)) { const f = (valor - a[0]) / (b[0] - a[0]); saida.push([valor, a[1] + f * (b[1] - a[1])]) }
+  }
+  return saida
+}
+const areaDoPoligono = (p) => (p.length < 3 ? 0 : Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1] }, 0)) / 2)
+
 // Mais um corte na peça: no mesmo eixo, entra junto com os que já tem; em outro eixo, recomeça.
 export function cortarEm(atual, eixo, posicao) {
   const p = Math.round(posicao * 10000) / 10000

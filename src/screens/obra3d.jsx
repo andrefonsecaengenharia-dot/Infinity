@@ -4,14 +4,16 @@ import {
   ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
-  apagarConcretagemDoDia, salvarCaminhaoDoDia, salvarConcretagemDoDia,
+  apagarConcretagemDoDia, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
+import { CORES_ETAPAS, classeSugerida, ehEtapaDoPlano, etapaDasPecas, proximoNome, resumoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
 import { aceiteDoCaminhao, alertasDoCaminhao, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
@@ -112,7 +114,7 @@ export function Obra3D({ goto }) {
       const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
-    cortar: async (guid, corte) => { const r = await cortarPeca(guid, corte); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.em.length + 1} partes`); recarregar() } return r },
+    cortar: async (guid, corte, pcts) => { const r = await cortarPeca(guid, corte, pcts); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.em.length + 1} partes`); recarregar() } return r },
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
@@ -133,6 +135,10 @@ export function Obra3D({ goto }) {
     },
     // Concretagem do dia (várias peças) e os caminhões dela, com os corpos de prova de uma vez.
     salvarConcDia: async (c) => { const r = await salvarConcretagemDoDia(c); if (r.erro) return r; avisar(c.id ? 'Concretagem salva' : `✓ Concretagem aberta com ${c.pecas.length} ${c.pecas.length === 1 ? 'peça' : 'peças'}`); recarregar(); return r },
+    // Plano de concretagem: etapas com as peças e partes.
+    salvarEtapa: async (e, msg) => { const r = await salvarEtapaDoPlano(e); if (r.erro) return r; avisar(msg); recarregar(); return r },
+    tirarDaEtapa: async (id, guids) => { const r = await tirarDaEtapa(id, guids); if (r.erro) return avisar(r.erro); avisar(`${guids.length} ${guids.length === 1 ? 'peça tirada' : 'peças tiradas'} da etapa`); recarregar() },
+    apagarEtapa: async (id) => { const r = await apagarEtapaDoPlano(id); if (r.erro) return avisar(r.erro); avisar('Etapa apagada (as peças ficaram como estão)'); recarregar() },
     apagarConcDia: async (id) => { const r = await apagarConcretagemDoDia(id); if (r.erro) return avisar(r.erro); avisar('Concretagem apagada'); recarregar() },
     salvarCamDia: async (concId, k, cps) => {
       const r = await salvarCaminhaoDoDia(concId, k)
@@ -213,7 +219,7 @@ async function lerCronogramaPdf(arquivo) {
 }
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
-const ABAS = { execucao: 'Execução %', integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { execucao: 'Execução %', integracao: 'Integração', propriedades: 'IFC', acompanhamento: 'Acompanhamento', medicao: 'Medição', plano: 'Plano de concretagem', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', cronograma: 'Cronograma', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -286,6 +292,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       contagem: contarPorSituacao(data.modelo.elementos, situacaoExec),
       medidasApp: Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas])),
       concDia: (data.concretagens ?? []).filter(ehConcretagemDoDia).sort((a, b) => b.data.localeCompare(a.data)),
+      etapasPlano: (data.concretagens ?? []).filter(ehEtapaDoPlano),
       porGuidEl: Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e])),
       linhasLancamento: linhasDoLancamento(data.modelo.elementos, data.execucaoObra ?? [], Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas]))),
       pendencias: projeto ? pendenciasDaLigacao(projeto, ligacoes, data.modelo) : null,
@@ -308,12 +315,15 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }, [data, hoje])
   const {
     orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, porGuidEl, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado, critico,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, etapasPlano, porGuidEl, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado, critico,
   } = base
   const execPorGuid = base.execPorGuid
   const volumeDoGuid = (g) => (porGuidEl[g] ? volumeDeProjeto(porGuidEl[g], medidasApp[g]) : null)
   const sitConcDia = useMemo(() => situacaoDasPecasConcretadas(concDia), [concDia])
   const concAberta = concDia.find((c) => c.id === concVista) ?? null
+  const etapaDoGuid = useMemo(() => etapaDasPecas(etapasPlano), [etapasPlano])
+  const corEtapa = Object.fromEntries(etapasPlano.map((e, i) => [e.id, CORES_ETAPAS[i % CORES_ETAPAS.length]]))
+  const classeDoGuid = (g) => { const e = porGuidEl[g]; return e ? classeDaPeca(e, data.modelo.parametros?.[e.id], data.pecasApp?.[g]?.parametros ?? data.pecasApp?.[guidDaPeca(g)]?.parametros) : null }
   const guidsDaConc = new Set(concAberta?.pecas ?? [])
   const mesAtual = hoje.slice(0, 7)
   const [mes, setMes] = useState(() => meses.filter((m) => m <= mesAtual).at(-1) ?? meses[0] ?? mesAtual)
@@ -494,7 +504,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (!vizBase.current) return
     if (!cortando) { vizBase.current.modoCortar(null); return }
     const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em }) => {
-      const r = await carga.cortar(cortando.guid, cortarEm(data.pecasApp?.[cortando.guid]?.corte ?? null, e, em))
+      const corte = cortarEm(data.pecasApp?.[cortando.guid]?.corte ?? null, e, em)
+      const r = await carga.cortar(cortando.guid, corte, vizBase.current?.pctsDoCorte(cortando.id, corte.eixo, corte.em) ?? null)
       if (!r.erro) { setCortando(null); setSel({ id: `${cortando.id}~p1`, info: sel?.info ?? null }) }
     })
     if (eixo && eixo !== cortando.eixo) setCortando({ ...cortando, eixo })
@@ -567,6 +578,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
+      : aba === 'plano' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.08 } // só o concreto conta no plano
+        : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#8A958F', opacidade: 1 })
       : aba === 'qualidade' && concAberta ? (guidsDaConc.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 }
         : sitConcDia[porId[id].guid] ? { cor: COR_CONC_DIA[sitConcDia[porId[id].guid]], opacidade: 1 } // concretagem do dia: reprovado vermelho, aprovado verde, concretada azul
@@ -822,6 +835,25 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <RelatorioDaMedicao execucoes={data.execucoes ?? []} elementos={data.modelo.elementos} funcionarios={data.funcionarios ?? []} nomePav={nomePav} obra={nomeObra} avisar={carga.avisar} />
             <ResumoDaObra pct={pctObra} contagem={contagem} />
           </>
+        )}
+        {aba === 'plano' && (
+          <PlanoDeConcretagem etapas={etapasPlano} cores={corEtapa} elemento={elemento?.guid && aceitaConcreto(elemento) ? elemento : null}
+            guidsSel={(() => { const g = [...selecionados].map((id) => porId[id]?.guid).filter((x) => x && aceitaConcreto(porGuidEl[x])); return g.length || modoSel ? g : elemento?.guid && aceitaConcreto(elemento) ? [elemento.guid] : [] })()}
+            modoSel={modoSel} selecionar={() => setModoSel(true)} volumeDe={volumeDoGuid} classeDe={classeDoGuid} porGuidEl={porGuidEl} nomePav={nomePav} hoje={hoje} carga={carga}
+            divisao={elemento?.guid && aceitaConcreto(elemento) ? (
+              <DividirPeca key={elemento.parte?.guidInteiro ?? elemento.guid} elemento={elemento} carga={carga} fechar={() => setCortando(null)}
+                escolher={(id) => setSel(id ? { id, info: sel?.info } : null)} cortando={cortando}
+                cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: elemento.parte?.corte?.eixo ?? null } : null)}
+                trocarEixo={() => setCortando((c) => c && { ...c, eixo: { x: 'z', z: 'y', y: 'x' }[c.eixo] ?? 'x' })} />) : null}
+            abrirConcretagem={async (etapa, classe, pedidoM3) => {
+              const r = await carga.salvarConcDia({ data: etapa.data ?? hoje, classe, pedidoM3, titulo: etapa.nome, pecas: etapa.pecas })
+              if (r.erro) return r
+              const nova = r.data.filter(ehConcretagemDoDia).at(-1)
+              await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id }, `✓ ${etapa.nome}: concretagem aberta no Controle tecnológico`)
+              setAba('qualidade'); setConcVista(nova.id)
+              return r
+            }}
+            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} />
         )}
         {aba === 'qualidade' && (
           <>
@@ -1529,6 +1561,121 @@ const fmtNum = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 'Aguardando 28 dias', sem_caminhao: 'Sem caminhão' }
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
+// ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
+function PlanoDeConcretagem({ etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia }) {
+  const [nova, setNova] = useState(false)
+  const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
+  const noPlano = new Set(etapas.flatMap((e) => e.pecas))
+  const volTotal = concreto.reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0)
+  const volPlano = concreto.filter((e) => noPlano.has(e.guid)).reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0)
+  const r3 = (n) => Math.round(n * 1000) / 1000
+  const parte = elemento?.parte
+  return (
+    <div style={{ marginTop: 12 }}>
+      <p className="sub" style={{ margin: 0 }}>1. Toque na peça e corte com o mouse onde a concretagem vai parar: o volume, a área e as quantidades do IFC de cada parte saem da área cortada. 2. Selecione as peças e as partes e ponha cada grupo numa etapa. 3. No dia, abra a concretagem da etapa.</p>
+      <ul className="o3d-contagem" style={{ marginTop: 10 }}>
+        <li>Concreto da obra · {concreto.length} peças<b>{m3t(r3(volTotal))}</b></li>
+        <li>Já nas etapas · {concreto.filter((e) => noPlano.has(e.guid)).length} peças<b>{m3t(r3(volPlano))}</b></li>
+        <li><i style={{ background: '#8A958F' }} />Fora do plano<b>{m3t(r3(volTotal - volPlano))}</b></li>
+      </ul>
+      {elemento && (
+        <div className="o3d-caminhao" style={{ marginTop: 12 }}>
+          <b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'} · {nomePav[elemento.pavimentoId] ?? 'sem andar'}</b>
+          <small className="sub" style={{ margin: 0 }}>
+            Volume {m3t(volumeDe(elemento.guid))}{elemento.area != null ? ` · área ${elemento.area.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²` : ''}{parte ? ` · ${String(parte.pct).replace('.', ',')}% da peça` : ''}
+            {etapas.find((e) => e.pecas.includes(elemento.guid)) ? ` · na ${etapas.find((e) => e.pecas.includes(elemento.guid)).nome}` : ' · sem etapa'}
+          </small>
+          {divisao}
+        </div>
+      )}
+      {!elemento && <p className="sub" style={{ marginTop: 12 }}>Toque numa peça de concreto (pilar, viga, laje, fundação, escada) para cortar.</p>}
+      <p className="rotulo" style={{ margin: '16px 0 4px' }}>Etapas · {etapas.length}</p>
+      {!modoSel && <button className="btn leve" onClick={selecionar}>Selecionar peças no 3D</button>}
+      {modoSel && <p className="sub" style={{ margin: 0 }} role="status">{guidsSel.length} {guidsSel.length === 1 ? 'peça de concreto selecionada' : 'peças de concreto selecionadas'}. Toque nas peças e partes (ou "o andar inteiro") e use "Pôr na etapa".</p>}
+      {etapas.map((e) => <EtapaDoPlano key={e.id} etapa={e} cor={cores[e.id]} guidsSel={guidsSel} volumeDe={volumeDe} classeDe={classeDe} hoje={hoje} carga={carga}
+        concretagem={concDia.find((c) => c.id === e.concretagemId) ?? null} abrirConcretagem={abrirConcretagem} verConcretagem={verConcretagem} />)}
+      {nova
+        ? <FormEtapa inicial={{ nome: proximoNome(etapas), data: '' }} guidsSel={guidsSel} carga={carga} fechar={() => setNova(false)} />
+        : <button className="btn" style={{ marginTop: 10 }} onClick={() => setNova(true)}>+ Nova etapa{guidsSel.length ? ` com ${guidsSel.length} ${guidsSel.length === 1 ? 'peça' : 'peças'}` : ''}</button>}
+    </div>
+  )
+}
+
+function FormEtapa({ inicial, id = null, guidsSel = [], carga, fechar }) {
+  const [e, setE] = useState({ nome: inicial.nome, data: inicial.data ?? '' })
+  const [erro, setErro] = useState(null)
+  async function salvar() {
+    const inv = validarEtapa(e)
+    if (inv) return setErro(inv)
+    const r = await carga.salvarEtapa({ id, nome: e.nome, data: e.data || null, ...(id ? {} : { pecas: guidsSel }) }, id ? 'Etapa salva' : `✓ ${e.nome} criada${guidsSel.length ? ` com ${guidsSel.length} ${guidsSel.length === 1 ? 'peça' : 'peças'}` : ''}`)
+    if (r.erro) return setErro(r.erro)
+    fechar()
+  }
+  return (
+    <div className="o3d-caminhao">
+      <div className="o3d-datas">
+        <label className="gv-campo">Nome<input value={e.nome} onChange={(ev) => setE({ ...e, nome: ev.target.value })} /></label>
+        <label className="gv-campo">Data prevista<input type="date" value={e.data} onChange={(ev) => setE({ ...e, data: ev.target.value })} /></label>
+      </div>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+        <button className="btn" onClick={salvar}>{id ? 'Salvar' : 'Criar a etapa'}</button>
+        <button className="link" onClick={fechar}>Cancelar</button>
+      </div>
+    </div>
+  )
+}
+
+function EtapaDoPlano({ etapa, cor, guidsSel, volumeDe, classeDe, hoje, carga, concretagem, abrirConcretagem, verConcretagem }) {
+  const [modo, setModo] = useState(null) // 'editar' | 'abrir'
+  const r = resumoDaEtapa(etapa, volumeDe, classeDe)
+  const [classe, setClasse] = useState(() => classeSugerida(r))
+  const [pedido, setPedido] = useState(() => (r.volume ? String(r.volume).replace('.', ',') : ''))
+  const [erro, setErro] = useState(null)
+  const naEtapa = guidsSel.filter((g) => etapa.pecas.includes(g))
+  if (modo === 'editar') return <FormEtapa id={etapa.id} inicial={etapa} carga={carga} fechar={() => setModo(null)} />
+  async function abrir() {
+    const pedidoM3 = pedido.trim() ? lerNumero(pedido) : null
+    const e = !lerClasse(classe) ? 'Informe a classe do concreto (ex.: C30).' : pedido.trim() && pedidoM3 == null ? 'Volume pedido inválido.' : !etapa.pecas.length ? 'A etapa não tem peças.' : null
+    if (e) return setErro(e)
+    const res = await abrirConcretagem(etapa, classe, pedidoM3)
+    if (res?.erro) setErro(res.erro)
+  }
+  return (
+    <div className="o3d-caminhao">
+      <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
+        <b><i className="o3d-cor-etapa" style={{ background: cor }} />{etapa.nome}{etapa.data ? ` · ${formatarData(etapa.data)}` : ''}</b>
+        <span>
+          <button className="link" onClick={() => setModo('editar')}>Editar</button>
+          <button className="link" onClick={() => window.confirm(`Apagar a ${etapa.nome}? As peças e os cortes ficam como estão.`) && carga.apagarEtapa(etapa.id)}>Apagar</button>
+        </span>
+      </div>
+      <small className="sub" style={{ margin: 0 }}>{r.pecas} {r.pecas === 1 ? 'peça' : 'peças'} · {m3t(r.volume)}{r.semVolume ? ` · ${r.semVolume} sem volume` : ''}{r.porClasse.length ? ` · ${r.porClasse.map((x) => `${x.classe} ${m3t(x.volume)}`).join(' · ')}` : ''}</small>
+      <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
+        {guidsSel.length > 0 && <button className="btn leve" onClick={() => carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, pecas: guidsSel }, `✓ ${guidsSel.length} ${guidsSel.length === 1 ? 'peça posta' : 'peças postas'} na ${etapa.nome}`)}>Pôr na etapa ({guidsSel.length})</button>}
+        {naEtapa.length > 0 && <button className="btn leve" onClick={() => carga.tirarDaEtapa(etapa.id, naEtapa)}>Tirar da etapa ({naEtapa.length})</button>}
+        {concretagem
+          ? <button className="btn" onClick={() => verConcretagem(concretagem.id)}>Ver a concretagem</button>
+          : modo !== 'abrir' && <button className="btn" onClick={() => setModo('abrir')}>Abrir a concretagem</button>}
+      </div>
+      {modo === 'abrir' && !concretagem && (
+        <>
+          <div className="o3d-datas" style={{ marginTop: 6 }}>
+            <label className="gv-campo">Classe<input value={classe} onChange={(ev) => setClasse(ev.target.value)} placeholder="C30" /></label>
+            <label className="gv-campo">Volume pedido (m³)<input inputMode="decimal" value={pedido} onChange={(ev) => setPedido(ev.target.value)} /></label>
+          </div>
+          <small className="sub" style={{ margin: 0 }}>Dia: {formatarData(etapa.data ?? hoje)}. A concretagem abre no Controle tecnológico com as peças desta etapa.</small>
+          {erro && <p className="erro-campo" role="alert">{erro}</p>}
+          <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
+            <button className="btn" onClick={abrir}>Abrir a concretagem</button>
+            <button className="link" onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio }) {
   const [nova, setNova] = useState(false)
   if (aberta) return <ConcretagemAberta conc={aberta} fechar={() => abrir(null)} guidsSel={guidsSel} selecionar={selecionar} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} relatorio={relatorio} />
@@ -1626,7 +1773,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
         <li>Pedido{conc.concreteira ? ` (${conc.concreteira})` : ''}<b>{m3t(r.pedido)}</b></li>
         <li>Entregue · {r.caminhoes} {r.caminhoes === 1 ? 'caminhão' : 'caminhões'}<b>{m3t(r.entregue)}</b></li>
         {r.sobraDoPedido != null && <li>{r.sobraDoPedido >= 0 ? 'Falta chegar do pedido' : 'Chegou além do pedido'}<b>{m3t(Math.abs(r.sobraDoPedido))}</b></li>}
-        <li>Projeto · {conc.pecas.length} peças{r.semVolume ? ` (${r.semVolume} sem volume)` : ''}<b>{m3t(r.projeto)}</b></li>
+        <li>Projeto · {conc.pecas.length} {conc.pecas.length === 1 ? 'peça' : 'peças'}{r.semVolume ? ` (${r.semVolume} sem volume)` : ''}<b>{m3t(r.projeto)}</b></li>
         {r.difProjeto != null && <li>Entregue − projeto<b>{r.difProjeto > 0 ? '+' : ''}{m3t(r.difProjeto)}</b></li>}
         <li>Resultado<b className={`o3d-aceite ${r.situacao}`}>{NOME_ACEITE[r.situacao]}</b></li>
       </ul>

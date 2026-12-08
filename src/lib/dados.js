@@ -14,7 +14,8 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { lerClasse, validarCaminhaoDoDia, validarConcretagem } from './concretagem.js'
+import { ehConcretagemDoDia, lerClasse, validarCaminhaoDoDia, validarConcretagem } from './concretagem.js'
+import { ehEtapaDoPlano, porNaEtapa, trocarPecasDivididas, validarEtapa } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
@@ -1209,7 +1210,7 @@ export function salvarConcretagemDoDia({ id, data, titulo, classe, pedidoM3 = nu
   if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const campos = { data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
   const lista = (concretagens[obraAtualId] ??= [])
-  const atual = id ? lista.find((c) => c.id === id && c.pecas) : null
+  const atual = id ? lista.find((c) => c.id === id && ehConcretagemDoDia(c)) : null
   if (id && !atual) return falha('Concretagem não encontrada.')
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else lista.push({ id: `cd-${crypto.randomUUID()}`, ...campos, caminhoes: [], por: usuarioAtual.nome })
@@ -1221,7 +1222,7 @@ export function salvarCaminhaoDoDia(concretagemId, { id, nf, placa, lacre, class
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
-  const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && c.pecas)
+  const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
   if (!conc) return falha('Concretagem não encontrada.')
   const campos = { nf: String(nf ?? '').trim(), placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(classe), m3, usina: usina || null, chegada, saida: saida || null, slump }
   const invalido = validarCaminhaoDoDia(campos, conc.data)
@@ -1234,13 +1235,59 @@ export function salvarCaminhaoDoDia(concretagemId, { id, nf, placa, lacre, class
   return salvo('concretagens', copia(concretagens[obraAtualId]))
 }
 
+// ── Plano de concretagem: etapas com peças e partes cortadas (regras em lib/planoConcretagem.js) ──
+// Também ficam na lista 'concretagens', marcadas com `plano: true`; uma peça fica numa etapa só.
+// Cria (sem id) ou edita (com id) nome e data; `pecas` (opcional) entram na etapa e saem das outras.
+export function salvarEtapaDoPlano({ id, nome, data = null, pecas = null, concretagemId }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const invalido = validarEtapa({ nome, data })
+  if (invalido) return falha(invalido)
+  if (pecas && pecas.some((g) => !guidValido(g))) return falha('Peça inválida.')
+  const lista = (concretagens[obraAtualId] ??= [])
+  let etapa = id ? lista.find((c) => c.id === id && ehEtapaDoPlano(c)) : null
+  if (id && !etapa) return falha('Etapa não encontrada.')
+  if (!etapa) { etapa = { id: `ep-${crypto.randomUUID()}`, plano: true, pecas: [] }; lista.push(etapa) }
+  Object.assign(etapa, { nome: String(nome).trim(), data: data || null, por: usuarioAtual.nome }, concretagemId !== undefined ? { concretagemId } : {})
+  if (pecas) {
+    const etapas = lista.filter(ehEtapaDoPlano)
+    porNaEtapa(etapas, etapa.id, pecas).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
+  }
+  return salvo('concretagens', copia(lista))
+}
+
+// Tira peças da etapa (as que não estão nela são ignoradas).
+export function tirarDaEtapa(id, guids) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const etapa = lista.find((c) => c.id === id && ehEtapaDoPlano(c))
+  if (!etapa) return falha('Etapa não encontrada.')
+  const fora = new Set(guids)
+  etapa.pecas = etapa.pecas.filter((g) => !fora.has(g))
+  return salvo('concretagens', copia(lista))
+}
+
+export function apagarEtapaDoPlano(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const i = lista.findIndex((c) => c.id === id && ehEtapaDoPlano(c))
+  if (i < 0) return falha('Etapa não encontrada.')
+  lista.splice(i, 1)
+  return salvo('concretagens', copia(lista))
+}
+
 // Apaga a concretagem do dia inteira (com os caminhões e corpos de prova).
 export function apagarConcretagemDoDia(concretagemId) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const lista = concretagens[obraAtualId] ?? []
-  const i = lista.findIndex((c) => c.id === concretagemId && c.pecas)
+  const i = lista.findIndex((c) => c.id === concretagemId && ehConcretagemDoDia(c))
   if (i < 0) return falha('Concretagem não encontrada.')
   lista.splice(i, 1)
   return salvo('concretagens', copia(lista))
@@ -1443,10 +1490,12 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
 // já tem execução, medição ou concreto lançado (o registro ficaria sem dono), nem desfaz se as partes têm.
 // Corte com o mouse no 3D (trim): corte = { eixo, em: [posições de 0 a 1] }; a % de cada parte sai
 // da posição. O 3D corta o desenho e mostra cada parte sozinha. As mesmas travas de dividirPeca.
-export function cortarPeca(guid, corte) {
+// pcts: a % de cada parte pela área cortada (o 3D mede); sem ela, pela posição do corte.
+export function cortarPeca(guid, corte, pcts = null) {
   const invalido = validarCorte(corte)
   if (invalido) return falha(invalido)
-  return dividirPeca(guid, pctsDoCorte(corte.em), { corte: { eixo: corte.eixo, em: [...corte.em] } })
+  const porArea = pcts && pcts.length === corte.em.length + 1 && !validarDivisao(pcts) ? pcts : null
+  return dividirPeca(guid, porArea ?? pctsDoCorte(corte.em), { corte: { eixo: corte.eixo, em: [...corte.em] } })
 }
 
 export async function dividirPeca(guid, pcts, { corte = null } = {}) {
@@ -1462,7 +1511,7 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
     if (invalido) return falha(invalido)
   } else if (!atual) return ok(null)
   const daPeca = (g) => g === guid || guidDaPeca(g) === guid
-  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid) || (x.pecas ?? []).some(daPeca))
+  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid) || (ehConcretagemDoDia(x) && x.pecas.some(daPeca)))
   if (comRegistro) return falha(atual ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.' : 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
   const partesAntes = atual ? atual.map((_, i) => `${guid}~p${i + 1}`) : []
   const partesNovas = (pcts ?? []).map((_, i) => `${guid}~p${i + 1}`)
@@ -1504,6 +1553,14 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
   if (r.erro) return r
   if (mudouCrono) { const rc = await salvo('cronograma', copia(c), obra); if (rc.erro) return { ...rc, erro: `A divisão foi salva, mas as tarefas não passaram para as partes: ${rc.erro}` } }
   if (mudouOrc) { const ro = await salvo('orcamento_modelo', copia(o), obra); if (ro.erro) return { ...ro, erro: `A divisão foi salva, mas os itens do orçamento não passaram para as partes: ${ro.erro}` } }
+  // Plano de concretagem: onde estava a peça (ou uma parte dela) passam a estar as partes novas.
+  const listaConc = concretagens[obra] ?? []
+  const etapas = listaConc.filter(ehEtapaDoPlano)
+  if (etapas.some((e) => e.pecas.some(daPeca))) {
+    trocarPecasDivididas(etapas, guid, partesNovas).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
+    const rp = await salvo('concretagens', copia(listaConc), obra)
+    if (rp.erro) return { ...rp, erro: `A divisão foi salva, mas o plano de concretagem não passou para as partes: ${rp.erro}` }
+  }
   return r
 }
 

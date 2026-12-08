@@ -494,7 +494,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
-        : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 0.5 } // toda peça da obra ainda não executada fica vermelha
+        : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 1 } // toda peça da obra ainda não executada fica vermelha (sólida: milhares de peças transparentes pesam para desenhar)
         : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'cronograma' && ganttAtiv ? (() => { // o prédio cresce com a régua: executado verde, em execução amarelo, o resto some
         // o que foi marcado na obra (término/início até o dia da régua) ganha do plano
@@ -753,7 +753,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           </>
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
-        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projeto} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
+        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
         {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
@@ -807,13 +807,15 @@ function LinhaEP({ x }) {
 // (as peças dela ficam verdes; tocar põe ou tira). Os resumos aparecem como títulos.
 function TarefasParaLigar({ projeto, ligacoes, pesos = {}, tarefaFixa, ligar }) {
   const [busca, setBusca] = useState('')
+  const [aberta, setAberta] = useState(false) // fechada: com centenas de tarefas, desenhar a lista deixava a aba lenta
   const nPecas = Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas.length]))
   const termo = busca.trim().toLowerCase()
   const lista = projeto.tarefas.filter((x) => !termo || [...x.acima, x.nome].join(' ').toLowerCase().includes(termo))
   const folhas = projeto.tarefas.filter((x) => !x.resumo && !x.marco)
   return (
-    <details className="o3d-secao" open style={{ marginTop: 8 }}>
+    <details className="o3d-secao" open={aberta} onToggle={(e) => setAberta(e.currentTarget.open)} style={{ marginTop: 8 }}>
       <summary>Tarefas do cronograma · {folhas.length}</summary>
+      {aberta && <>
       <p className="sub" style={{ margin: '0 0 8px' }}>Toque numa tarefa e depois nas peças do 3D para ligar ou desligar. O "% feito" sobe sozinho conforme as peças são marcadas como concluídas no Acompanhamento (pelo custo de cada peça; sem orçamento, por peça).</p>
       {projeto.tarefas.length > 12 && <input className="o3d-busca" type="search" placeholder="Procurar tarefa" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Procurar tarefa" />}
       <div className="o3d-tarefas-ligar">
@@ -828,6 +830,7 @@ function TarefasParaLigar({ projeto, ligacoes, pesos = {}, tarefaFixa, ligar }) 
           ))}
         {lista.length === 0 && <p className="sub">Nenhuma tarefa com esse nome.</p>}
       </div>
+      </>}
     </details>
   )
 }
@@ -1776,12 +1779,24 @@ function AbaCronograma({ orc, meses, mes, setMes, irParaArquivos }) {
   )
 }
 
+// Seção fechada que só desenha o conteúdo quando aberta (listas longas deixavam a aba lenta).
+function SobDemanda({ titulo, children }) {
+  const [aberta, setAberta] = useState(false)
+  return (
+    <details className="o3d-secao" open={aberta} onToggle={(e) => setAberta(e.currentTarget.open)} style={{ marginTop: 14 }}>
+      <summary>{titulo}</summary>
+      {aberta && children}
+    </details>
+  )
+}
+
 function AbaCronogramaProject({ contagem, pecaTocada, execProj, hoje, tocando, simular, curva, projeto, custos, base, semanas, data, setData, custo, total }) {
   if (semanas.length === 0) return <p className="sub" style={{ marginTop: 18 }}>O cronograma ainda não tem tarefa com data. Toque numa peça do 3D para criar a primeira.</p>
   const agora = tarefasNaData(projeto, data)
   return (
     <>
       {pecaTocada && <PecaNoCronograma p={pecaTocada} data={data} />}
+      <SobDemanda titulo="Planejado × real, curva S e semana a semana">
       {execProj && <GanttPlanejadoReal ep={execProj} hoje={hoje} />}
       {execProj && <ExecutadoProjetado ep={execProj} hoje={hoje} />}
       <div className="o3d-painel-topo" style={{ marginTop: 18 }}>
@@ -1802,6 +1817,7 @@ function AbaCronogramaProject({ contagem, pecaTocada, execProj, hoje, tocando, s
         {agora.length === 0 && <li>Nenhuma tarefa acontecendo nesta data.</li>}
         {agora.map((t) => <li key={t.uid}>{t.nome}<small>{t.acima.join(' › ')}{t.acima.length ? ' · ' : ''}{formatarData(t.inicio)} a {formatarData(t.fim)} · {t.pct}%{custos.tarefas[t.uid] ? ` · ${formatarReaisCurto(custos.tarefas[t.uid])}` : ''}<Desvio dias={desvioDaTarefa(projeto, t, base)} /></small></li>)}
       </ul>
+      </SobDemanda>
     </>
   )
 }

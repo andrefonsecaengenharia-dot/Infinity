@@ -164,3 +164,9 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Aceite: resultado do exemplar aos 28 dias (o maior dos dois corpos de prova) maior ou igual ao fck da classe. Tempo desde a usina: da saída da usina ao fim da descarga (limite de 2h30).</footer>
 </body></html>`
 }
+
+// Corpos de prova com o dia de romper já passado e sem resultado, em todos os caminhões.
+export function cpsVencidos(conc, hoje) {
+  return (conc?.caminhoes ?? []).reduce((n, c) => n + (c.rompimentos ?? [])
+    .filter((r) => situacaoDoCP({ dataConcretagem: conc.data, idade: r.idade, mpa: resultadoDaIdade(r.mpa), hoje }) === 'vencido').length, 0)
+}

@@ -77,5 +77,10 @@ conferir('apagar um caminhão da concretagem', (await dados.listarConcretagens()
 await dados.apagarConcretagemDoDia(c1.id)
 conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data.some((c) => c.id === c1.id), false)
 
+{
+  const { cpsVencidos } = await import('../src/lib/concretagem.js')
+  const c = { data: '2026-12-01', caminhoes: [{ rompimentos: [{ idade: 7, mpa: [] }, { idade: 28, mpa: [] }] }, { rompimentos: [{ idade: 7, mpa: [31] }] }] }
+  conferir('CP vencido: só o de 7 dias sem resultado (o de 28 ainda não chegou, o outro rompeu)', cpsVencidos(c, '2026-12-10'), 1)
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

@@ -183,5 +183,7 @@ export function envolverDesenho(v, elementos) {
     foto: (id) => v.foto(paraDesenho(id)),
     centroDe: (id) => v.centroDe(paraDesenho(id)),
     enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(paraDesenho))] : ids),
+    // O retângulo devolve peças do desenho: a dividida só por % vira todas as partes dela.
+    modoRetangulo: (fn) => v.modoRetangulo?.(fn && ((ids) => fn(ids.flatMap((id) => partes[id] ?? [id])))),
   }
 }

@@ -191,8 +191,43 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   // Clique sem arrastar seleciona; arrastar só gira. O raio só acerta instância visível.
   const raio = new THREE.Raycaster()
   let inicio = null
+  // Seleção por retângulo: com uma função, arrastar desenha um retângulo (o 3D não gira) e, ao
+  // soltar, devolve as peças visíveis cujo centro caiu dentro dele. modoRetangulo(null) volta ao normal.
+  let aoRetangulo = null
+  const quadro2d = document.createElement('div')
+  quadro2d.className = 'o3d-retangulo'
+  quadro2d.hidden = true
+  pai.appendChild(quadro2d)
+  function modoRetangulo(fn) { aoRetangulo = fn; controles.enabled = !fn; quadro2d.hidden = true }
+  const centroTmp = new THREE.Vector3()
+  function pecasNoRetangulo(x0, y0, x1, y1) {
+    const r = desenho.domElement.getBoundingClientRect()
+    const [a, b] = [Math.min(x0, x1) - r.left, Math.max(x0, x1) - r.left]
+    const [c, d] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top]
+    const ids = []
+    for (const [id, p] of pecas) {
+      if (!p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02)) continue
+      p.caixa.getCenter(centroTmp).project(camera)
+      if (centroTmp.z > 1) continue // atrás da câmera
+      const x = (centroTmp.x + 1) / 2 * r.width, y = (1 - centroTmp.y) / 2 * r.height
+      if (x >= a && x <= b && y >= c && y <= d) ids.push(id)
+    }
+    return ids
+  }
+  desenho.domElement.addEventListener('pointermove', (e) => {
+    if (!aoRetangulo || !inicio) return
+    const r = pai.getBoundingClientRect()
+    Object.assign(quadro2d.style, { left: `${Math.min(inicio[0], e.clientX) - r.left}px`, top: `${Math.min(inicio[1], e.clientY) - r.top}px`, width: `${Math.abs(e.clientX - inicio[0])}px`, height: `${Math.abs(e.clientY - inicio[1])}px` })
+    quadro2d.hidden = false
+  })
   desenho.domElement.addEventListener('pointerdown', (e) => { inicio = [e.clientX, e.clientY] })
   desenho.domElement.addEventListener('pointerup', (e) => {
+    if (aoRetangulo && inicio && Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) {
+      quadro2d.hidden = true
+      const ids = pecasNoRetangulo(inicio[0], inicio[1], e.clientX, e.clientY)
+      inicio = null
+      return aoRetangulo(ids)
+    }
     if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) return
     const r = desenho.domElement.getBoundingClientRect()
     raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
@@ -210,7 +245,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const acerto = raio.intersectObjects([solido, vidro, ...malhasCortadas], false)
       .find((h) => !h.object.userData.id || (h.object.visible && h.object.material.clippingPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4)))
     const id = !acerto ? null : acerto.object.userData.id ?? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null
-    aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
+    aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null, { somar: e.ctrlKey || e.metaKey || e.shiftKey })
   })
 
   // ── Corte (trim): a peça é desenhada recortada em partes, cada uma com a sua cor ──
@@ -484,6 +519,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     cortes,
     modoCortar,
     pctsDoCorte,
+    modoRetangulo,
     destruir() {
       destruido = true
       cancelAnimationFrame(quadro)

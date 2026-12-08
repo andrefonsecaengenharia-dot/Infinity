@@ -726,4 +726,32 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-aceite { font-size: 13px; font-weight: 700; color: var(--tinta-2); }
 .o3d-aceite.aprovado { color: var(--ok); }
 .o3d-aceite.reprovado { color: var(--critico); }
+/* Gestão da concretagem (aba Plano de concretagem) */
+.o3d-gestao-topo { border: 1px solid var(--borda-neon); border-radius: 10px; padding: 10px 12px; background: var(--papel-2); }
+.o3d-fases-resumo { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; font-size: 13px; color: var(--tinta-2); }
+.o3d-fases-resumo b { color: var(--escuro); font-size: 16px; margin-right: 4px; }
+.o3d-avisos { list-style: none; display: grid; gap: 4px; margin: 8px 0 0; font-size: 14px; }
+.o3d-avisos li { padding: 4px 8px; border-left: 3px solid var(--andamento); }
+.o3d-avisos li.critico { border-color: var(--critico); background: var(--critico-fundo); }
+.o3d-avisos li.atencao { border-color: var(--atencao); background: var(--atencao-fundo); }
+.o3d-sit-etapa { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--andamento); }
+.o3d-sit-etapa.pendente { color: var(--tinta-2); }
+.o3d-sit-etapa.ok { color: var(--ok); }
+.o3d-sit-etapa.critico { color: var(--critico); }
+.o3d-gestao { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linha); display: grid; gap: 6px; }
+.o3d-fases { display: flex; flex-wrap: wrap; gap: 4px; }
+.o3d-fases button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--linha); border-radius: 20px; font-size: 13px; font-weight: 600; color: var(--tinta-2); }
+.o3d-fases i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--nao-iniciado); color: var(--escuro); font-size: 11px; }
+.o3d-fases .feita i { background: var(--ok); color: var(--acao-texto); }
+.o3d-fases .atual i { background: var(--andamento); }
+.o3d-fases button[aria-selected="true"] { border-color: var(--destaque); color: var(--tinta); }
+.o3d-check { list-style: none; display: grid; gap: 4px; margin: 0; }
+.o3d-check li { display: flex; align-items: center; gap: 6px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--linha); }
+.o3d-check li span { flex: 1; }
+.o3d-check li.marcado span { color: var(--tinta-2); }
+.o3d-check button { flex: none; min-height: 36px; padding: 0 8px; border: 1px solid var(--linha); border-radius: 6px; font-size: 12px; color: var(--tinta-2); }
+.o3d-check button.sim { border-color: var(--ok); color: var(--ok); background: var(--ok-fundo); }
+.o3d-dicas { margin: 0 0 6px 18px; font-size: 14px; display: grid; gap: 4px; }
 .o3d-cor-etapa { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.o3d-medidas { position: absolute; left: 12px; top: 12px; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, .6); color: var(--escuro); font-size: 14px; font-weight: 600; pointer-events: none; max-width: calc(100% - 24px); }
+.o3d-retangulo { position: absolute; border: 1.5px dashed var(--destaque); background: rgba(46, 230, 104, .12); pointer-events: none; }

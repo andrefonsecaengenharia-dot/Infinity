@@ -15,7 +15,7 @@ import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
 import { ehConcretagemDoDia, lerClasse, validarCaminhaoDoDia, validarConcretagem } from './concretagem.js'
-import { ehEtapaDoPlano, porNaEtapa, trocarPecasDivididas, validarEtapa } from './planoConcretagem.js'
+import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
@@ -1254,6 +1254,37 @@ export function salvarEtapaDoPlano({ id, nome, data = null, pecas = null, concre
     const etapas = lista.filter(ehEtapaDoPlano)
     porNaEtapa(etapas, etapa.id, pecas).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
   }
+  return salvo('concretagens', copia(lista))
+}
+
+// Gestão da etapa: programação do dia, checklist de liberação, liberar (só o engenheiro, com o
+// checklist completo), prazos e o pós-concretagem. Só os campos informados mudam.
+export function atualizarEtapa(id, { programacao, checklist, liberar, prazos, pos } = {}) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const etapa = lista.find((c) => c.id === id && ehEtapaDoPlano(c))
+  if (!etapa) return falha('Etapa não encontrada.')
+  const invalido = (programacao && validarProgramacao(programacao)) || (checklist && validarChecklist(checklist)) || (prazos && validarPrazos(prazos)) || (pos && validarPos(pos))
+  if (invalido) return falha(invalido)
+  const novoCheck = checklist ? { ...etapa.checklist, ...checklist } : etapa.checklist
+  if (liberar === true) {
+    if (!pode(usuarioAtual.perfil, 'editar_modelo')) return falha('Só o engenheiro libera a concretagem.')
+    const faltam = pendenciasDaLiberacao(novoCheck).length
+    if (faltam) return falha(`Faltam ${faltam} ${faltam === 1 ? 'item' : 'itens'} do checklist para liberar.`)
+  }
+  if (liberar === false && etapa.concretagemId) return falha('A concretagem desta etapa já foi aberta: não dá para tirar a liberação.')
+  if (programacao) etapa.programacao = { ...etapa.programacao, ...programacao }
+  if (checklist) {
+    etapa.checklist = novoCheck
+    // mexer no checklist de uma etapa liberada (e ainda não concretada) tira a liberação
+    if (etapa.liberadaEm && !etapa.concretagemId && pendenciasDaLiberacao(novoCheck).length) { delete etapa.liberadaEm; delete etapa.liberadaPor }
+  }
+  if (prazos) etapa.prazos = { ...etapa.prazos, ...prazos }
+  if (pos) etapa.pos = { ...etapa.pos, ...pos }
+  if (liberar === true) Object.assign(etapa, { liberadaEm: hojeISO(), liberadaPor: usuarioAtual.nome })
+  if (liberar === false) { delete etapa.liberadaEm; delete etapa.liberadaPor }
   return salvo('concretagens', copia(lista))
 }
 

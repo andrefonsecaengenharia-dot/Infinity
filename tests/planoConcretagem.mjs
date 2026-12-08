@@ -1,6 +1,6 @@
 // Plano de concretagem: etapas com peças e partes cortadas; dividir a peça leva as partes para a etapa.
 import { readFileSync } from 'node:fs'
-import { classeSugerida, etapaDasPecas, porNaEtapa, proximoNome, resumoDaEtapa, trocarPecasDivididas, validarEtapa } from '../src/lib/planoConcretagem.js'
+import { CHECKLIST_LIBERACAO, avisosDoPlano, classeSugerida, etapaDasPecas, pendenciasDaLiberacao, porNaEtapa, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarProgramacao } from '../src/lib/planoConcretagem.js'
 
 let ok = 0
 let tot = 0
@@ -20,6 +20,36 @@ conferir('voltar a inteira: a peça inteira entra no lugar das partes', trocarPe
 conferir('cor no 3D: peça → etapa', etapaDasPecas(etapas), { a: 'e1', [`${G}~p1`]: 'e1', [`${G}~p2`]: 'e2', b: 'e2' })
 const r = resumoDaEtapa({ pecas: ['a', 'b', 'c'] }, (g) => ({ a: 4, b: 2.5 })[g] ?? null, (g) => ({ a: 'C30', c: 'C40' })[g] ?? null)
 conferir('m³ da etapa por classe; peça sem volume contada à parte', [r.volume, r.semVolume, r.porClasse, classeSugerida(r)], [6.5, 1, [{ classe: 'C30', volume: 4 }, { classe: 'Sem classe', volume: 2.5 }], 'C30'])
+
+// Gestão do processo: programação, liberação, prazos e avisos.
+const todos = Object.fromEntries(CHECKLIST_LIBERACAO.flatMap((g) => g.itens.map(([id]) => [id, 'ok'])))
+conferir('checklist vazio: todos os itens pendentes', pendenciasDaLiberacao({}).length, Object.keys(todos).length)
+conferir('"não se aplica" conta como resolvido', pendenciasDaLiberacao({ ...todos, furos: 'na', clima: null }), ['clima'])
+conferir('checklist com item desconhecido ou valor errado é recusado', [validarChecklist({ xyz: 'ok' }), validarChecklist({ formas: 'sim' }), validarChecklist({ formas: null })], ['Item do checklist desconhecido.', 'Marque o item como conferido ou não se aplica.', null])
+const pd = programacaoDoDia(42, { hora: '07:30', capacidade: 8, ritmo: 20 })
+conferir('42 m³ em caminhões de 8: 6 caminhões, 1 a cada 24 min, 2h06 de lançamento, termina 09:36, 48 CPs', [pd.caminhoes, pd.intervaloMin, pd.duracaoMin, pd.fim, pd.cps], [6, 24, 126, '09:36', 48])
+conferir('volume exato não ganha caminhão a mais (16 m³ = 2)', programacaoDoDia(16, {}).caminhoes, 2)
+conferir('sem volume, sem programação; campo vazio usa o padrão', [programacaoDoDia(0), programacaoDoDia(8, { capacidade: '' }).capacidade], [null, 8])
+conferir('lançamento que passa da meia-noite fica sem hora de fim', programacaoDoDia(100, { hora: '22:00', ritmo: 20 }).fim, null)
+conferir('programação inválida é recusada', [validarProgramacao({ hora: '25:00' }), validarProgramacao({ capacidade: 20 }), validarProgramacao({ ritmo: 0 }), validarProgramacao({ hora: '06:45', slump: 12 })], ['Hora de início inválida.', 'Capacidade do caminhão: de 1 a 15 m³.', 'Ritmo de lançamento: de 1 a 200 m³ por hora.', null])
+const pz = prazosDaEtapa('2026-12-10', { escoras: 28 })
+conferir('prazos contados da concretagem (escoras trocadas para 28 dias)', [pz.fimCura, pz.desformaLateral, pz.retiradaEscoras], ['2026-12-17', '2026-12-13', '2027-01-07'])
+conferir('pós-concretagem: método fora da lista e escoras antes da cura recusados', [validarPos({ curaMetodo: 'Água' }), validarPos({ curaInicio: '2026-12-10', escorasEm: '2026-12-01' }), validarPos({ curaMetodo: 'Molhagem contínua', curaInicio: '2026-12-10' })], ['Escolha o método de cura da lista.', 'A retirada das escoras não pode ser antes do início da cura.', null])
+const conc = { data: '2026-12-10' }
+conferir('fases: planejar → liberar → concretar → curar → aceitar → fim', [
+  situacaoDaEtapa({}, null, null).fase, situacaoDaEtapa({ checklist: { formas: 'ok' } }, null, null).fase,
+  situacaoDaEtapa({ liberadaEm: '2026-12-09' }, null, null).fase, situacaoDaEtapa({ liberadaEm: '2026-12-09' }, conc, 'aguardando').fase,
+  situacaoDaEtapa({ liberadaEm: '2026-12-09', pos: { escorasEm: '2027-01-01' } }, conc, 'aguardando').fase,
+  situacaoDaEtapa({ liberadaEm: '2026-12-09', pos: { escorasEm: '2027-01-01' } }, conc, 'aprovado').fase,
+], ['planejar', 'liberar', 'concretar', 'curar', 'aceitar', 'fim'])
+conferir('concretagem aberta sem caminhão continua em "concretar"; reprovado fica crítico', [situacaoDaEtapa({ liberadaEm: 'x' }, conc, 'sem_caminhao').fase, situacaoDaEtapa({ liberadaEm: 'x' }, conc, 'reprovado').tom], ['concretar', 'critico'])
+const av = avisosDoPlano([
+  { etapa: { nome: 'E1', data: '2026-12-09' } },
+  { etapa: { nome: 'E2', liberadaEm: '2026-12-01', pos: {} }, conc, aceite: 'aguardando', cpsVencidos: 2 },
+  { etapa: { nome: 'E3', data: '2027-01-10' } },
+  { etapa: { nome: 'E4', liberadaEm: 'x', pos: { curaInicio: '2026-12-10' } }, conc, aceite: 'reprovado' },
+], '2026-12-31')
+conferir('avisos: não liberada com data chegando e reprovado primeiro; escoras e CP vencido também', av.map((a) => a.texto.slice(0, 3) + a.tom), ['E1:critico', 'E4:critico', 'E2:atencao', 'E2:atencao', 'E2:info', 'E4:info'])
 
 // Na camada de dados.
 const dados = await import('../src/lib/dados.js')
@@ -41,8 +71,24 @@ conferir('% que não soma 100 é ignorada: vale a posição', [(await dados.cort
 await dados.tirarDaEtapa(e2.id, [`${viga.guid}~p1`])
 conferir('tirar uma parte da etapa', (await etapasDe())[1].pecas, [`${laje.guid}~p2`, `${viga.guid}~p2`])
 conferir('a etapa não aparece como concretagem do dia', (await import('../src/lib/concretagem.js')).ehConcretagemDoDia((await etapasDe())[0]), false)
+
+const [ea] = await etapasDe()
+conferir('programação gravada na etapa', [(await dados.atualizarEtapa(ea.id, { programacao: { hora: '07:30', capacidade: 8 } })).erro, (await etapasDe())[0].programacao], [null, { hora: '07:30', capacidade: 8 }])
+conferir('não libera com o checklist incompleto', (await dados.atualizarEtapa(ea.id, { checklist: { formas: 'ok' }, liberar: true })).erro, `Faltam ${Object.keys(todos).length - 1} itens do checklist para liberar.`)
+conferir('o checklist recusado não foi gravado', (await etapasDe())[0].checklist, undefined)
+dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
+await dados.atualizarEtapa(ea.id, { checklist: todos })
+conferir('a equipe de campo confere o checklist, mas não libera', (await dados.atualizarEtapa(ea.id, { liberar: true })).erro, 'Só o engenheiro libera a concretagem.')
+dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
+await dados.atualizarEtapa(ea.id, { liberar: true })
+conferir('o engenheiro libera com tudo conferido', Boolean((await etapasDe())[0].liberadaEm), true)
+await dados.atualizarEtapa(ea.id, { checklist: { clima: null } })
+conferir('desmarcar um item antes de concretar tira a liberação', (await etapasDe())[0].liberadaEm, undefined)
+conferir('pós-concretagem inválido é recusado', (await dados.atualizarEtapa(ea.id, { pos: { curaInicio: '10/12' } })).erro, 'Data inválida.')
+await dados.atualizarEtapa(ea.id, { pos: { curaMetodo: 'Molhagem contínua' } }); await dados.atualizarEtapa(ea.id, { pos: { curaInicio: '2026-12-10' }, prazos: { escoras: 28 } })
+conferir('pós e prazos somam campo a campo', [(await etapasDe())[0].pos, (await etapasDe())[0].prazos], [{ curaMetodo: 'Molhagem contínua', curaInicio: '2026-12-10' }, { escoras: 28 }])
 dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
-conferir('o cliente não mexe no plano', (await dados.salvarEtapaDoPlano({ nome: 'Etapa 9' })).erro, 'Só o engenheiro e a equipe de campo registram a qualidade.')
+conferir('o cliente não mexe no plano', [(await dados.salvarEtapaDoPlano({ nome: 'Etapa 9' })).erro, (await dados.atualizarEtapa(e1.id, { liberar: false })).erro].join(' | '), 'Só o engenheiro e a equipe de campo registram a qualidade. | Só o engenheiro e a equipe de campo registram a qualidade.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
 await dados.apagarEtapaDoPlano(e1.id)
 conferir('apagar a etapa', (await etapasDe()).length, 1)

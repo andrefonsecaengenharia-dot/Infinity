@@ -132,6 +132,8 @@ const pecasV = [{ id: '1', guid: 'g1', tipo: 'pilar', volume: 1.2 }, { id: '2', 
 conferir('serviços das peças: os de pelo menos uma, na ordem', servicosDasPecas(pecasV), ['Armação', 'Concretagem', 'Execução'])
 const mv = medicaoDeVarias(pecasV, 'Concretagem')
 conferir('concretagem: só as de concreto, volume somado, sem volume contado à parte', [mv.pecas.map((p) => p.guid), mv.volume, mv.semVolume, mv.foraDoServico], [['g1', 'g2', 'g3'], 2, 1, 1])
+const sapata = [{ id: '9', guid: 'g9', tipo: 'fundacao', volume: 2.4 }]
+conferir('fundação: armação e concretagem, as duas pelo m³ do elemento', [servicosDasPecas(sapata), medicaoDeVarias(sapata, 'Armação').volume, medicaoDeVarias(sapata, 'Concretagem').volume], [['Armação', 'Concretagem'], 2.4, 2.4])
 conferir('cada funcionário recebe o volume total × o preço dele', pagamentosDaEquipe(mv.volume, [{ id: 'a', nome: 'Ana', funcao: 'Pedreiro', precoM3: 50 }]).linhas.map((l) => l.valor), [100])
 const vg = (await dados.registrarExecucao([laje.guid, pilar.guid], [cad.id], { servico: 'Concretagem', inicio: '2026-11-06', quantidades: { [laje.guid]: '1,5', [pilar.guid]: '0,5' } })).data.filter((x) => [laje.guid, pilar.guid].includes(x.guid) && x.servico === 'Concretagem')
 conferir('lançar em várias: cada peça com o seu volume e o pagamento dele; a soma é o total', [vg.map((x) => x.valor).sort(), Math.round(vg.reduce((s, x) => s + x.valor, 0) * 100) / 100], [[30, 90], 120])

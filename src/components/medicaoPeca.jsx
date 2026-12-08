@@ -99,8 +99,9 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
       <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={concluida} onChange={(e) => setConcluida(e.target.checked)} />{ROTULO_CONCLUIDO[servico]}</label>
 
       <p className="rotulo" style={{ margin: '18px 0 6px' }}>Produção e pagamento</p>
+      {servico !== 'Execução' && <p className="sub" style={{ margin: '0 0 6px' }}>Armação e concretagem (fundação também) são pagas pelo m³ do elemento.</p>}
       <div className="o3d-datas">
-        <label className="gv-campo">m³ produzido<input type="text" inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0,000" /></label>
+        <label className="gv-campo">m³ do elemento<input type="text" inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0,000" /></label>
         <label className="gv-campo">Mão de obra (R$ por m³)<input type="text" inputMode="decimal" value={pag.linhas.length ? paraCampo(pag.preco) : preco} disabled={pag.linhas.length > 0} onChange={(e) => setPreco(e.target.value)} placeholder="0,00" /></label>
       </div>
       <p className="mdo-valor">Valor a pagar: <b>{valor == null ? '—' : formatarPreco(valor)}</b>{valor != null && !pag.linhas.length && <small> = {quantidade} m³ × {formatarPreco(lerPreco(preco))}</small>}</p>
@@ -222,6 +223,7 @@ export function MedicaoDeVarias({ elementos, funcionarios, volumeDe, aoSalvar })
           {servicos.map((s) => <button key={s} role="tab" aria-selected={servico === s} onClick={() => setServico(s)}>{s}</button>)}
         </div>
       )}
+      {servico !== 'Execução' && <p className="sub" style={{ margin: '8px 0 0' }}>Armação e concretagem (fundação também) são pagas pelo m³ do elemento.</p>}
       <p className="mdo-valor" style={{ marginTop: 8 }}>Volume das peças: <b>{m3(med.volume)}</b><small> · {med.pecas.length} {med.pecas.length === 1 ? 'peça' : 'peças'} de {servico.toLowerCase()}</small></p>
       {med.foraDoServico > 0 && <p className="sub" style={{ margin: 0 }}>{med.foraDoServico} {med.foraDoServico === 1 ? 'peça selecionada não tem' : 'peças selecionadas não têm'} {servico.toLowerCase()} e {med.foraDoServico === 1 ? 'fica' : 'ficam'} de fora.</p>}
       {med.semVolume > 0 && <p className="sub" style={{ margin: 0 }}>{med.semVolume} {med.semVolume === 1 ? 'peça está' : 'peças estão'} sem volume (nem no IFC nem digitado): {med.semVolume === 1 ? 'entra' : 'entram'} com 0 m³. Para corrigir, digite o volume na peça.</p>}

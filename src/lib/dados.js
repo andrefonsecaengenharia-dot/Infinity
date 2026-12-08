@@ -14,6 +14,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
+import { lerClasse, validarCaminhaoDoDia, validarConcretagem } from './concretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { chaveParametro, validarParametro } from './modelo3d.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
@@ -1158,7 +1159,7 @@ export function registrarRompimento(caminhaoId, { idade, mpa }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
-  const caminhao = (concretagens[obraAtualId] ?? []).find((c) => c.id === caminhaoId)
+  const { caminhao } = acharCaminhao(caminhaoId)
   if (!caminhao) return falha('Caminhão não encontrado.')
   const invalido = validarRompimento({ idade, mpa })
   if (invalido) return falha(invalido)
@@ -1175,10 +1176,73 @@ export function apagarRegistroConcreto(caminhaoId, rompimentoId = null) {
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const lista = concretagens[obraAtualId] ?? []
-  const caminhao = lista.find((c) => c.id === caminhaoId)
+  const { caminhao, dono } = acharCaminhao(caminhaoId)
   if (!caminhao) return falha('Caminhão não encontrado.')
   if (rompimentoId) caminhao.rompimentos = caminhao.rompimentos.filter((r) => r.id !== rompimentoId)
-  else lista.splice(lista.indexOf(caminhao), 1)
+  else dono.splice(dono.indexOf(caminhao), 1)
+  return salvo('concretagens', copia(lista))
+}
+
+// O caminhão pelo id: os antigos (um por peça) ficam na lista; os da concretagem do dia, dentro dela.
+function acharCaminhao(id) {
+  const lista = concretagens[obraAtualId] ?? []
+  const solto = lista.find((c) => c.id === id && !c.pecas)
+  if (solto) return { caminhao: solto, dono: lista }
+  for (const c of lista) {
+    const k = c.caminhoes?.find((x) => x.id === id)
+    if (k) return { caminhao: k, dono: c.caminhoes }
+  }
+  return { caminhao: null, dono: null }
+}
+
+// ── Concretagem do dia: várias peças, a classe e o volume pedido, e os caminhões dela ──
+// Fica na mesma lista 'concretagens' (é ela que sobe para o servidor); o que a separa dos caminhões
+// antigos é ter `pecas`: { id, data, titulo, classe, pedidoM3, concreteira, pecas: [guid], caminhoes: [...] }.
+// Cria (sem id) ou edita (com id); editar mantém os caminhões.
+export function salvarConcretagemDoDia({ id, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const guids = [...new Set(pecas ?? [])]
+  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids })
+  if (invalido) return falha(invalido)
+  if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
+  const campos = { data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
+  const lista = (concretagens[obraAtualId] ??= [])
+  const atual = id ? lista.find((c) => c.id === id && c.pecas) : null
+  if (id && !atual) return falha('Concretagem não encontrada.')
+  if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
+  else lista.push({ id: `cd-${crypto.randomUUID()}`, ...campos, caminhoes: [], por: usuarioAtual.nome })
+  return salvo('concretagens', copia(lista))
+}
+
+// Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
+export function salvarCaminhaoDoDia(concretagemId, { id, nf, placa, lacre, classe, m3, usina, chegada, saida, slump }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && c.pecas)
+  if (!conc) return falha('Concretagem não encontrada.')
+  const campos = { nf: String(nf ?? '').trim(), placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(classe), m3, usina: usina || null, chegada, saida: saida || null, slump }
+  const invalido = validarCaminhaoDoDia(campos, conc.data)
+  if (invalido) return falha(invalido)
+  if (conc.caminhoes.some((c) => c.id !== id && c.nf.toLowerCase() === campos.nf.toLowerCase())) return falha(`A nota fiscal ${campos.nf} já está nesta concretagem.`)
+  const atual = id ? conc.caminhoes.find((c) => c.id === id) : null
+  if (id && !atual) return falha('Caminhão não encontrado.')
+  if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
+  else conc.caminhoes.push({ id: `cm-${crypto.randomUUID()}`, ...campos, rompimentos: [], por: usuarioAtual.nome })
+  return salvo('concretagens', copia(concretagens[obraAtualId]))
+}
+
+// Apaga a concretagem do dia inteira (com os caminhões e corpos de prova).
+export function apagarConcretagemDoDia(concretagemId) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const i = lista.findIndex((c) => c.id === concretagemId && c.pecas)
+  if (i < 0) return falha('Concretagem não encontrada.')
+  lista.splice(i, 1)
   return salvo('concretagens', copia(lista))
 }
 
@@ -1398,7 +1462,7 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
     if (invalido) return falha(invalido)
   } else if (!atual) return ok(null)
   const daPeca = (g) => g === guid || guidDaPeca(g) === guid
-  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid))
+  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid) || (x.pecas ?? []).some(daPeca))
   if (comRegistro) return falha(atual ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.' : 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
   const partesAntes = atual ? atual.map((_, i) => `${guid}~p${i + 1}`) : []
   const partesNovas = (pcts ?? []).map((_, i) => `${guid}~p${i + 1}`)

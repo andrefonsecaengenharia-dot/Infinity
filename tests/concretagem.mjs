@@ -1,0 +1,81 @@
+// Concretagem do dia: várias peças, caminhões com nota, m³, classe, usina, lacre e placa, e o aceite pelo fck.
+import { readFileSync } from 'node:fs'
+import { aceiteDoCaminhao, alertasDoCaminhao, fckDaClasse, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, validarCaminhaoDoDia, validarConcretagem } from '../src/lib/concretagem.js'
+
+let ok = 0
+let tot = 0
+function conferir(descricao, real, esperado) {
+  tot++
+  if (JSON.stringify(real) === JSON.stringify(esperado)) ok++
+  else console.log(`  ✗ ${descricao}\n     esperado: ${JSON.stringify(esperado)}\n     veio:     ${JSON.stringify(real)}`)
+}
+
+conferir('classe digitada de vários jeitos', [lerClasse('C30'), lerClasse('c 40'), lerClasse('35'), lerClasse('C30/37'), lerClasse(''), lerClasse('concreto')], ['C30', 'C40', 'C35', 'C30', null, null])
+conferir('fck da classe', [fckDaClasse('C30'), fckDaClasse(null)], [30, null])
+conferir('concretagem sem peça ou sem classe é recusada', [
+  validarConcretagem({ data: '2026-12-08', classe: 'C30', pedidoM3: 40, pecas: ['a'] }),
+  validarConcretagem({ data: '2026-12-08', classe: 'C30', pecas: [] }),
+  validarConcretagem({ data: '2026-12-08', classe: 'x', pecas: ['a'] }),
+  validarConcretagem({ data: '2026-12-08', classe: 'C30', pedidoM3: 0, pecas: ['a'] }),
+], [null, 'Escolha as peças da concretagem no 3D.', 'Informe a classe do concreto (ex.: C30).', 'Volume pedido inválido: use um número em m³, como 42,5.'])
+
+const cam = { nf: '1234', m3: 8, classe: 'C30', usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10 }
+conferir('caminhão válido e os erros de cada campo', [
+  validarCaminhaoDoDia(cam, '2026-12-08'),
+  validarCaminhaoDoDia({ ...cam, nf: ' ' }, '2026-12-08'),
+  validarCaminhaoDoDia({ ...cam, m3: 0 }, '2026-12-08'),
+  validarCaminhaoDoDia({ ...cam, usina: '08:00' }, '2026-12-08'),
+  validarCaminhaoDoDia({ ...cam, slump: null }, '2026-12-08'),
+], [null, 'Informe o número da nota fiscal.', 'Informe os m³ do caminhão (maior que 0 e até 20).', 'A saída da usina não pode ser depois da chegada na obra.', 'Informe o slump em cm (maior que 0 e até 30).'])
+conferir('tempo desde a usina até o fim da descarga (sem saída, até a chegada)', [minutosDesdeUsina(cam), minutosDesdeUsina({ ...cam, saida: null }), minutosDesdeUsina({ ...cam, usina: null })], [80, 40, null])
+conferir('alertas: passou de 2h30 e classe da nota diferente', [alertasDoCaminhao(cam, 'C30'), alertasDoCaminhao({ ...cam, usina: '05:50', classe: 'C25' }, 'C30')], [[], ['2h40 desde a usina (limite 2h30)', 'nota com C25, pedido C30']])
+
+const rp = (idade, mpa) => ({ idade, mpa })
+conferir('aceite pelo fck aos 28 dias (o maior CP); sem 28, a de 62', [
+  aceiteDoCaminhao({ rompimentos: [rp(7, [20, 21])] }, 30).situacao,
+  aceiteDoCaminhao({ rompimentos: [rp(28, [29, 31])] }, 30),
+  aceiteDoCaminhao({ rompimentos: [rp(28, [28, null])] }, 30).situacao,
+  aceiteDoCaminhao({ rompimentos: [rp(62, [33, 32])] }, 30).idade,
+], ['aguardando', { situacao: 'aprovado', idade: 28, mpa: 31 }, 'reprovado', 62])
+
+const conc = { data: '2026-12-08', classe: 'C30', pedidoM3: 20, pecas: ['g1', 'g2', 'g3'], caminhoes: [{ ...cam, rompimentos: [rp(28, [32, 31])] }, { ...cam, nf: '1235', m3: 7.5, rompimentos: [] }] }
+const vol = { g1: 9, g2: 6 }
+const r = resumoDaConcretagem(conc, (g) => vol[g] ?? null)
+conferir('resumo: entregue × pedido × projeto, peça sem volume contada à parte', [r.entregue, r.pedido, r.sobraDoPedido, r.projeto, r.semVolume, r.difProjeto, r.situacao, r.aprovados], [15.5, 20, 4.5, 15, 1, 0.5, 'aguardando', 1])
+conc.caminhoes[1].rompimentos = [rp(28, [27, 26])]
+conferir('um caminhão abaixo do fck reprova a concretagem', resumoDaConcretagem(conc, () => null).situacao, 'reprovado')
+conferir('situação das peças: reprovado ganha de aprovado', situacaoDasPecasConcretadas([conc, { data: '2026-12-01', classe: 'C30', pecas: ['g1', 'g9'], caminhoes: [{ ...cam, rompimentos: [rp(28, [35, 34])] }] }, { guid: 'velho' }]), { g1: 'reprovado', g2: 'reprovado', g3: 'reprovado', g9: 'aprovado' })
+const h = htmlRelatorioConcretagem({ obra: 'Obra <X>', conc: { ...conc, titulo: 'Laje <3>' }, pecas: [{ tipo: 'Laje', nome: 'L1', andar: '3º', volume: 9 }], resumo: resumoDaConcretagem(conc, () => null), hoje: '2026-12-08', geradoEm: '' })
+conferir('relatório: texto escapado, nota, aceite e reprovação', [h.includes('Obra &lt;X&gt;'), h.includes('Laje &lt;3&gt;'), h.includes('1235'), h.includes('Reprovado'), h.includes('Aprovado (32,0 MPa aos 28 d)')], [true, true, true, true, true])
+
+// Na camada de dados: criar, caminhão, rompimento, nota repetida, quem pode.
+const dados = await import('../src/lib/dados.js')
+dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data); dados.definirObraAtual('o1')
+await dados.importarIfc(readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'), 'exemplo.ifc')
+const els = (await dados.obterModeloIfc()).data.elementos.filter((e) => e.tipo === 'laje' || e.tipo === 'viga').slice(0, 3)
+const guids = els.map((e) => e.guid)
+conferir('concretagem sem peça volta com o motivo', (await dados.salvarConcretagemDoDia({ data: '2026-12-08', classe: 'C30', pecas: [] })).erro, 'Escolha as peças da concretagem no 3D.')
+const rc = await dados.salvarConcretagemDoDia({ data: '2026-12-08', titulo: 'Laje 3º', classe: 'c30', pedidoM3: 20, concreteira: 'Concreteira (fictícia)', pecas: [...guids, guids[0]] })
+const c1 = rc.data.find((c) => c.pecas)
+conferir('concretagem criada: classe normalizada e peça repetida uma vez só', [rc.erro, c1.classe, c1.pecas.length, c1.caminhoes], [null, 'C30', 3, []])
+const rk = await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', placa: 'abc1d23', lacre: '998', classe: 'C30', m3: 8, usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10 })
+const k1 = rk.data.find((c) => c.id === c1.id).caminhoes[0]
+conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.nf, k1.placa, k1.m3], [null, '1234', 'ABC1D23', 8])
+conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10 })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
+const rr = await dados.registrarRompimento(k1.id, { idade: 28, mpa: [31, 32] })
+conferir('rompimento no caminhão da concretagem', rr.data.find((c) => c.id === c1.id).caminhoes[0].rompimentos.map((x) => [x.idade, x.mpa]), [[28, [31, 32]]])
+conferir('editar a concretagem mantém os caminhões', (await dados.salvarConcretagemDoDia({ id: c1.id, data: '2026-12-08', classe: 'C30', pecas: guids.slice(0, 2) })).data.find((c) => c.id === c1.id).caminhoes.length, 1)
+conferir('peça com concretagem não se divide', (await dados.dividirPeca(guids[0], [50, 50])).erro, 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
+dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
+conferir('a equipe de campo registra caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1235', m3: 7, chegada: '08:40', slump: 11 })).erro, null)
+dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
+conferir('o cliente não registra', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1236', m3: 7, chegada: '09:40', slump: 11 })).erro, 'Só o engenheiro e a equipe de campo registram a qualidade.')
+dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
+const kc = (await dados.listarConcretagens()).data.find((c) => c.id === c1.id).caminhoes[1]
+await dados.apagarRegistroConcreto(kc.id)
+conferir('apagar um caminhão da concretagem', (await dados.listarConcretagens()).data.find((c) => c.id === c1.id).caminhoes.length, 1)
+await dados.apagarConcretagemDoDia(c1.id)
+conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data.some((c) => c.id === c1.id), false)
+
+console.log(`${ok}/${tot} — concretagem do dia`)
+process.exit(ok === tot ? 0 : 1)

@@ -1,0 +1,166 @@
+// Concretagem do dia: um lançamento de concreto em várias peças (laje + vigas do andar, por exemplo),
+// com a classe e o volume pedido à concreteira, e os caminhões que chegaram: nota fiscal, placa, lacre,
+// classe da nota, m³, saída da usina, chegada, saída da obra, slump e os corpos de prova por idade.
+// Daí saem: entregue × pedido × projeto (IFC ou digitado), tempo desde a usina (limite de 2h30),
+// classe da nota diferente da pedida e a aprovação pelo fck aos 28 dias.
+// Puras: sem React, sem banco.
+import { esc, FOTO_VALIDA } from './html.js'
+import { classeDoValor } from './classeConcreto.js'
+import { dataDoRompimento, IDADES_CP, resultadoDaIdade, situacaoDoCP, validarCaminhao } from './qualidadeConcreto.js'
+
+const DATA = /^\d{4}-\d{2}-\d{2}$/
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
+export const LIMITE_USINA_MIN = 150 // 2h30 da saída da usina até o fim da descarga
+export const IDADE_ACEITE = 28 // idade de controle do fck
+
+// "C30", "c 40", "30" → "C30"; vazio/inválido → null.
+export function lerClasse(texto) {
+  if (texto == null || String(texto).trim() === '') return null
+  const t = String(texto).trim()
+  return classeDoValor(/^\d{2,3}$/.test(t) ? `C${t}` : t)
+}
+export const fckDaClasse = (classe) => (classe ? Number(String(classe).slice(1)) : null)
+
+// Uma concretagem é a que tem peças (os caminhões antigos, um por peça, têm `guid`).
+export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas)
+
+export function validarConcretagem({ data, classe, pedidoM3, pecas }) {
+  if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'
+  if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
+  if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
+  if (!Array.isArray(pecas) || !pecas.length) return 'Escolha as peças da concretagem no 3D.'
+  return null
+}
+
+export function validarCaminhaoDoDia(c, dataConcretagem) {
+  if (!String(c.nf ?? '').trim()) return 'Informe o número da nota fiscal.'
+  if (!(c.m3 > 0 && c.m3 <= 20)) return 'Informe os m³ do caminhão (maior que 0 e até 20).'
+  if (c.classe && !lerClasse(c.classe)) return 'Classe da nota inválida (ex.: C30).'
+  if (c.usina && !HORA.test(c.usina)) return 'Hora de saída da usina inválida.'
+  if (c.usina && c.chegada && HORA.test(c.chegada) && c.usina > c.chegada) return 'A saída da usina não pode ser depois da chegada na obra.'
+  return validarCaminhao({ data: dataConcretagem, chegada: c.chegada, saida: c.saida, slump: c.slump })
+}
+
+const minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3))
+// Da saída da usina ao fim da descarga (saída da obra; sem ela, a chegada). null sem a hora da usina.
+export function minutosDesdeUsina({ usina, chegada, saida }) {
+  const fim = HORA.test(saida ?? '') ? saida : HORA.test(chegada ?? '') ? chegada : null
+  if (!HORA.test(usina ?? '') || !fim) return null
+  const m = minutos(fim) - minutos(usina)
+  return m >= 0 ? m : null
+}
+export const textoMinutos = (m) => (m == null ? '—' : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`)
+
+// Resultado do caminhão no controle: aos 28 dias (ou, sem ele, a primeira idade maior já rompida)
+// ≥ fck → aprovado; abaixo → reprovado; sem rompimento de 28 dias ou mais → aguardando.
+export function aceiteDoCaminhao(caminhao, fck) {
+  const r = IDADES_CP.filter((i) => i >= IDADE_ACEITE)
+    .map((idade) => ({ idade, mpa: resultadoDaIdade(caminhao.rompimentos?.find((x) => x.idade === idade)?.mpa) }))
+    .find((x) => x.mpa != null)
+  if (!r || !fck) return { situacao: 'aguardando', idade: null, mpa: null }
+  return { situacao: r.mpa >= fck ? 'aprovado' : 'reprovado', idade: r.idade, mpa: r.mpa }
+}
+
+// Avisos de um caminhão: passou do tempo, classe da nota diferente da pedida.
+export function alertasDoCaminhao(c, classeConcretagem) {
+  const a = []
+  const m = minutosDesdeUsina(c)
+  if (m != null && m > LIMITE_USINA_MIN) a.push(`${textoMinutos(m)} desde a usina (limite 2h30)`)
+  const cl = lerClasse(c.classe)
+  if (cl && classeConcretagem && cl !== lerClasse(classeConcretagem)) a.push(`nota com ${cl}, pedido ${lerClasse(classeConcretagem)}`)
+  return a
+}
+
+const r3 = (n) => Math.round(n * 1000) / 1000
+// volumeDe(guid) → m³ de projeto da peça (digitado ou IFC) ou null.
+export function resumoDaConcretagem(conc, volumeDe) {
+  const fck = fckDaClasse(lerClasse(conc.classe))
+  const caminhoes = conc.caminhoes ?? []
+  const entregue = r3(caminhoes.reduce((s, c) => s + (c.m3 ?? 0), 0))
+  const vols = conc.pecas.map(volumeDe)
+  const projeto = vols.some((v) => v != null) ? r3(vols.reduce((s, v) => s + (v ?? 0), 0)) : null
+  const aceites = caminhoes.map((c) => aceiteDoCaminhao(c, fck))
+  const situacao = !caminhoes.length ? 'sem_caminhao'
+    : aceites.some((x) => x.situacao === 'reprovado') ? 'reprovado'
+    : aceites.every((x) => x.situacao === 'aprovado') ? 'aprovado' : 'aguardando'
+  return {
+    fck, entregue, pedido: conc.pedidoM3 ?? null, projeto, semVolume: vols.filter((v) => v == null).length,
+    sobraDoPedido: conc.pedidoM3 != null ? r3(conc.pedidoM3 - entregue) : null,
+    difProjeto: projeto != null && caminhoes.length ? r3(entregue - projeto) : null,
+    caminhoes: caminhoes.length, alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe).length, 0),
+    aprovados: aceites.filter((x) => x.situacao === 'aprovado').length, reprovados: aceites.filter((x) => x.situacao === 'reprovado').length,
+    situacao,
+  }
+}
+
+// Situação de cada peça pelas concretagens do dia: { guid: 'concretada' | 'aprovado' | 'reprovado' }.
+// Peça em mais de uma concretagem: reprovado ganha, depois concretada (falta resultado), depois aprovado.
+export function situacaoDasPecasConcretadas(concretagens, volumeDe = () => null) {
+  const peso = { reprovado: 3, concretada: 2, aprovado: 1 }
+  const m = {}
+  for (const c of concretagens.filter(ehConcretagemDoDia)) {
+    if (!c.caminhoes?.length) continue
+    const s = resumoDaConcretagem(c, volumeDe).situacao
+    const da = s === 'reprovado' ? 'reprovado' : s === 'aprovado' ? 'aprovado' : 'concretada'
+    for (const g of c.pecas) if (!m[g] || peso[da] > peso[m[g]]) m[g] = da
+  }
+  return m
+}
+
+const num = (n, casas = 3) => (n == null ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }))
+const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
+const NOME_CP = { rompido: 'Rompido', vencido: 'Vencido', hoje: 'Romper hoje', aguardando: 'Aguardando' }
+const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 'Aguardando 28 dias' }
+
+// Relatório imprimível da concretagem. pecas: [{ tipo, nome, andar, volume }]; foto: data URL da imagem 3D.
+export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = null, hoje, geradoEm }) {
+  const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
+  const linhaCam = (c, i) => {
+    const ac = aceiteDoCaminhao(c, resumo.fck)
+    const al = alertasDoCaminhao(c, conc.classe)
+    return `<tr><td>${i + 1}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(c.lacre || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}</td>
+<td class="n">${num(c.m3)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}</td>
+<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="11" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
+  }
+  const cps = lista.map((c, i) => `<tr><td>${i + 1} · NF ${esc(c.nf)}</td>${IDADES_CP.map((idade) => {
+    const mpa = c.rompimentos?.find((x) => x.idade === idade)?.mpa
+    const res = resultadoDaIdade(mpa)
+    const sit = situacaoDoCP({ dataConcretagem: conc.data, idade, mpa: res, hoje })
+    return `<td>${dataBr(dataDoRompimento(conc.data, idade))}<br>${mpa ? `CP ${mpa.map((x) => num(x, 1)).join(' · ')} → <b>${num(res, 1)}</b>` : `<small class="${sit}">${NOME_CP[sit]}</small>`}</td>`
+  }).join('')}</tr>`).join('')
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Concretagem ${esc(dataBr(conc.data))} - ${esc(obra)}</title>
+<style>
+@page { size: A4 landscape; margin: 12mm; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 11px/1.4 Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+header { border-bottom: 3px solid #0B3D1E; padding-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
+h1 { font-size: 17px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } .marca { font-size: 12px; letter-spacing: .3em; font-weight: bold; color: #0B3D1E; }
+.topo { display: flex; gap: 14px; margin-top: 10px; } .topo img { width: 300px; border: 1px solid #ccc; border-radius: 6px; }
+.cards { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; } .cards div { border: 1px solid #0B3D1E; border-radius: 6px; padding: 6px 10px; min-width: 110px; } .cards b { display: block; font-size: 15px; }
+table { width: 100%; border-collapse: collapse; } th { background: #0B3D1E; color: #fff; text-align: left; padding: 4px 5px; font-size: 9px; text-transform: uppercase; }
+td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n { text-align: right; white-space: nowrap; }
+.aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
+footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
+</style></head><body>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}</div></header>
+<div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
+<div class="cards">
+<div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>
+<div>Pedido<b>${num(resumo.pedido)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
+<div>Entregue<b>${num(resumo.entregue)} m³</b><small>${resumo.caminhoes} caminhões</small></div>
+<div>Projeto (IFC)<b>${num(resumo.projeto)} m³</b><small>${pecas.length} peças</small></div>
+<div>Entregue − projeto<b>${num(resumo.difProjeto)} m³</b></div>
+<div>Resultado<b class="${resumo.situacao}">${resumo.situacao === 'sem_caminhao' ? '—' : NOME_ACEITE[resumo.situacao]}</b><small>${resumo.aprovados} aprov. · ${resumo.reprovados} reprov.</small></div>
+</div></div>
+<h2>Caminhões</h2>
+<table><thead><tr><th>#</th><th>Nota fiscal</th><th>Placa</th><th>Lacre</th><th>Classe</th><th class="n">m³</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump (cm)</th><th>Aceite (fck)</th></tr></thead>
+<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="12">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
+<h2>Corpos de prova (MPa)</h2>
+<table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
+<h2>Peças concretadas</h2>
+<table><thead><tr><th>Peça</th><th>Andar</th><th class="n">Volume de projeto</th></tr></thead>
+<tbody>${pecas.map((p) => `<tr><td>${esc(p.tipo)} · ${esc(p.nome)}</td><td>${esc(p.andar)}</td><td class="n">${num(p.volume)} m³</td></tr>`).join('')}</tbody></table>
+<div class="assin"><div>Engenheiro responsável</div><div>Laboratório de controle</div></div>
+<footer>Gerado pelo Infinity em ${esc(geradoEm)}. Aceite: resultado do exemplar aos 28 dias (o maior dos dois corpos de prova) maior ou igual ao fck da classe. Tempo desde a usina: da saída da usina ao fim da descarga (limite de 2h30).</footer>
+</body></html>`
+}

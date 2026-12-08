@@ -412,6 +412,10 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d .visor-3d { height: 55vh; min-height: 300px; max-height: none; margin-top: 0; }
 .o3d-sel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; min-height: 48px; padding: 6px 4px; font-size: 15px; color: var(--tinta-2); }
 .o3d-sel b { color: var(--escuro); }
+.o3d-partes { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.o3d-partes button { min-height: 40px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--linha); background: transparent; color: var(--tinta-2); font: inherit; cursor: pointer; }
+.o3d-partes button.ativo { border-color: var(--principal); color: var(--escuro); font-weight: 700; }
+.o3d-dividir { width: 100%; padding: 10px; border: 1px dashed var(--linha); border-radius: 8px; }
 .o3d-aba { margin-top: 0; }
 .o3d-total { font-size: 34px; font-weight: 600; color: var(--escuro); line-height: 1.1; margin: 2px 0 4px; }
 .o3d-lista { margin-top: 12px; }

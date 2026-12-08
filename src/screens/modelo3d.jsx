@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cabecalho, Estados, Parametros, useCarregar, useAviso, Vazio } from '../components/index.jsx'
+import { envolverDesenho, parteDoToque } from '../lib/divisaoPecas.js'
 import { buscarVarios, carregarIfcExemplo, obterArquivoIfc, obterModeloIfc, obterPrecos } from '../lib/dados.js'
 import { formatarReais } from '../lib/formato.js'
 import { CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, estaVisivel, fichaDoElemento, parametrosDoElemento } from '../lib/modelo3d.js'
@@ -57,9 +58,9 @@ function Visor({ data, usuario, goto }) {
         corDe: (id) => (porId[id] ? CORES_TIPO[porId[id].tipo] ?? COR_SEM_TIPO : null),
         transparente: (id) => porId[id]?.tipo === 'janela',
         corSelecao: COR_SELECAO,
-        aoSelecionar: (id, info) => setSel(id ? { id, info } : null),
+        aoSelecionar: (id, info) => setSel((atual) => (id ? { id: parteDoToque(id, atual?.id, viz.current?.partes ?? {}), info } : null)),
       }))
-      .then((v) => { if (!vivo) return v.destruir(); viz.current = v; setEstado('pronto') })
+      .then((v) => { if (!vivo) return v.destruir(); viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; viz.current?.destruir(); viz.current = null }
   }, [])

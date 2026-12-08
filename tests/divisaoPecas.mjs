@@ -1,0 +1,81 @@
+// Peça dividida em partes por porcentagem: volume e propriedades na proporção, 3D pela peça inteira.
+import { readFileSync } from 'node:fs'
+import { dividirModelo, envolverDesenho, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
+
+let ok = 0
+let tot = 0
+function conferir(descricao, real, esperado) {
+  tot++
+  if (JSON.stringify(real) === JSON.stringify(esperado)) ok++
+  else console.log(`  ✗ ${descricao}\n     esperado: ${JSON.stringify(esperado)}\n     veio:     ${JSON.stringify(real)}`)
+}
+
+conferir('divisões válidas e inválidas', [validarDivisao([50, 50]), validarDivisao([30, 70]), validarDivisao([33.33, 33.33, 33.34]), Boolean(validarDivisao([100])), Boolean(validarDivisao([50, 40])), Boolean(validarDivisao([0, 100])), Boolean(validarDivisao(Array(10).fill(10)))], [null, null, null, true, true, true, true])
+
+conferir('lê as porcentagens digitadas', [lerPartes('30 / 70'), lerPartes('33,3; 66,7'), lerPartes('50% 50%'), lerPartes('a/b').every(Number.isNaN)], [[30, 70], [33.3, 66.7], [50, 50], true])
+conferir('partes iguais somam 100', [partesIguais(2), partesIguais(3), validarDivisao(partesIguais(7))], [[50, 50], [33.33, 33.33, 33.34], null])
+
+const G = 'ABCDEFGHIJKLMNOPQRSTUV'
+const modelo = {
+  pavimentos: [],
+  elementos: [{ id: '#10', guid: G, tipo: 'laje', nome: 'L1', pavimentoId: '#2', volume: 12, area: 100, comprimento: null }, { id: '#11', guid: 'ZZZZZZZZZZZZZZZZZZZZZZ', tipo: 'pilar', nome: 'P1', volume: 1 }],
+  parametros: { '#10': { atributos: [{ nome: 'GlobalId', valor: G }], tipo: null, conjuntos: [
+    { nome: 'Qto', origem: 'quantidades', itens: [{ nome: 'NetVolume', valor: 12, unidade: 'm³' }, { nome: 'Depth', valor: 0.12, unidade: 'm' }, { nome: 'Length', valor: 10, unidade: 'm' }] },
+    { nome: 'Pset', origem: 'propriedades', itens: [{ nome: 'fck', valor: 40 }] },
+  ] } },
+}
+const d = dividirModelo(modelo, { [G]: [30, 70] })
+conferir('a peça inteira sai e entram as partes, com id e GlobalId próprios', d.elementos.map((e) => [e.id, e.guid]), [['#10~p1', `${G}~p1`], ['#10~p2', `${G}~p2`], ['#11', 'ZZZZZZZZZZZZZZZZZZZZZZ']])
+conferir('volume e área na proporção; a soma dá a peça', [d.elementos[0].volume, d.elementos[1].volume, d.elementos[0].area, d.elementos[0].volume + d.elementos[1].volume], [3.6, 8.4, 30, 12])
+conferir('quantidades do IFC na proporção, propriedades copiadas', [d.parametros['#10~p2'].conjuntos[0].itens[0].valor, d.parametros['#10~p2'].conjuntos[1].itens[0].valor, d.parametros['#10~p2'].atributos.at(-1).nome], [8.4, 40, 'Parte'])
+conferir('espessura fica, comprimento se divide', [d.parametros['#10~p1'].conjuntos[0].itens[1].valor, d.parametros['#10~p1'].conjuntos[0].itens[2].valor], [0.12, 3])
+conferir('o modelo de origem não muda', [modelo.elementos.length, modelo.parametros['#10'].conjuntos[0].itens[0].valor], [2, 12])
+conferir('divisão inválida é ignorada', dividirModelo(modelo, { [G]: [50, 10] }), modelo)
+conferir('GlobalId de parte é válido; id da parte no desenho', [guidValido(`${G}~p2`), guidValido(`${G}~p0`), guidValido('x'), idNoDesenho('m2#10~p2'), idNoDesenho('#11')], [true, false, false, 'm2#10', '#11'])
+
+const partes = partesNoDesenho(d.elementos)
+conferir('no desenho: a maior parte primeiro', partes, { '#10': ['#10~p2', '#10~p1'] })
+conferir('tocar passa de uma parte para a outra', [parteDoToque('#10', null, partes), parteDoToque('#10', '#10~p2', partes), parteDoToque('#10', '#10~p1', partes), parteDoToque('#11', null, partes)], ['#10~p2', '#10~p1', '#10~p2', '#11'])
+
+// O desenho só conhece #10 e #11.
+const chamadas = {}
+const falso = { pintar: (f) => { chamadas.pintar = ['#10', '#11'].map(f) }, definirVisiveis: (f) => { chamadas.vis = ['#10', '#11'].map(f) }, selecionar: (id) => { chamadas.sel = id }, enquadrar: (ids) => { chamadas.enq = ids }, foto: (id) => id, centroDe: (id) => id, fotoDoConjunto: () => null, canteiro: () => 'ok' }
+const v = envolverDesenho(falso, d.elementos)
+v.pintar((id) => id)
+v.definirVisiveis((id) => id === '#10~p1')
+v.selecionar('#10~p1')
+v.enquadrar(['#10~p1', '#10~p2', '#11'])
+conferir('o desenho recebe a peça inteira: pintura da maior parte, visível se alguma parte for', [chamadas.pintar, chamadas.vis, chamadas.sel, chamadas.enq, v.foto('#10~p2'), v.canteiro()], [['#10~p2', '#11'], [true, false], '#10', ['#10', '#11'], '#10', 'ok'])
+
+// Na camada de dados: dividir, herdar ligações, recusar com registro e desfazer.
+const dados = await import('../src/lib/dados.js')
+dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data); dados.definirObraAtual('o1')
+await dados.importarIfc(readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'), 'exemplo.ifc')
+const base = (await dados.obterModeloIfc()).data
+const laje = base.elementos.find((e) => e.tipo === 'laje' && e.volume)
+const pilar = base.elementos.find((e) => e.tipo === 'pilar' && e.volume)
+await dados.comecarOrcamentoModelo({ porTipo: true })
+await dados.salvarMedidaPeca(laje.guid, 'm³', '10')
+conferir('divisão inválida volta com o motivo', (await dados.dividirPeca(laje.guid, [60, 60])).erro, 'As partes somam 120%: precisam somar 100%.')
+conferir('divide a laje', (await dados.dividirPeca(laje.guid, [40, 60])).erro, null)
+const m2 = (await dados.obterModeloIfc()).data
+const partesLaje = m2.elementos.filter((e) => e.parte?.guidInteiro === laje.guid)
+conferir('o modelo traz as duas partes no lugar da laje', [partesLaje.length, m2.elementos.some((e) => e.guid === laje.guid), m2.elementos.length], [2, false, base.elementos.length + 1])
+const pecasApp = (await dados.obterDadosDasPecas()).data
+conferir('o volume digitado (10 m³) vai para as partes na proporção', [pecasApp[`${laje.guid}~p1`].medidas.volume, pecasApp[`${laje.guid}~p2`].medidas.volume], [4, 6])
+const orc = (await dados.obterOrcamentoModelo()).data
+conferir('as partes herdam os itens do orçamento da laje', [orc.pecas[`${laje.guid}~p1`], orc.pecas[laje.guid]], [['it-laje'], undefined])
+conferir('uma parte não se divide de novo', (await dados.dividirPeca(`${laje.guid}~p1`, [50, 50])).erro, 'Peça inválida (uma parte não se divide de novo).')
+const func = (await dados.listarFuncionarios()).data[0]
+conferir('a parte recebe medição sozinha', (await dados.registrarExecucao([`${laje.guid}~p2`], [func.id], { servico: 'Concretagem', inicio: '2026-12-01', quantidades: { [`${laje.guid}~p2`]: 6 } })).erro, null)
+conferir('com medição numa parte, desfazer é recusado', (await dados.dividirPeca(laje.guid, null)).erro, 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.')
+await dados.registrarExecucao([pilar.guid], [func.id], { servico: 'Concretagem', inicio: '2026-12-01' })
+conferir('peça com medição não se divide', (await dados.dividirPeca(pilar.guid, [50, 50])).erro, 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
+const outra = base.elementos.find((e) => e.tipo === 'viga' && e.volume)
+await dados.dividirPeca(outra.guid, [50, 50])
+conferir('desfazer volta a peça inteira com os itens', [(await dados.dividirPeca(outra.guid, null)).erro, (await dados.obterModeloIfc()).data.elementos.some((e) => e.guid === outra.guid), (await dados.obterOrcamentoModelo()).data.pecas[outra.guid]], [null, true, ['it-viga']])
+dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
+conferir('a equipe de campo não divide', (await dados.dividirPeca(outra.guid, [50, 50])).erro, 'Só o engenheiro edita os dados das peças.')
+
+console.log(`${ok}/${tot} — divisão de peças`)
+process.exit(ok === tot ? 0 : 1)

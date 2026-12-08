@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Estados, Folha, useCarregar, useAviso, Vazio } from '../components/index.jsx'
 import { MedicaoDaPeca } from '../components/medicaoPeca.jsx'
+import { envolverDesenho, parteDoToque } from '../lib/divisaoPecas.js'
 import { buscarVarios, listarExecucoes, listarFuncionarios, obterArquivoIfc, obterModeloIfc } from '../lib/dados.js'
 import { formatarData, hojeISO } from '../lib/datas.js'
 import { useObra } from '../lib/ObraContext.jsx'
@@ -60,14 +61,15 @@ function Mdo3D({ data, recarregar, usuario }) {
         corSelecao: COR_SELECAO,
         aoSelecionar: (id) => aoTocar.current?.(id),
       }))
-      .then((v) => { if (!vivo) return v.destruir(); viz.current = v; setEstado('pronto') })
+      .then((v) => { if (!vivo) return v.destruir(); viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; viz.current?.destruir(); viz.current = null }
   }, [])
 
   useEffect(() => {
-    aoTocar.current = (id) => {
-      if (!id) return setSel(null)
+    aoTocar.current = (id3d) => {
+      if (!id3d) return setSel(null)
+      const id = parteDoToque(id3d, sel, viz.current?.partes ?? {}) // peça dividida: tocar de novo passa para a outra parte
       if (!porId[id]?.guid) return avisar('Esta peça não entra na MDO: o orçamento ainda não reconhece o tipo dela.')
       setSel(id)
     }

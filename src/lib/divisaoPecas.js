@@ -1,0 +1,109 @@
+// Peça do IFC dividida em partes por porcentagem (ex.: laje concretada em duas etapas: 50/50 ou
+// 30/70). Cada parte vira uma peça do app, com GlobalId e id próprios ("<guid>~p1", "<id>~p1"),
+// o volume, a área e o comprimento na proporção e as propriedades do IFC copiadas (as quantidades
+// também na proporção). Cada parte se marca, se mede e se liga ao cronograma sozinha.
+// No 3D a peça continua inteira (o IFC é só lido): ela leva a pintura da maior parte.
+// Puras: sem React, sem banco.
+
+const SEP = '~p'
+const GUID = /^[0-9A-Za-z_$]{22}(~p[1-9])?$/
+export const MAX_PARTES = 9
+
+export const guidValido = (g) => GUID.test(String(g))
+// O id da peça no desenho 3D (a parte "#123~p2" é desenhada pela peça "#123").
+export const idNoDesenho = (id) => (id == null ? id : String(id).split(SEP)[0])
+export const guidDaPeca = (guid) => String(guid).split(SEP)[0]
+
+// pcts: [50, 50] → null se valer, senão o motivo.
+export function validarDivisao(pcts) {
+  if (!Array.isArray(pcts) || pcts.length < 2) return 'Divida em pelo menos 2 partes.'
+  if (pcts.length > MAX_PARTES) return `No máximo ${MAX_PARTES} partes.`
+  if (pcts.some((p) => typeof p !== 'number' || !Number.isFinite(p) || p <= 0)) return 'Cada parte precisa de uma porcentagem maior que zero.'
+  const soma = pcts.reduce((s, p) => s + p, 0)
+  if (Math.abs(soma - 100) > 0.01) return `As partes somam ${Math.round(soma * 100) / 100}%: precisam somar 100%.`
+  return null
+}
+
+// "30 / 70" ou "33,3; 66,7" → [30, 70]. Vírgula é a casa decimal; as partes se separam por / ; ou espaço.
+export function lerPartes(texto) {
+  const pedacos = String(texto ?? '').split(/[/;\s]+/).map((x) => x.replace('%', '').trim()).filter(Boolean)
+  return pedacos.map((x) => (/^\d+([.,]\d+)?$/.test(x) ? Number(x.replace(',', '.')) : NaN))
+}
+
+// n partes iguais que somam 100 (a última leva a sobra do arredondamento): 3 → [33.33, 33.33, 33.34].
+export function partesIguais(n) {
+  const p = Math.floor(10000 / n) / 100
+  return Array.from({ length: n }, (_, i) => (i < n - 1 ? p : Math.round((100 - p * (n - 1)) * 100) / 100))
+}
+
+// O que se divide com a peça: volume, área, peso e o comprimento ao longo dela. Espessura, altura,
+// largura e perímetro ficam como estão (metade de uma laje tem a mesma espessura).
+const SE_DIVIDE = (q) => q.unidade === 'm³' || q.unidade === 'm²' || q.unidade === 'kg' || (q.unidade === 'm' && /^(net|gross)?length$|^comprimento/i.test(q.nome))
+const proporcao = (v, f) => (typeof v === 'number' ? Math.round(v * f * 1e6) / 1e6 : v)
+
+// modelo: o do lerIfc/juntarModelos; divisoes: { guid: [pct, ...] }. Devolve um modelo novo com cada
+// peça dividida trocada pelas partes (a peça inteira sai, para não contar duas vezes).
+export function dividirModelo(modelo, divisoes) {
+  if (!modelo) return modelo
+  const validas = Object.entries(divisoes ?? {}).filter(([, pcts]) => !validarDivisao(pcts))
+  if (!validas.length) return modelo
+  const porGuid = Object.fromEntries(validas)
+  const parametros = { ...modelo.parametros }
+  const elementos = modelo.elementos.flatMap((e) => {
+    const pcts = e.guid && porGuid[e.guid]
+    if (!pcts) return [e]
+    const ficha = modelo.parametros?.[e.id]
+    return pcts.map((pct, i) => {
+      const n = i + 1
+      const f = pct / 100
+      const id = `${e.id}${SEP}${n}`
+      if (ficha) {
+        parametros[id] = {
+          ...ficha,
+          atributos: [...ficha.atributos.map((a) => (a.nome === 'GlobalId' ? { ...a, valor: `${e.guid}${SEP}${n}` } : a)), { nome: 'Parte', valor: `${n} de ${pcts.length} (${pct}% da peça ${e.guid})` }],
+          conjuntos: ficha.conjuntos.map((c) => (c.origem === 'quantidades' ? { ...c, itens: c.itens.map((q) => (SE_DIVIDE(q) ? { ...q, valor: proporcao(q.valor, f) } : q)) } : c)),
+        }
+      }
+      return {
+        ...e, id, guid: `${e.guid}${SEP}${n}`, nome: `${e.nome || 'Peça'} · parte ${n}/${pcts.length} (${pct}%)`,
+        volume: proporcao(e.volume, f), area: proporcao(e.area, f), comprimento: proporcao(e.comprimento, f),
+        parte: { n, de: pcts.length, pct, guidInteiro: e.guid, idInteiro: e.id },
+      }
+    })
+  })
+  return { ...modelo, elementos, parametros }
+}
+
+// Partes de cada peça do desenho: { idDoDesenho: [idDaParte...] } (a maior primeiro).
+export function partesNoDesenho(elementos) {
+  const m = {}
+  for (const e of elementos) if (e.parte) (m[e.parte.idInteiro] ??= []).push(e)
+  for (const k of Object.keys(m)) m[k] = m[k].sort((a, b) => b.parte.pct - a.parte.pct || a.parte.n - b.parte.n).map((e) => e.id)
+  return m
+}
+
+// Toque no 3D numa peça dividida: a primeira parte; tocar de novo passa para a próxima.
+export function parteDoToque(id3d, atual, partes) {
+  const lista = partes[id3d]
+  if (!lista) return id3d
+  const i = lista.indexOf(atual)
+  return lista[(i + 1) % lista.length]
+}
+
+// O visualizador conhece só as peças do IFC. Este envoltório traduz: a parte vira a peça do desenho
+// e a pintura/visibilidade da peça dividida vem da maior parte (visível se alguma parte for).
+export function envolverDesenho(v, elementos) {
+  const partes = partesNoDesenho(elementos)
+  const principal = (id) => partes[id]?.[0] ?? id
+  return {
+    ...v,
+    partes,
+    pintar: (estiloDe) => v.pintar((id) => estiloDe(principal(id))),
+    definirVisiveis: (visivel) => v.definirVisiveis((id) => (partes[id] ? partes[id].some(visivel) : visivel(id))),
+    fotoDoConjunto: (visivel, estiloDe) => v.fotoDoConjunto((id) => (partes[id] ? partes[id].some(visivel) : visivel(id)), (id) => estiloDe(principal(id))),
+    selecionar: (id) => v.selecionar(idNoDesenho(id)),
+    foto: (id) => v.foto(idNoDesenho(id)),
+    centroDe: (id) => v.centroDe(idNoDesenho(id)),
+    enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(idNoDesenho))] : ids),
+  }
+}

@@ -6,6 +6,7 @@ import { criarMock } from './mockData.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
+import { dividirModelo, guidDaPeca, guidValido, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
@@ -193,6 +194,21 @@ function modeloDaObra(obra = obraAtualId) {
   if (!lista?.length) return null
   return (juntados[obra] ??= congelar(juntarModelos(lista)))
 }
+// O modelo que as telas e as contas usam: o do IFC com as peças divididas trocadas pelas partes
+// (divisaoPecas.js). Refeito só quando o IFC ou alguma divisão muda. O que sobe como 'ifcs' é o de cima.
+const comPartes = {}
+const divisoesDaObra = (obra) => Object.fromEntries(Object.entries(pecasDoApp[obra] ?? {}).filter(([, p]) => p.partes).map(([g, p]) => [g, p.partes]))
+function modeloComPartes(obra = obraAtualId) {
+  const base = modeloDaObra(obra)
+  if (!base) return null
+  const divisoes = divisoesDaObra(obra)
+  const chave = JSON.stringify(divisoes)
+  const c = comPartes[obra]
+  if (c?.base === base && c.chave === chave) return c.modelo
+  const modelo = congelar(dividirModelo(base, divisoes))
+  comPartes[obra] = { base, chave, modelo }
+  return modelo
+}
 
 function exigirValores() {
   return exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_valores') ? null : 'Só o engenheiro vê o orçamento.')
@@ -316,7 +332,7 @@ export async function carregarIfcExemplo() {
 export function obterModeloIfc() {
   const erro = exigirValores()
   if (erro) return falha(erro)
-  return ok(modeloDaObra())
+  return ok(modeloComPartes())
 }
 
 // Os textos dos IFCs (podem ter dezenas de MB), sem cópia, cada um com o prefixo dos ids das
@@ -829,7 +845,7 @@ export function ligarPecas(pares) {
   if (!Array.isArray(pares) || !pares.length) return falha('Escolha as peças.')
   const validas = new Set(c.projeto.tarefas.filter((x) => !x.resumo).map((x) => x.uid))
   for (const { guid, uids } of pares) {
-    if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+    if (!guidValido(guid)) return falha('Peça inválida.')
     if (uids !== null && (!Array.isArray(uids) || uids.some((u) => !validas.has(u)))) return falha('Tarefa não encontrada no cronograma.')
   }
   for (const { guid, uids } of pares) {
@@ -877,10 +893,10 @@ export function salvarTarefa(uid, dados, { guids = [] } = {}) {
     if (uid) c.projeto = editarTarefa(c.projeto, uid, dados)
     else ({ projeto: c.projeto, uid: tarefaUid } = criarTarefa(c.projeto, dados))
     if (guids.length) {
-      const modelo = modeloDaObra()
+      const modelo = modeloComPartes()
       const ligacoes = modelo ? ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas) : []
       for (const guid of guids) {
-        if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+        if (!guidValido(guid)) return falha('Peça inválida.')
         const id = modelo?.elementos.find((e) => e.guid === guid)?.id
         const atuais = id ? tarefasDaPeca(ligacoes, id) : (c.pecas[guid] ?? [])
         c.pecas[guid] = [...new Set([...atuais, tarefaUid])]
@@ -900,7 +916,7 @@ export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
   const erro = exigirCronograma()
   if (erro) return falha(erro)
   // Lista vazia vale: cria a tarefa e o engenheiro escolhe as peças tocando no 3D.
-  if (!Array.isArray(guids) || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (!Array.isArray(guids) || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const invalidos = validarTarefa({ nome, inicio, fim, pct: 0 })
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
   if (!cronogramas[obraAtualId]) {
@@ -911,7 +927,7 @@ export function agendarPecas(guids, { grupo = null, nome, inicio, fim }) {
   try {
     const r = agendarTarefa(c.projeto, { grupo, nome, inicio, fim })
     c.projeto = r.projeto
-    const modelo = modeloDaObra()
+    const modelo = modeloComPartes()
     const ligacoes = modelo ? ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas) : []
     for (const guid of guids) {
       const id = modelo?.elementos.find((e) => e.guid === guid)?.id
@@ -994,7 +1010,7 @@ export function registrarExecucao(guids, funcionarioIds, { servico, inicio, fim 
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
-  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const ativos = daObra(banco.funcionarios).filter((f) => f.ativo)
   const daObraIds = new Set(ativos.map((f) => f.id))
   if (!Array.isArray(funcionarioIds) || funcionarioIds.some((id) => !daObraIds.has(id))) return falha('Funcionário não encontrado nesta obra.')
@@ -1037,7 +1053,7 @@ export function marcarExecucaoPeca(guids, { inicio, fim = null, manterInicio = f
   if (!USAR_MOCK) return semBanco()
   const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'acompanhar_obra') ? null : 'Só o engenheiro e a equipe de campo marcam o andamento da obra.')
   if (erro) return falha(erro)
-  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const daObra = (execucaoObra[obraAtualId] ??= {})
   if (manterInicio) {
     if (fim && !/^\d{4}-\d{2}-\d{2}$/.test(fim)) return falha('Data de término inválida.')
@@ -1079,7 +1095,7 @@ async function depoisDeMarcar(promessa, guids) {
 
 async function pctPelasMarcas(obra, guids, r) {
   const c = cronogramas[obra]
-  const modelo = modeloDaObra(obra)
+  const modelo = modeloComPartes(obra)
   if (!c || !modelo) return r
   const ligacoes = ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas)
   const alvo = new Set(modelo.elementos.filter((e) => guids.includes(e.guid)).map((e) => e.id))
@@ -1125,7 +1141,7 @@ export function salvarCaminhao(guid, { id, data, chegada, saida, slump }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
-  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!guidValido(guid)) return falha('Peça inválida.')
   const campos = { data, chegada, saida: saida || null, slump }
   const invalido = validarCaminhao(campos)
   if (invalido) return falha(invalido)
@@ -1218,7 +1234,7 @@ export function comecarOrcamentoModelo({ porTipo = false } = {}) {
   if (erro) return falha(erro)
   if (orcamentosModelo[obraAtualId]) return falha('Esta obra já tem um orçamento pelo modelo.')
   if (porTipo && !modeloDaObra()) return falha('Carregue o IFC antes.')
-  orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modeloDaObra().elementos) : { itens: [], pecas: {} }
+  orcamentosModelo[obraAtualId] = porTipo ? itensPorTipo(modeloComPartes().elementos) : { itens: [], pecas: {} }
   return salvo('orcamento_modelo', copia(orcamentosModelo[obraAtualId]))
 }
 
@@ -1232,7 +1248,7 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
   const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
   const invalidos = validarItem(dados)
   if (Object.keys(invalidos).length) return falha(Object.values(invalidos)[0])
-  if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const { material, maoDeObra } = precosDoItem(dados)
   const avulsa = String(dados.quantidadeAvulsa ?? '').trim() === '' ? 0 : lerPreco(dados.quantidadeAvulsa)
   const limpo = { codigo: String(dados.codigo ?? '').trim(), descricao: dados.descricao.trim(), unidade: dados.unidade, material, maoDeObra, quantidadeAvulsa: avulsa }
@@ -1266,7 +1282,7 @@ export function importarPlanilhaOrcamento(itens, { ligacoes = {} } = {}) {
     if (Object.keys(invalidos).length) return falha(`${it.descricao || 'Item sem descrição'}: ${Object.values(invalidos)[0]}`)
   }
   const guids = Object.values(ligacoes).flat()
-  if (guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
   let criados = 0
   let atualizados = 0
@@ -1290,7 +1306,7 @@ export function adicionarItemAsPecas(itemId, guids) {
   if (erro) return falha(erro)
   const o = orcamentosModelo[obraAtualId]
   if (!o || !itemDaObra(itemId)) return falha('Item não encontrado no orçamento.')
-  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !/^[0-9A-Za-z_$]{22}$/.test(String(g)))) return falha('Peça inválida.')
+  if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), itemId])]
   return salvo('orcamento_modelo', copia(o))
 }
@@ -1313,7 +1329,7 @@ export function ligarPecaOrcamento(guid, itemIds) {
   if (erro) return falha(erro)
   const o = orcamentosModelo[obraAtualId]
   if (!o) return falha('Comece o orçamento pelo modelo antes.')
-  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!guidValido(guid)) return falha('Peça inválida.')
   if (!Array.isArray(itemIds) || itemIds.some((id) => !itemDaObra(id))) return falha('Item não encontrado no orçamento.')
   o.pecas[guid] = [...new Set(itemIds)]
   return salvo('orcamento_modelo', copia(o))
@@ -1330,7 +1346,7 @@ function mexerNaPeca(guid, mudar) {
   const daObra = (pecasDoApp[obraAtualId] ??= {})
   const p = daObra[guid] ?? { parametros: {}, medidas: {} }
   mudar(p)
-  if (Object.keys(p.parametros).length || Object.keys(p.medidas).length) daObra[guid] = p
+  if (Object.keys(p.parametros).length || Object.keys(p.medidas).length || p.partes) daObra[guid] = p
   else delete daObra[guid]
   return salvo('pecas_app', copia(daObra))
 }
@@ -1348,7 +1364,7 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirEdicaoPeca()
   if (erro) return falha(erro)
-  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!guidValido(guid)) return falha('Peça inválida.')
   if (!String(conjunto ?? '').trim()) return falha('Parâmetro inválido.')
   const invalido = validarParametro({ nome, valor })
   if (invalido) return falha(invalido)
@@ -1358,11 +1374,69 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
 
 // Medida da peça digitada à mão (volume para m³, área para m², comprimento para m), por cima
 // da do IFC; vale no orçamento. Valor vazio volta para a do IFC.
+// Divide a peça em partes por porcentagem ([50, 50], [30, 70]…); null desfaz. Cada parte herda as
+// tarefas e os itens do orçamento da peça e a medida digitada nela, na proporção. Não divide peça que
+// já tem execução, medição ou concreto lançado (o registro ficaria sem dono), nem desfaz se as partes têm.
+export async function dividirPeca(guid, pcts) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirEdicaoPeca()
+  if (erro) return falha(erro)
+  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida (uma parte não se divide de novo).')
+  const obra = obraAtualId
+  if (!modeloDaObra(obra)?.elementos.some((e) => e.guid === guid)) return falha('Peça não encontrada no IFC.')
+  const atual = pecasDoApp[obra]?.[guid]?.partes ?? null
+  if (pcts != null) {
+    const invalido = validarDivisao(pcts)
+    if (invalido) return falha(invalido)
+  } else if (!atual) return ok(null)
+  const daPeca = (g) => g === guid || guidDaPeca(g) === guid
+  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid))
+  if (comRegistro) return falha(atual ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.' : 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
+  const partesAntes = atual ? atual.map((_, i) => `${guid}~p${i + 1}`) : []
+  const partesNovas = (pcts ?? []).map((_, i) => `${guid}~p${i + 1}`)
+  const daObra = (pecasDoApp[obra] ??= {})
+  const inteira = daObra[guid] ?? { parametros: {}, medidas: {} }
+  const medidasBase = atual ? daObra[partesAntes[0]]?.medidasInteira ?? {} : inteira.medidas ?? {}
+  // Ligações: as das partes (ou da peça inteira) passam para a nova forma da peça.
+  const herdar = (mapa) => {
+    if (!mapa) return false
+    const antes = atual ? [...new Set(partesAntes.flatMap((g) => mapa[g] ?? []))] : mapa[guid]
+    for (const g of partesAntes) delete mapa[g]
+    if (antes == null) return false
+    if (pcts) { for (const g of partesNovas) mapa[g] = [...antes]; delete mapa[guid] } else mapa[guid] = antes
+    return true
+  }
+  const c = cronogramas[obra]
+  const o = orcamentosModelo[obra]
+  const mudouCrono = herdar(c?.pecas)
+  const mudouOrc = herdar(o?.pecas)
+  for (const g of partesAntes) delete daObra[g]
+  if (pcts) {
+    inteira.partes = pcts
+    pcts.forEach((pct, i) => {
+      const medidas = Object.fromEntries(Object.entries(medidasBase).map(([m, v]) => [m, Math.round(v * pct / 100 * 1e6) / 1e6]))
+      if (Object.keys(medidas).length) daObra[partesNovas[i]] = { parametros: {}, medidas, medidasInteira: medidasBase }
+    })
+    inteira.medidas = {}
+  } else {
+    delete inteira.partes
+    inteira.medidas = { ...medidasBase }
+  }
+  if (Object.keys(inteira.parametros).length || Object.keys(inteira.medidas).length || inteira.partes) daObra[guid] = inteira
+  else delete daObra[guid]
+  // A divisão sobe primeiro: se a rede cair depois, as partes existem e a ligação pelo nome continua valendo.
+  const r = await salvo('pecas_app', copia(daObra), obra)
+  if (r.erro) return r
+  if (mudouCrono) { const rc = await salvo('cronograma', copia(c), obra); if (rc.erro) return { ...rc, erro: `A divisão foi salva, mas as tarefas não passaram para as partes: ${rc.erro}` } }
+  if (mudouOrc) { const ro = await salvo('orcamento_modelo', copia(o), obra); if (ro.erro) return { ...ro, erro: `A divisão foi salva, mas os itens do orçamento não passaram para as partes: ${ro.erro}` } }
+  return r
+}
+
 export function salvarMedidaPeca(guid, unidade, valor) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirEdicaoPeca()
   if (erro) return falha(erro)
-  if (!/^[0-9A-Za-z_$]{22}$/.test(String(guid))) return falha('Peça inválida.')
+  if (!guidValido(guid)) return falha('Peça inválida.')
   const m = medidaDaUnidade(unidade)
   if (!m) return falha('Essa unidade não tem medida no modelo.')
   const vazio = String(valor ?? '').trim() === ''

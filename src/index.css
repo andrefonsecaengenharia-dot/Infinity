@@ -684,6 +684,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-modo { display: flex; align-items: center; gap: 6px; padding: 6px 12px 0; font-size: 12px; color: var(--tinta-2); }
 .gat-modo button { min-height: 30px; padding: 0 10px; border: 1px solid var(--linha); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--tinta-2); }
 .gat-modo button[aria-pressed=true] { border-color: var(--destaque); color: var(--destaque); background: rgba(46, 230, 104, .08); }
+.gat-critico-nota { margin: 6px 12px 0; font-size: 12px; color: var(--tinta-2); }
+.gat-critico-nota b { color: #FF5A52; }
+.gat-linha.gat-fora { opacity: .4; }
+.gat-linha.gat-critica .gat-barra { outline: 2px solid #FF5A52; outline-offset: 1px; }
+.gat-tag-critica { font-style: normal; font-size: 10px; font-weight: 700; color: #FF5A52; border: 1px solid #FF5A52; border-radius: 4px; padding: 0 4px; margin-right: 6px; text-transform: uppercase; }
 
 /* Tela do 4D-5D (02/12, pedido do dono): o 3D na largura toda; embaixo dele a faixa de ambientes
    (Execução %, Cronograma, Medição…) e, depois, o conteúdo do ambiente, também na largura toda. */

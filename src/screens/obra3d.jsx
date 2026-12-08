@@ -6,6 +6,7 @@ import {
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
+import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -254,6 +255,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       linhasLancamento: linhasDoLancamento(data.modelo.elementos, data.execucaoObra ?? [], Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas]))),
       pendencias: projeto ? pendenciasDaLigacao(projeto, ligacoes, data.modelo) : null,
       ligadas: new Set(ligacoes.flatMap((l) => l.pecas)),
+      // Caminho crítico (folga zero, como o MS Project) e as peças das tarefas críticas, para o 3D.
+      critico: projeto ? (() => {
+        const c = caminhoCritico(projeto.tarefas)
+        return { ...c, pecas: new Set(ligacoes.filter((l) => c.criticas.has(l.uid)).flatMap((l) => l.pecas)) }
+      })() : null,
       // O Cronograma mostra só o que foi marcado como executado (o % do arquivo não conta).
       projetoMarcado: projeto ? projetoPeloMarcado(projeto, { ligacoes, feita: (id) => Boolean(fimReal[id]), pesoDe: (id) => custoPeca?.[id] ?? 0 }) : null,
       execCron: projeto ? (() => {
@@ -267,7 +273,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }, [data, hoje])
   const {
     orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado, critico,
   } = base
   const execPorGuid = base.execPorGuid
   const mesAtual = hoje.slice(0, 7)
@@ -492,6 +498,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' ? (fimReal[id] && fimReal[id] <= hoje ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
+      : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'critico' ? (!critico?.pecas.has(id) ? { cor: '#55625B', opacidade: 0.1 } // caminho crítico: as peças das tarefas críticas; feitas em verde
+        : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: CORES_4D.atrasada, opacidade: 1 })
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
         : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 1 } // toda peça da obra ainda não executada fica vermelha (sólida: milhares de peças transparentes pesam para desenhar)
@@ -650,7 +658,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           mudarDia={(d) => { setTocandoAtiv(false); setPinturaCrono('plano'); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)}
           pintura={pinturaCrono} mudarPintura={(p) => { setTocandoAtiv(false); setPinturaCrono(p) }}
           todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)}
-          andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execCron?.obra ?? null} />
+          andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execCron?.obra ?? null} critico={critico} />
       )}
 
       {painel && (
@@ -2855,7 +2863,9 @@ function AbaExecucao({ obra, pecas }) {
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
 // A barra de cada tarefa mostra a evolução: a parte executada (o "% feito" do cronograma, que sobe
 // quando as peças são marcadas como concluídas) em verde e o que falta em vermelho.
-function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, obra }) {
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, obra, critico = null }) {
+  const verCritico = pintura === 'critico' && critico
+  const nCriticas = verCritico ? g.linhas.filter((x) => critico.criticas.has(x.uid)).length : 0
   const pct = (x) => `${Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
   const pos = posicaoNaRegua(g, dia)
   const indice = diasEntre(g.inicio, dia)
@@ -2884,7 +2894,9 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
         <span>3D:</span>
         <button aria-pressed={pintura === 'executado'} onClick={() => mudarPintura('executado')}>Executado</button>
         <button aria-pressed={pintura === 'plano'} onClick={() => mudarPintura('plano')}>Planejado na data</button>
+        {critico && <button aria-pressed={pintura === 'critico'} onClick={() => mudarPintura('critico')}>Caminho crítico</button>}
       </div>
+      {verCritico && <p className="gat-critico-nota"><b>{nCriticas} {nCriticas === 1 ? 'tarefa' : 'tarefas'} no caminho crítico</b> (em vermelho, contorno forte): folga zero, qualquer dia de atraso nelas atrasa o fim da obra. No 3D, as peças delas: vermelho por fazer, verde feito. Conta pelas predecessoras do cronograma, em dias úteis.{critico.semVinculos && <b> Este cronograma não tem predecessoras: no Project, ligue as tarefas (coluna Predecessoras) e carregue o XML de novo para ver o caminho crítico de verdade.</b>}</p>}
       {obra && (
         <div className="gat-acumulado" aria-label="Acumulado da obra">
           <span><b style={{ color: CORES_4D.concluida }}>{pct(obra.pelasTarefas)}</b> executado</span>
@@ -2899,8 +2911,8 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
           const feito = Math.min(100, Math.max(0, x.pct))
           const andando = Math.min(100 - feito, andamentoDe[x.uid] ?? 0)
           return (
-            <button key={x.uid} className="gat-linha" aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
-              <span className="gat-nome">{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
+            <button key={x.uid} className={`gat-linha${verCritico ? (critico.criticas.has(x.uid) ? ' gat-critica' : ' gat-fora') : ''}`} aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
+              <span className="gat-nome">{verCritico && critico.criticas.has(x.uid) && <i className="gat-tag-critica">crítica</i>}{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
               <span className="gat-faixa">
                 <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_4D.atrasada }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>
                   <span className="gat-feito" style={{ width: `${feito}%`, background: CORES_4D.concluida }} />

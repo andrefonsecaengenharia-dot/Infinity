@@ -1,5 +1,5 @@
 // Execução da obra pelo % concluído do próprio cronograma.
-import { execucaoPeloCronograma, pctDasTarefasPelasPecas } from '../src/lib/execucaoCronograma.js'
+import { execucaoPeloCronograma, pctDasTarefasPelasPecas, projetoPeloMarcado } from '../src/lib/execucaoCronograma.js'
 
 let ok = 0
 let tot = 0
@@ -57,6 +57,19 @@ conferir('% por peça sem custo', pctDasTarefasPelasPecas({ ligacoes: [{ uid: 2,
 conferir('peça sem custo vale a média das outras (não zero)', pctDasTarefasPelasPecas({ ligacoes: [{ uid: 2, pecas: ['a', 'x', 'y'] }], uids: [2], feita: (id) => id !== 'a', pesoDe: (id) => (id === 'a' ? 30 : 0) }), { 2: 67 })
 conferir('99% enquanto falta uma peça barata', pctDasTarefasPelasPecas({ ligacoes: [{ uid: 2, pecas: ['a', 'b'] }], uids: [2], feita: (id) => id === 'a', pesoDe: (id) => (id === 'a' ? 999 : 1) }), { 2: 99 })
 conferir('tarefa sem peça fica de fora', pctDasTarefasPelasPecas({ ligacoes: [], uids: [9], feita: () => true }), {})
+
+// Só o marcado (pedido do dono, 07/12): o "% concluída" do arquivo não conta.
+const lig = [{ uid: 2, pecas: ['a', 'b', 'c', 'd'] }, { uid: 3, pecas: ['l1', 'l2'] }]
+const nada = execucaoPeloCronograma({ tarefas, ligacoes: lig, soMarcadas: true })
+conferir('nada marcado: nada executado, mesmo com 50% e 100% no arquivo', [nada.executadas.size, nada.obra.pelasTarefas, nada.tarefas.map((t) => t.pct)], [0, 0, [0, 0, 0]])
+const uma = execucaoPeloCronograma({ tarefas, ligacoes: lig, soMarcadas: true, feita: (id) => id === 'c' })
+conferir('uma peça marcada: só ela feita, sem arredondar para outra', [[...uma.executadas], uma.tarefas[0].pct, uma.tarefas[0].feitas], [['c'], 25, 1])
+const pm = projetoPeloMarcado({ tarefas: [
+  { uid: 1, nome: 'Estrutura', estrutura: '1', resumo: true, inicio: '2026-11-01', fim: '2026-11-20', pct: 40 },
+  { uid: 2, nome: 'Pilares', estrutura: '1.1', inicio: '2026-11-01', fim: '2026-11-10', pct: 50 },
+  { uid: 3, nome: 'Lajes', estrutura: '1.2', inicio: '2026-11-11', fim: '2026-11-20', pct: 80 },
+] }, { ligacoes: lig, feita: (id) => ['a', 'b', 'c', 'd'].includes(id) })
+conferir('cronograma pelo marcado: pilares todos marcados 100, lajes 0, resumo pelas filhas', pm.tarefas.map((t) => t.pct), [50, 100, 0])
 
 console.log(`${ok}/${tot} — execução pelo cronograma`)
 process.exit(ok === tot ? 0 : 1)

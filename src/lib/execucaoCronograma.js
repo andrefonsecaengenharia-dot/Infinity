@@ -3,6 +3,7 @@
 // peça por peça. Dentro de cada tarefa, as peças contam como feitas na ordem da obra (andar mais
 // baixo primeiro) até o % da tarefa. Puras: sem React, sem 3D, sem banco.
 import { diaNum, emOrdemDeObra } from './simulacao.js'
+import { recalcularResumos } from './cronogramaEdicao.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 const um = (x) => Math.round(x * 10) / 10
@@ -21,9 +22,11 @@ function pesosDasPecas(ids, pesoDe) {
 // da peça; pesoDe(id): custo da peça (0 sem orçamento: aí conta por peça); andarDe(id): id do andar;
 // feita(id): peça com término marcado na obra (entra primeiro na conta da tarefa, antes da ordem);
 // andamento(id): peça começada na obra (início marcado) e ainda sem término.
+// soMarcadas: só as peças com término marcado contam como feitas (o % de cada tarefa vem delas,
+// pesado pelo custo; o "% concluída" do arquivo é ignorado). Pedido do dono, 07/12.
 // → { obra: { pelasTarefas, faltaTarefas, pelasPecas, andamentoPecas, faltaPecas, base, valorTotal, valorFeito },
 //     tarefas: [{ …, pct, pctAndamento, falta }], porAndar: [...], executadas: Set, emAndamento: Set }
-export function execucaoPeloCronograma({ tarefas, ligacoes, elevacaoDe = () => 0, pesoDe = () => 0, andarDe = () => null, feita = () => false, andamento = () => false }) {
+export function execucaoPeloCronograma({ tarefas, ligacoes, elevacaoDe = () => 0, pesoDe = () => 0, andarDe = () => null, feita = () => false, andamento = () => false, soMarcadas = false }) {
   const folhas = tarefas.filter((t) => !t.resumo && DATA.test(t.inicio ?? '') && DATA.test(t.fim ?? ''))
   const pecasDe = {}
   for (const l of ligacoes) pecasDe[l.uid] = [...(pecasDe[l.uid] ?? []), ...l.pecas]
@@ -32,10 +35,10 @@ export function execucaoPeloCronograma({ tarefas, ligacoes, elevacaoDe = () => 0
   let somaDur = 0
   let somaFeito = 0
   const linhas = folhas.map((t) => {
-    const pct = Math.min(100, Math.max(0, Number(t.pct) || 0))
     const ordem = emOrdemDeObra([...new Set(pecasDe[t.uid] ?? [])], elevacaoDe)
     const ids = [...ordem.filter(feita), ...ordem.filter((id) => !feita(id))] // as marcadas na obra contam primeiro
-    const feitas = Math.round((ids.length * pct) / 100)
+    const pct = soMarcadas ? (pctDasTarefasPelasPecas({ ligacoes, uids: [t.uid], feita, pesoDe })[t.uid] ?? 0) : Math.min(100, Math.max(0, Number(t.pct) || 0))
+    const feitas = soMarcadas ? ids.filter(feita).length : Math.round((ids.length * pct) / 100)
     ids.slice(0, feitas).forEach((id) => executadas.add(id))
     const comecadas = ids.slice(feitas).filter(andamento) // começadas na obra e ainda não contadas como feitas
     comecadas.forEach((id) => emAndamento.add(id))
@@ -98,4 +101,11 @@ export function pctDasTarefasPelasPecas({ ligacoes, uids, feita, pesoDe = () => 
     r[uid] = feitas.length === ids.length ? 100 : Math.min(99, pct) // 100% só com todas feitas
   }
   return r
+}
+
+// O cronograma como a obra marcou: o % de cada tarefa vem só das peças com término marcado
+// (tarefa sem peça marcada fica 0; o "% concluída" do arquivo não conta) e os resumos, das filhas.
+export function projetoPeloMarcado(projeto, { ligacoes, feita, pesoDe = () => 0 }) {
+  const pct = pctDasTarefasPelasPecas({ ligacoes, uids: projeto.tarefas.filter((t) => !t.resumo).map((t) => t.uid), feita, pesoDe })
+  return recalcularResumos({ ...projeto, tarefas: projeto.tarefas.map((t) => (t.resumo ? t : { ...t, pct: pct[t.uid] ?? 0 })) })
 }

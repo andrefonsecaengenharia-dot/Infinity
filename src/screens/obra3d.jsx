@@ -5,7 +5,7 @@ import {
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
 } from '../lib/dados.js'
-import { execucaoPeloCronograma } from '../lib/execucaoCronograma.js'
+import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -254,9 +254,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       linhasLancamento: linhasDoLancamento(data.modelo.elementos, data.execucaoObra ?? [], Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas]))),
       pendencias: projeto ? pendenciasDaLigacao(projeto, ligacoes, data.modelo) : null,
       ligadas: new Set(ligacoes.flatMap((l) => l.pecas)),
+      // O Cronograma mostra só o que foi marcado como executado (o % do arquivo não conta).
+      projetoMarcado: projeto ? projetoPeloMarcado(projeto, { ligacoes, feita: (id) => Boolean(fimReal[id]), pesoDe: (id) => custoPeca?.[id] ?? 0 }) : null,
       execCron: projeto ? (() => {
         const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
-        return execucaoPeloCronograma({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]), andamento: (id) => Boolean(inicioReal[id]) && !fimReal[id] })
+        return execucaoPeloCronograma({ soMarcadas: true, tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]), andamento: (id) => Boolean(inicioReal[id]) && !fimReal[id] })
       })() : null,
       curva: projeto ? curvaS({ semanas, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, fimReal, hoje }) : null,
       // Executado × projetado até hoje, da obra e de cada tarefa (muda na hora em que se marca uma peça).
@@ -265,7 +267,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }, [data, hoje])
   const {
     orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento, execCron,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado,
   } = base
   const execPorGuid = base.execPorGuid
   const mesAtual = hoje.slice(0, 7)
@@ -454,7 +456,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   const uidDaPeca = naCrono && sel ? tarefasDaPeca(ligacoes, sel.id)[0] ?? null : null
   const uidAtivo = naCrono ? uidAtiv ?? uidDaPeca : null
   const todasAtiv = verTodas || uidDaPeca == null // sem peça tocada (ou peça sem tarefa): o cronograma inteiro
-  const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: projeto.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projeto])
+  const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: projetoMarcado.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projetoMarcado])
   const diaAtiv = ganttAtiv ? (dataAtiv && dataAtiv >= ganttAtiv.inicio && dataAtiv <= ganttAtiv.fim ? dataAtiv : hoje < ganttAtiv.inicio ? ganttAtiv.inicio : hoje > ganttAtiv.fim ? ganttAtiv.fim : hoje) : null
   const tarefaDaPecaAtiv = useMemo(() => {
     if (!ganttAtiv) return {}
@@ -694,7 +696,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <details className="o3d-secao">
               <summary>Pelo cronograma (planejado)</summary>
               {projeto
-                ? <AbaAcompanhamentoProject projeto={projeto} base={data.cronograma.linhaDeBase} ligacoes={ligacoes} pecas={pecas} hoje={hoje} />
+                ? <AbaAcompanhamentoProject projeto={projetoMarcado} base={data.cronograma.linhaDeBase} ligacoes={ligacoes} pecas={pecas} hoje={hoje} />
                 : <AbaAcompanhamento linhas={linhas} pavimentosObra={orc.pavimentos} goto={goto} />}
             </details>
           </>
@@ -758,7 +760,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
               elemento, nomePav: nomePav[elemento.pavimentoId], planejado: pecas[elemento.id] ?? null, inicioReal: inicioReal[elemento.id] ?? null, fimReal: fimReal[elemento.id] ?? null,
               situacao: situacaoAvanco(elemento),
-              tarefas: tarefasDaPeca(ligacoes, elemento.id).map((uid) => ({ uid, nome: nomeTarefa[uid] ?? '', tarefa: projeto.tarefas.find((x) => x.uid === uid), peso: pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid, id: elemento.id }) })),
+              tarefas: tarefasDaPeca(ligacoes, elemento.id).map((uid) => ({ uid, nome: nomeTarefa[uid] ?? '', tarefa: projetoMarcado.tarefas.find((x) => x.uid === uid), peso: pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid, id: elemento.id }) })),
             } : null} execProj={execProj} hoje={hoje} tocando={tocando} simular={simular} curva={curva} projeto={projeto} custos={custos} base={data.cronograma.linhaDeBase} semanas={semanas} data={dataProj} setData={setDataEscolhida} custo={custoAteData(data.modelo.elementos, pecas, data.precos, dataProj, custoPeca)} total={orcMod?.total ?? orc.total} />
           : <AbaCronograma orc={orc} meses={meses} mes={mes} setMes={setMes} irParaArquivos={() => setAba('ifc')} />)}
       </section>

@@ -13,7 +13,7 @@ import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, so
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
-import { MedicaoDaPeca, MedicaoDeVarias } from '../components/medicaoPeca.jsx'
+import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../components/medicaoPeca.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../lib/etapasObra.js'
@@ -735,6 +735,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <ul className="o3d-contagem" style={{ marginTop: 18 }}>
               <li>Total medido (mão de obra a pagar)<b>{formatarReais(totalMedido(data.execucoes ?? []))}</b></li>
             </ul>
+            <RelatorioDaMedicao execucoes={data.execucoes ?? []} elementos={data.modelo.elementos} funcionarios={data.funcionarios ?? []} nomePav={nomePav} obra={nomeObra} avisar={carga.avisar} />
             <ResumoDaObra pct={pctObra} contagem={contagem} />
           </>
         )}

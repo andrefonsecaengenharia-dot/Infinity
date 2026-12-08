@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   equipeDasPecas, htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, porFuncao, registrosPorPeca, resumoPorFuncionario,
-  htmlMedicaoDaPeca, medicaoDeVarias, pagamentosDaEquipe, servicosDaPeca, servicosDasPecas, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
+  htmlMedicaoDaPeca, medicaoDeVarias, pagamentoPorFuncionario, pagamentosDaEquipe, servicosDaPeca, servicosDasPecas, situacaoDosServicos, situacaoMdo, textoQuantidades, totalMedido, validarProducao, valorDaMedicao, totaisDoRelatorio, validarExecucao,
 } from '../src/lib/mdo.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
@@ -89,7 +89,7 @@ conferir('totais: peças, m³ e pessoas diferentes', [totais.pecas, totais.quant
 const html = htmlRelatorioMedicao({ obra: 'Obra <teste>', de: '2026-11-01', ate: '2026-11-30', linhas, geradoEm: '28/11/2026 10:00', responsavel: 'André' })
 const comValor = linhasDoRelatorio([{ guid: laje.guid, servico: 'Concretagem', equipe: ['b'], inicio: '2026-11-05', fim: '2026-11-12', concluida: true, quantidade: 14.4, precoMO: 120.5, valor: 1735.2 }], modelo.elementos, funcionarios, nomePav, { de: '2026-11-01', ate: '2026-11-30' })
 const htmlValor = htmlRelatorioMedicao({ obra: 'X', de: '2026-11-01', ate: '2026-11-30', linhas: comValor, geradoEm: '' })
-conferir('relatório traz m³ medido, valor e total a pagar', [comValor[0].medido, comValor[0].valor, totaisDoRelatorio(comValor).valor, htmlValor.includes('14,4 m³'), htmlValor.includes('Valor a pagar (mão de obra)'), htmlValor.replace(/\s/g, ' ').includes('R$ 1.735,20')], [14.4, 1735.2, 1735.2, true, true, true])
+conferir('relatório traz m³ medido, valor e total a pagar', [comValor[0].medido, comValor[0].valor, totaisDoRelatorio(comValor).valor, htmlValor.includes('14,4 m³'), htmlValor.includes('Valor total a pagar'), htmlValor.replace(/\s/g, ' ').includes('R$ 1.735,20')], [14.4, 1735.2, 1735.2, true, true, true])
 conferir('o PDF tem cabeçalho, elementos, equipe e datas, com o texto escapado', [html.includes('Obra &lt;teste&gt;'), html.includes('Relatório de medição de mão de obra'), html.includes('Concretada'), html.includes('Ana <small>(Pedreiro)</small>'), html.includes('04/11/2026'), html.includes('A4 landscape')], [true, true, true, true, true, true])
 conferir('sem peças, o PDF avisa', htmlRelatorioMedicao({ obra: 'X', de: '2026-01-01', ate: '2026-01-31', linhas: [], geradoEm: '' }).includes('Nenhuma peça com medição neste período.'), true)
 
@@ -137,6 +137,17 @@ conferir('fundação: armação e concretagem, as duas pelo m³ do elemento', [s
 conferir('cada funcionário recebe o volume total × o preço dele', pagamentosDaEquipe(mv.volume, [{ id: 'a', nome: 'Ana', funcao: 'Pedreiro', precoM3: 50 }]).linhas.map((l) => l.valor), [100])
 const vg = (await dados.registrarExecucao([laje.guid, pilar.guid], [cad.id], { servico: 'Concretagem', inicio: '2026-11-06', quantidades: { [laje.guid]: '1,5', [pilar.guid]: '0,5' } })).data.filter((x) => [laje.guid, pilar.guid].includes(x.guid) && x.servico === 'Concretagem')
 conferir('lançar em várias: cada peça com o seu volume e o pagamento dele; a soma é o total', [vg.map((x) => x.valor).sort(), Math.round(vg.reduce((s, x) => s + x.valor, 0) * 100) / 100], [[30, 90], 120])
+// Relatório: m³ executado por serviço, total e quanto pagar a cada funcionário (pedido do dono, 08/12).
+const relL = [
+  { guid: 'g1', servico: 'Armação', medido: 2, valor: 100, pagamentos: [{ id: 'a', nome: 'Ana', funcao: 'Armador', valor: 100 }], equipe: [{ nome: 'Ana', funcao: 'Armador' }], quantidade: 2, unidade: 'm³' },
+  { guid: 'g1', servico: 'Concretagem', medido: 2, valor: 140, pagamentos: [{ id: 'a', nome: 'Ana', funcao: 'Armador', valor: 60 }, { id: 'b', nome: 'Bia', funcao: 'Pedreiro', valor: 80 }], equipe: [], quantidade: 2, unidade: 'm³' },
+  { guid: 'g2', servico: 'Concretagem', medido: 1.5, valor: 45, pagamentos: [], equipe: [], quantidade: 1.5, unidade: 'm³' },
+]
+conferir('m³ executado de cada serviço e valor total', [totaisDoRelatorio(relL).m3PorServico, totaisDoRelatorio(relL).valor], [{ 'Armação': 2, 'Concretagem': 3.5 }, 285])
+const pf = pagamentoPorFuncionario(relL)
+conferir('a pagar por funcionário (soma dos serviços) e o que não foi dividido', [pf.pessoas.map((p) => [p.nome, p.m3, p.valor]), pf.semDivisao, pf.total], [[['Ana', 4, 160], ['Bia', 2, 80]], 45, 285])
+const htmlRel = htmlRelatorioMedicao({ obra: 'X', de: '2026-12-01', ate: '2026-12-31', linhas: relL.map((l) => ({ ...l, tipo: 'Pilar', nome: 'P1', andar: 'Térreo', situacao: 'Concretada', inicio: '2026-12-01', fim: null, dias: null })), geradoEm: '' }).replace(/\s/g, ' ')
+conferir('o PDF traz m³ executado, total a pagar e a tabela por funcionário', [htmlRel.includes('m³ executado · concretagem'), htmlRel.includes('3,5 m³'), htmlRel.includes('A pagar por funcionário'), htmlRel.includes('R$ 160,00'), htmlRel.includes('R$ 285,00')], [true, true, true, true, true])
 conferir('peça estranha é recusada', (await dados.registrarExecucao(['x'], [fs1[0].id], { servico: 'Concretagem', inicio: '2026-11-02' })).erro, 'Peça inválida.')
 dados.definirObraAtual('o2')
 conferir('obra 2 não vê os funcionários da obra 1', (await dados.listarFuncionarios()).data.some((f) => f.obra_id === 'o1'), false)

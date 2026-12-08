@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
-import { FUNCOES, htmlMedicaoDaPeca, medicaoDeVarias, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, servicosDasPecas, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
+import { FUNCOES, htmlMedicaoDaPeca, htmlRelatorioMedicao, linhasDoRelatorio, medicaoDeVarias, pagamentoPorFuncionario, totaisDoRelatorio, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, servicosDasPecas, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
 import { formatarPreco } from '../lib/formato.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
 import { TIPOS } from '../lib/orcamento4d.js'
@@ -262,5 +262,49 @@ export function MedicaoDeVarias({ elementos, funcionarios, volumeDe, aoSalvar })
       <p className="sub">Salvar troca o registro anterior de {servico.toLowerCase()} destas peças.</p>
       <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : `Lançar a medição em ${med.pecas.length} ${med.pecas.length === 1 ? 'peça' : 'peças'}`}</button>
     </div>
+  )
+}
+
+// Relatório de medição do período: m³ executado, valor total a pagar e quanto pagar a cada
+// funcionário, com as peças medidas. Abre pronto para imprimir (no navegador, "Salvar como PDF").
+export function RelatorioDaMedicao({ execucoes, elementos, funcionarios, nomePav, obra, responsavel, avisar }) {
+  const hoje = hojeISO()
+  const [de, setDe] = useState(`${hoje.slice(0, 7)}-01`)
+  const [ate, setAte] = useState(hoje)
+  const [soConcluidas, setSoConcluidas] = useState(false)
+  const linhas = linhasDoRelatorio(execucoes, elementos, funcionarios, nomePav, { de, ate, soConcluidas })
+  const t = totaisDoRelatorio(linhas)
+  const pf = pagamentoPorFuncionario(linhas)
+  const m3 = Object.values(t.m3PorServico).length ? Object.entries(t.m3PorServico).map(([s, v]) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³ ${s.toLowerCase()}`).join(' · ') : '—'
+  function gerar() {
+    if (!de || !ate || ate < de) return avisar('Escolha um período válido.')
+    const janela = window.open('', '_blank')
+    if (!janela) return avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
+    janela.document.write(htmlRelatorioMedicao({ obra, de, ate, linhas, responsavel, geradoEm: new Date().toLocaleString('pt-BR') }))
+    janela.document.close()
+    setTimeout(() => { janela.focus(); janela.print() }, 400)
+  }
+  return (
+    <details className="o3d-secao" style={{ marginTop: 14 }}>
+      <summary>Relatório de medição (m³ executado e valor a pagar)</summary>
+      <div className="o3d-datas" style={{ marginTop: 10 }}>
+        <label className="gv-campo">De<input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
+        <label className="gv-campo">Até<input type="date" value={ate} min={de} onChange={(e) => setAte(e.target.value)} /></label>
+      </div>
+      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={soConcluidas} onChange={(e) => setSoConcluidas(e.target.checked)} />Só as peças concluídas</label>
+      <ul className="o3d-contagem" style={{ marginTop: 12 }}>
+        <li>Peças medidas<b>{t.pecas}</b></li>
+        <li>m³ executado<b>{m3}</b></li>
+        <li>Valor total a pagar<b>{formatarPreco(t.valor)}</b></li>
+      </ul>
+      {pf.pessoas.length > 0 && (
+        <ul className="mdo-pagamentos" aria-label="A pagar por funcionário no período">
+          {pf.pessoas.map((p) => <li key={p.nome}>{p.nome}<small>{p.funcao} · {p.m3.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³</small><b>{formatarPreco(p.valor)}</b></li>)}
+          {pf.semDivisao > 0 && <li>Equipe sem valor por pessoa<small>R$ por m³ da equipe</small><b>{formatarPreco(pf.semDivisao)}</b></li>}
+        </ul>
+      )}
+      {linhas.length === 0 && <p className="sub">Nenhuma medição lançada neste período (a data que conta é o término; sem término, o início).</p>}
+      <button className="btn largo" style={{ marginTop: 10 }} disabled={!linhas.length} onClick={gerar}>Gerar o relatório (PDF)</button>
+    </details>
   )
 }

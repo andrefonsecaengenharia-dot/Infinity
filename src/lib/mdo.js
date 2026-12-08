@@ -155,7 +155,7 @@ export function linhasDoRelatorio(execucoes, elementos, funcionarios, nomePav, {
       const q = quantidadeDoElemento(e)
       const servico = servicoDoRegistro(x, e)
       return {
-        guid: x.guid, servico, medido: x.quantidade ?? null, precoMO: x.precoMO ?? null, valor: x.valor ?? null, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
+        guid: x.guid, servico, medido: x.quantidade ?? null, precoMO: x.precoMO ?? null, valor: x.valor ?? null, pagamentos: x.pagamentos ?? [], tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'Sem nome no IFC', andar: nomePav[e.pavimentoId] ?? 'Sem andar',
         quantidade: q, unidade: TIPOS[e.tipo]?.unidade ?? 'un',
         situacao: x.concluida ? FEITO[servico] ?? 'Concluída' : 'Em execução',
         equipe: x.equipe.map((id) => porId[id]).filter(Boolean).map((f) => ({ nome: f.nome, funcao: f.funcao })),
@@ -172,7 +172,30 @@ export function totaisDoRelatorio(linhas) {
   for (const l of umaPorPeca) if (l.quantidade != null) quantidades[l.unidade] = Math.round(((quantidades[l.unidade] ?? 0) + l.quantidade) * 1000) / 1000
   const pessoas = new Set(linhas.flatMap((l) => l.equipe.map((p) => p.nome)))
   const valor = Math.round(linhas.reduce((s, l) => s + (l.valor ?? 0), 0) * 100) / 100
-  return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size, valor }
+  // m³ executado (medido na obra) de cada serviço: armação e concretagem da mesma peça contam cada uma.
+  const m3PorServico = {}
+  for (const l of linhas) if (l.medido != null) m3PorServico[l.servico] = Math.round(((m3PorServico[l.servico] ?? 0) + l.medido) * 1000) / 1000
+  return { pecas: new Set(linhas.map((l) => l.guid)).size, quantidades, pessoas: pessoas.size, valor, m3PorServico }
+}
+
+// Quanto pagar a cada funcionário no relatório: soma do m³ e do valor dos pagamentos dele (os
+// registros com R$ por m³ por pessoa). Os registros sem pagamento por pessoa (R$ por m³ da equipe)
+// vão juntos em semDivisao. → { pessoas: [{ nome, funcao, m3, valor }], semDivisao, total }
+export function pagamentoPorFuncionario(linhas) {
+  const porId = {}
+  let semDivisao = 0
+  for (const l of linhas) {
+    if (!l.pagamentos?.length) { semDivisao += l.valor ?? 0; continue }
+    for (const p of l.pagamentos) {
+      const r = (porId[p.id] ??= { nome: p.nome, funcao: p.funcao, m3: 0, valor: 0 })
+      r.m3 += l.medido ?? 0
+      r.valor += p.valor ?? 0
+    }
+  }
+  const pessoas = Object.values(porId).map((r) => ({ ...r, m3: Math.round(r.m3 * 1000) / 1000, valor: Math.round(r.valor * 100) / 100 }))
+    .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome, 'pt-BR'))
+  semDivisao = Math.round(semDivisao * 100) / 100
+  return { pessoas, semDivisao, total: Math.round((pessoas.reduce((s, p) => s + p.valor, 0) + semDivisao) * 100) / 100 }
 }
 
 const reais = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -183,6 +206,15 @@ const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
 // tarefa: Lajes · 3º Pavimento", "6 de 6 peças concluídas").
 export function htmlRelatorioMedicao({ obra, de, ate, linhas, geradoEm, responsavel, titulo = 'Relatório de medição de mão de obra', resumo = null }) {
   const t = totaisDoRelatorio(linhas)
+  const pf = pagamentoPorFuncionario(linhas)
+  const m3 = (v) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³`
+  const m3Executado = SERVICOS.filter((s) => t.m3PorServico[s] != null).map((s) => `<div>m³ executado · ${esc(s.toLowerCase())}<b>${m3(t.m3PorServico[s])}</b></div>`).join('')
+  const tabelaPessoas = pf.pessoas.length || pf.semDivisao ? `<p style="margin:14px 0 4px;font-weight:bold">A pagar por funcionário</p>
+<table><thead><tr><th>Funcionário</th><th>Função</th><th class="n">m³ executado</th><th class="n">A pagar</th></tr></thead><tbody>
+${pf.pessoas.map((p) => `<tr><td>${esc(p.nome)}</td><td>${esc(p.funcao)}</td><td class="n">${m3(p.m3)}</td><td class="n">${reais(p.valor)}</td></tr>`).join('')}
+${pf.semDivisao ? `<tr><td colspan="3">Equipe sem valor por pessoa (R$ por m³ da equipe)</td><td class="n">${reais(pf.semDivisao)}</td></tr>` : ''}
+<tr><td colspan="3"><b>Total a pagar</b></td><td class="n"><b>${reais(pf.total)}</b></td></tr></tbody></table>
+<p style="margin:14px 0 4px;font-weight:bold">Peças medidas</p>` : ''
   const corpo = linhas.map((l, i) => `<tr>
 <td>${i + 1}</td><td><b>${esc(l.tipo)}</b> · ${esc(l.servico)}<br>${esc(l.nome)}</td><td>${esc(l.andar)}</td>
 <td class="n">${l.medido != null ? `${l.medido.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} m³` : l.quantidade == null ? '—' : `${l.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${esc(l.unidade)}`}</td>
@@ -216,10 +248,11 @@ footer { margin-top: 18px; font-size: 9px; color: #555; }
 <div style="text-align:right">${esc(obra)}<br>Período: ${dataBr(de)} a ${dataBr(ate)}${resumo ? `<br>${esc(resumo)}` : ''}</div></header>
 <div class="dados">
 <div>Peças<b>${t.pecas}</b></div>
-<div>Quantidade<b>${textoQuantidades(t.quantidades)}</b></div>
+${m3Executado || `<div>Quantidade<b>${textoQuantidades(t.quantidades)}</b></div>`}
 <div>Pessoas envolvidas<b>${t.pessoas}</b></div>
-<div>Valor a pagar (mão de obra)<b>${reais(t.valor)}</b></div>
+<div>Valor total a pagar<b>${reais(t.valor)}</b></div>
 </div>
+${tabelaPessoas}
 ${linhas.length ? `<table><thead><tr><th>#</th><th>Elemento</th><th>Andar</th><th>Quantidade</th><th>Valor (MO)</th><th>Situação</th><th>Equipe</th><th>Início</th><th>Término</th><th>Dias</th></tr></thead>
 <tbody>${corpo}</tbody></table>` : '<div class="vazio">Nenhuma peça com medição neste período.</div>'}
 <div class="assinaturas"><div>${esc(responsavel ?? 'Engenheiro responsável')}</div><div>Encarregado / empreiteiro</div></div>

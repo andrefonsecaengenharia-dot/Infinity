@@ -2036,8 +2036,8 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
         </span>
       </div>
       <small className="sub" style={{ margin: 0 }}>
-        {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe}`].filter(Boolean).join(' · ')}<br />
-        {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>
+        {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
+        {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>{k.abatimentos?.length ? <> · abatimento <b>{k.abatimentos.map(fmtNum).join(' / ')} cm</b></> : null}
       </small>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
       <span className={`o3d-aceite ${ac.situacao}`}>{NOME_ACEITE[ac.situacao]}{ac.mpa != null ? ` · ${fmtNum(ac.mpa)} MPa aos ${ac.idade} dias (fck ${fck})` : ''}</span>
@@ -2048,14 +2048,19 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
 
 function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null }) {
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
-  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump) })
+  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), classeExtra: inicial?.classeExtra ?? '' })
+  const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
+  const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
+  const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
+  const classeTravada = lerClasse(conc.classe) // a do IFC (ou a da concretagem): não se troca
   const [cps, setCps] = useState(() => Object.fromEntries(IDADES_CP.map((idade) => {
     const r = inicial?.rompimentos?.find((x) => x.idade === idade)
     return [idade, [t(r?.mpa[0]), t(r?.mpa[1])]]
   })))
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
-  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump) }
+  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
+    abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null }
   const alertas = alertasDoCaminhao(dados, conc.classe)
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data)
@@ -2063,11 +2068,11 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
     const preenchidos = IDADES_CP.filter((idade) => cps[idade].some((v) => v.trim())).map((idade) => ({ idade, mpa: cps[idade].map(lerNumero) }))
     const eCp = preenchidos.map((x) => validarRompimento(x) && `${x.idade} dias: ${validarRompimento(x)}`).find(Boolean)
     if (eCp) return setErro(eCp)
-    if (!conc.id && !lerClasse(dados.classe)) return setErro('Informe a classe do concreto (ex.: C30).')
+    if (!conc.id && !lerClasse(classeTravada ?? dados.classe)) return setErro('Informe a classe do concreto (ex.: C30).')
     setErro(null)
     let concId = conc.id
     if (!concId) {
-      const p = await preparar(dados.classe)
+      const p = await preparar(classeTravada ?? dados.classe)
       if (p.erro) return setErro(p.erro)
       concId = p.id
     }
@@ -2080,19 +2085,32 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
     <div className="o3d-caminhao">
       <b>{titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
-        <label className="gv-campo">Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
+        <label className="gv-campo">1. Saída da usina<input type="time" value={k.usina} onChange={campo('usina')} /></label>
+        <label className="gv-campo">2. Placa<input value={k.placa} onChange={campo('placa')} /></label>
+        <label className="gv-campo">3. Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
+        <label className="gv-campo">4. Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
+        {classeTravada
+          ? <label className="gv-campo">5. Classe (do projeto)<input value={classeTravada} readOnly aria-readonly="true" title="A classe vem do IFC e não se troca" /></label>
+          : <label className="gv-campo">5. Classe<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
+        {extra && <label className="gv-campo">Classe acrescentada<input value={k.classeExtra} onChange={campo('classeExtra')} placeholder="C35" /></label>}
+      </div>
+      {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}
+      <div className="o3d-datas" style={{ marginTop: 6 }}>
+        <label className="gv-campo">6. Slump da nota (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="10" /></label>
+        {abat.slice(0, nAbat).map((v, i) => (
+          <label key={i} className="gv-campo">{7 + i}. {i + 1}º abatimento (cm)<input inputMode="decimal" value={v} onChange={(ev) => setAbat(abat.map((x, j) => (j === i ? ev.target.value : x)))} /></label>
+        ))}
+      </div>
+      <span>
+        {nAbat < 3 && <button className="link" onClick={() => setNAbat(nAbat + 1)}>+ {nAbat + 1}º abatimento</button>}
+        {nAbat > 1 && <button className="link" onClick={() => { setAbat(abat.map((x, j) => (j === nAbat - 1 ? '' : x))); setNAbat(nAbat - 1) }}>Tirar o {nAbat}º</button>}
+      </span>
+      <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">Volume (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
-        <label className="gv-campo">Classe da nota<input value={k.classe ?? ''} onChange={campo('classe')} placeholder={conc.classe || 'C30'} /></label>
-        <label className="gv-campo">Placa<input value={k.placa} onChange={campo('placa')} /></label>
         <label className="gv-campo">Lacre<input value={k.lacre} onChange={campo('lacre')} /></label>
         <label className="gv-campo">CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-      </div>
-      <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Saída da usina<input type="time" value={k.usina} onChange={campo('usina')} /></label>
         <label className="gv-campo">Chegada na obra<input type="time" value={k.chegada} onChange={campo('chegada')} /></label>
         <label className="gv-campo">Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
-        <label className="gv-campo">Slump / abatimento (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="10" /></label>
       </div>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {a}</p>)}
       <p className="rotulo" style={{ margin: '10px 0 0' }}>Corpos de prova (MPa) · moldados em {formatarData(conc.data)}</p>

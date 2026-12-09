@@ -19,7 +19,7 @@ conferir('concretagem sem peça ou sem classe é recusada', [
   validarConcretagem({ data: '2026-12-08', classe: 'C30', pedidoM3: 0, pecas: ['a'] }),
 ], [null, 'Escolha as peças da concretagem no 3D.', 'Informe a classe do concreto (ex.: C30).', 'Volume pedido inválido: use um número em m³, como 42,5.'])
 
-const cam = { nf: '1234', m3: 8, classe: 'C30', usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10 }
+const cam = { nf: '1234', m3: 8, classe: 'C30', usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10, abatimentos: [10] }
 conferir('caminhão válido e os erros de cada campo', [
   validarCaminhaoDoDia(cam, '2026-12-08'),
   validarCaminhaoDoDia({ ...cam, nf: ' ' }, '2026-12-08'),
@@ -58,18 +58,24 @@ conferir('concretagem sem peça volta com o motivo', (await dados.salvarConcreta
 const rc = await dados.salvarConcretagemDoDia({ data: '2026-12-08', titulo: 'Laje 3º', classe: 'c30', pedidoM3: 20, concreteira: 'Concreteira (fictícia)', pecas: [...guids, guids[0]] })
 const c1 = rc.data.find((c) => c.pecas)
 conferir('concretagem criada: classe normalizada e peça repetida uma vez só', [rc.erro, c1.classe, c1.pecas.length, c1.caminhoes], [null, 'C30', 3, []])
-const rk = await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', placa: 'abc1d23', lacre: '998', classe: 'C30', m3: 8, usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10 })
+const rk = await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', placa: 'abc1d23', lacre: '998', classe: 'C30', m3: 8, usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10, abatimentos: [10] })
 const k1 = rk.data.find((c) => c.id === c1.id).caminhoes[0]
 conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.nf, k1.placa, k1.m3], [null, '1234', 'ABC1D23', 8])
-conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10 })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
+{
+  const rc = await dados.salvarCaminhaoDoDia(c1.id, { nf: '7777', m3: 5, classe: 'C40', classeExtra: 'c35', chegada: '09:00', slump: 10, abatimentos: [10, 11] })
+  const k7 = rc.data.find((c) => c.id === c1.id).caminhoes.find((k) => k.nf === '7777')
+  conferir('a classe do caminhão fica a da concretagem (IFC); a diferente vai como classe acrescentada', [k7.classe, k7.classeExtra, k7.abatimentos], [lerClasse(c1.classe), 'C35', [10, 11]])
+  await dados.apagarRegistroConcreto(k7.id)
+}
+conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10, abatimentos: [10] })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
 const rr = await dados.registrarRompimento(k1.id, { idade: 28, mpa: [31, 32] })
 conferir('rompimento no caminhão da concretagem', rr.data.find((c) => c.id === c1.id).caminhoes[0].rompimentos.map((x) => [x.idade, x.mpa]), [[28, [31, 32]]])
 conferir('editar a concretagem mantém os caminhões', (await dados.salvarConcretagemDoDia({ id: c1.id, data: '2026-12-08', classe: 'C30', pecas: guids.slice(0, 2) })).data.find((c) => c.id === c1.id).caminhoes.length, 1)
 conferir('peça com concretagem não se divide', (await dados.dividirPeca(guids[0], [50, 50])).erro, 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
-conferir('a equipe de campo registra caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1235', m3: 7, chegada: '08:40', slump: 11 })).erro, null)
+conferir('a equipe de campo registra caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1235', m3: 7, chegada: '08:40', slump: 11, abatimentos: [11] })).erro, null)
 dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
-conferir('o cliente não registra', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1236', m3: 7, chegada: '09:40', slump: 11 })).erro, 'Só o engenheiro e a equipe de campo registram a qualidade.')
+conferir('o cliente não registra', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1236', m3: 7, chegada: '09:40', slump: 11, abatimentos: [11] })).erro, 'Só o engenheiro e a equipe de campo registram a qualidade.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
 const kc = (await dados.listarConcretagens()).data.find((c) => c.id === c1.id).caminhoes[1]
 await dados.apagarRegistroConcreto(kc.id)
@@ -86,6 +92,17 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const m = await import('../src/lib/concretagem.js')
   conferir('CPs por caminhão: o informado, senão 2 por idade; total na concretagem', [m.cpsDoCaminhao({ cps: 6 }), m.cpsDoCaminhao({}), m.resumoDaConcretagem({ classe: 'C30', pecas: [], caminhoes: [{ m3: 8, cps: 6 }, { m3: 8 }] }, () => null).cps], [6, 8, 14])
   conferir('CPs moldados inválidos são recusados', [m.validarCaminhaoDoDia({ nf: '1', m3: 8, cps: 2.5 }), m.validarCaminhaoDoDia({ nf: '1', m3: 8, cps: 40 })], Array(2).fill('Corpos de prova moldados: número inteiro de 0 a 30.'))
+}
+{
+  const m = await import('../src/lib/concretagem.js')
+  conferir('abatimento: o 1º é obrigatório, até 3, cada um até 30 cm; classe acrescentada válida', [
+    m.validarCaminhaoDoDia({ ...cam, abatimentos: [] }, '2026-12-08'), m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 11, 12, 13] }, '2026-12-08'),
+    m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 40] }, '2026-12-08'), m.validarCaminhaoDoDia({ ...cam, classeExtra: 'xx' }, '2026-12-08'),
+    m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 12, 9] }, '2026-12-08'),
+  ], ['Informe o abatimento medido na obra (cm).', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Classe acrescentada inválida (ex.: C35).', null])
+  conferir('tolerância do abatimento (NBR 7212): slump 8 ±1, 12 ±2, 18 ±3', [m.toleranciaAbatimento(8), m.toleranciaAbatimento(12), m.toleranciaAbatimento(18)], [1, 2, 3])
+  conferir('só o 2º abatimento fora (12 com slump 10 ± 2 está dentro; 13 fora)', m.abatimentosForaDaTolerancia({ slump: 10, abatimentos: [12, 13, 8] }), [{ n: 2, valor: 13 }])
+  conferir('avisos: abatimento fora e classe acrescentada diferente', m.alertasDoCaminhao({ classe: 'C30', classeExtra: 'C35', slump: 10, abatimentos: [14] }, 'C30'), ['classe acrescentada C35, projeto C30', '1º abatimento 14 cm fora da tolerância (slump 10 ± 2 cm)'])
 }
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

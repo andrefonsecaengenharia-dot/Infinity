@@ -1218,13 +1218,14 @@ export function salvarConcretagemDoDia({ id, data, titulo, classe, pedidoM3 = nu
 }
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, classe, m3, cps = null, usina, chegada, saida, slump }) {
+// A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, abatimentos = [], classeExtra = null }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
   if (!conc) return falha('Concretagem não encontrada.')
-  const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(classe), m3, usina: usina || null, chegada, saida: saida || null, slump }
+  const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra) }
   const invalido = validarCaminhaoDoDia(campos, conc.data)
   if (invalido) return falha(invalido)
   if (conc.caminhoes.some((c) => c.id !== id && c.nf.toLowerCase() === campos.nf.toLowerCase())) return falha(`A nota fiscal ${campos.nf} já está nesta concretagem.`)

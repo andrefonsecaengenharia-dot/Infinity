@@ -129,5 +129,13 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('nº da próxima concretagem: maior + 1; sem nenhuma, 1', [m.proximoNumeroConcretagem([{ numero: '3' }, { numero: '12A' }, {}]), m.proximoNumeroConcretagem([])], ['13', '1'])
   conferir('hora de início da equipe inválida é recusada', m.validarConcretagem({ data: '2026-12-08', classe: 'C30', pecas: ['x'], horaInicio: '25:00' }), 'Hora de início inválida (ex.: 07:00).')
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  const concs = [
+    { id: 'a', pecas: ['L1', 'V1'], caminhoes: [{ id: '1', nf: '1', m3: 8, distribuicao: [{ guid: 'L1', m3: 8 }] }, { id: '2', nf: '2', m3: 8, distribuicao: [{ guid: 'L1', m3: 4 }, { guid: 'V1', m3: 4 }] }] },
+    { id: 'b', pecas: ['P1'], caminhoes: [{ id: '3', nf: '3', m3: 2 }] },
+  ]
+  conferir('magenta: só a peça com mais de um caminhão', [...m.pecasComVariosCaminhoes(concs)], ['L1'])
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

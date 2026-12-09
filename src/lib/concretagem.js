@@ -108,6 +108,14 @@ export function lancadoPorPeca(conc, excetoCaminhao = null) {
   }
   return { porPeca: m, naoDistribuido: Math.max(0, naoDistribuido) }
 }
+// Peças concretadas por mais de um caminhão (de qualquer concretagem): no 3D ficam em magenta.
+export const COR_VARIOS_CAMINHOES = '#FF00FF'
+export function pecasComVariosCaminhoes(concs) {
+  const n = {}
+  for (const conc of concs ?? []) for (const [g, l] of Object.entries(lancadoPorPeca(conc).porPeca)) n[g] = (n[g] ?? 0) + l.caminhoes.length
+  return new Set(Object.keys(n).filter((g) => n[g] > 1))
+}
+
 // Linhas por elemento: projeto, lançado, diferença (lançado − projeto) e os caminhões.
 export function volumesPorElemento(conc, volumeDe) {
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)

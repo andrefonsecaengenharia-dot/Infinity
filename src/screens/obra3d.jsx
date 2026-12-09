@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { aceiteDoCaminhao, alertasDoCaminhao, CPS_PADRAO, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { aceiteDoCaminhao, alertasDoCaminhao, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -332,6 +332,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   })()
   const volumeDoGuid = (g) => (porGuidEl[g] ? volumeDeProjeto(porGuidEl[g], medidasApp[g]) : null)
   const sitConcDia = useMemo(() => situacaoDasPecasConcretadas(concDia), [concDia])
+  const variosCaminhoes = useMemo(() => pecasComVariosCaminhoes(concDia), [concDia]) // magenta no 3D (pedido do dono, 08/12)
   const concAberta = concDia.find((c) => c.id === concVista) ?? null
   const etapaDoGuid = useMemo(() => etapaDasPecas(etapasPlano), [etapasPlano])
   const corEtapa = Object.fromEntries(etapasPlano.map((e, i) => [e.id, CORES_ETAPAS[i % CORES_ETAPAS.length]]))
@@ -594,6 +595,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
+      : (aba === 'plano' || aba === 'qualidade') && variosCaminhoes.has(porId[id]?.guid) && (aba === 'plano' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
       : aba === 'plano' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.08 } // só o concreto conta no plano
         : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#8A958F', opacidade: 1 })
       : aba === 'qualidade' && concAberta ? (guidsDaConc.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
@@ -875,7 +877,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id }, `✓ ${etapa.nome}: concretagem aberta. Toque numa peça dela para lançar os caminhões.`)
               return r
             }}
-            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem}
+            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} nVarios={variosCaminhoes.size}
             garantirConcretagem={async (guid, classe, inicio) => {
               // 1º caminhão lançado direto na peça: põe a peça numa etapa (se não estiver) e abre a concretagem do dia.
               let etapa = etapasPlano.find((e) => e.pecas.includes(guid))
@@ -1601,7 +1603,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem }) {
+function PlanoDeConcretagem({ nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem }) {
   const [nova, setNova] = useState(false)
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
@@ -1636,6 +1638,7 @@ function PlanoDeConcretagem({ etapas, cores, elemento, guidsSel, modoSel, seleci
         <li>Concreto da obra · {concreto.length} peças<b>{m3t(r3(volTotal))}</b></li>
         <li>Já nas etapas · {(() => { const n = concreto.filter((e) => noPlano.has(e.guid)).length; return `${n} ${n === 1 ? 'peça' : 'peças'}` })()}<b>{m3t(r3(volPlano))}</b></li>
         <li><i style={{ background: '#8A958F' }} />Fora do plano<b>{m3t(r3(volTotal - volPlano))}</b></li>
+        {nVarios > 0 && <li><i style={{ background: COR_VARIOS_CAMINHOES }} />Mais de um caminhão na peça<b>{nVarios} {nVarios === 1 ? 'peça' : 'peças'}</b></li>}
       </ul>
       {elemento && (
         <div className="o3d-caminhao" style={{ marginTop: 12 }}>
@@ -2119,7 +2122,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
   const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
-    distribuicao: pecasConc.length > 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
+    distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null }
   const alertas = alertasDoCaminhao(dados, conc.classe)
   async function salvar(eOutro = false) {
@@ -2169,14 +2172,14 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">9. CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-        <label className="gv-campo">10. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
-        <label className="gv-campo">Lacre<input value={k.lacre} onChange={campo('lacre')} /></label>
+        {pecasConc.length === 1 && <label className="gv-campo">10. Volume descarregado (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
+        {pecasConc.length === 1 && <label className="gv-campo">11. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>}
       </div>
       {pecasConc.length > 1 && (() => {
         const soma = Math.round(dados.distribuicao.reduce((s, d) => s + (d.m3 || 0), 0) * 1000) / 1000
         return (
           <div style={{ marginTop: 8 }}>
-            <p className="rotulo" style={{ margin: '0 0 4px' }}>11. Onde este caminhão foi lançado (m³ em cada peça)</p>
+            <p className="rotulo" style={{ margin: '0 0 4px' }}>10. Volume descarregado (m³ em cada peça)</p>
             <ul className="o3d-dist">
               {pecasConc.map((g) => (
                 <li key={g}>
@@ -2185,9 +2188,10 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
                 </li>
               ))}
             </ul>
-            <small className="sub" style={{ margin: 0 }}>Distribuído {m3t(soma)} de {m3t(dados.m3 ?? 0)}{dados.m3 > 0 && soma < dados.m3 ? ` · falta indicar ${m3t(Math.round((dados.m3 - soma) * 1000) / 1000)}` : ''}</small>
+            <small className="sub" style={{ margin: 0 }}>Descarregado {m3t(soma)} de {m3t(dados.m3 ?? 0)} da nota{dados.m3 > 0 && soma < dados.m3 ? ` · falta indicar ${m3t(Math.round((dados.m3 - soma) * 1000) / 1000)}` : ''}</small>
             <div><button className="link" onClick={() => setDist(Object.fromEntries(preencherNaOrdem(conc, inicial?.id ?? null, dados.m3, volumeDe).map((d) => [d.guid, t(d.m3)])))} disabled={!(dados.m3 > 0)}>Preencher na ordem (enche cada peça até o projeto)</button>
               <button className="link" onClick={() => setDist({})}>Limpar</button></div>
+            <label className="gv-campo" style={{ marginTop: 6, maxWidth: 200 }}>11. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
           </div>
         )
       })()}

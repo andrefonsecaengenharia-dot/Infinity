@@ -66,6 +66,7 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   const k7 = rc.data.find((c) => c.id === c1.id).caminhoes.find((k) => k.nf === '7777')
   conferir('a classe do caminhão fica a da concretagem (IFC); a diferente vai como classe acrescentada', [k7.classe, k7.classeExtra, k7.abatimentos], [lerClasse(c1.classe), 'C35', [10, 11]])
   await dados.apagarRegistroConcreto(k7.id)
+  conferir('concretagem nova sem nº ganha o próximo', /^\d+$/.test(c1.numero ?? ''), true)
   conferir('a camada de dados recusa distribuir mais que o caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '7778', m3: 5, chegada: '09:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: c1.pecas[0], m3: 6 }] })).erro, 'A soma lançada nas peças (6 m³) passa do volume do caminhão (5 m³).')
 }
 conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10, abatimentos: [10] })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
@@ -122,6 +123,11 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     m.validarDistribuicao([{ guid: 'L1', m3: 5 }, { guid: 'V1', m3: 4 }], 8, ['L1', 'V1']), m.validarDistribuicao([{ guid: 'Z', m3: 1 }], 8, ['L1']),
     m.validarDistribuicao([{ guid: 'L1', m3: 1 }, { guid: 'L1', m3: 1 }], 8, ['L1']), m.validarDistribuicao([{ guid: 'L1', m3: 8 }], 8, ['L1']),
   ], ['A soma lançada nas peças (9 m³) passa do volume do caminhão (8 m³).', 'Peça fora desta concretagem.', 'Peça repetida na distribuição.', null])
+}
+{
+  const m = await import('../src/lib/concretagem.js')
+  conferir('nº da próxima concretagem: maior + 1; sem nenhuma, 1', [m.proximoNumeroConcretagem([{ numero: '3' }, { numero: '12A' }, {}]), m.proximoNumeroConcretagem([])], ['13', '1'])
+  conferir('hora de início da equipe inválida é recusada', m.validarConcretagem({ data: '2026-12-08', classe: 'C30', pecas: ['x'], horaInicio: '25:00' }), 'Hora de início inválida (ex.: 07:00).')
 }
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

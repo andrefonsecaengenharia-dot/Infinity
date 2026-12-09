@@ -24,12 +24,19 @@ export const fckDaClasse = (classe) => (classe ? Number(String(classe).slice(1))
 // Uma concretagem é a que tem peças (os caminhões antigos, um por peça, têm `guid`).
 export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // a etapa do plano também tem peças
 
-export function validarConcretagem({ data, classe, pedidoM3, pecas }) {
+export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null }) {
   if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'
+  if (horaInicio && !HORA.test(horaInicio)) return 'Hora de início inválida (ex.: 07:00).'
   if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
   if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
   if (!Array.isArray(pecas) || !pecas.length) return 'Escolha as peças da concretagem no 3D.'
   return null
+}
+
+// Nº da próxima concretagem da obra: o maior nº já usado + 1 (nº com texto, como "12A", conta pelo número).
+export function proximoNumeroConcretagem(lista) {
+  const ns = (lista ?? []).map((c) => parseInt(String(c.numero ?? ''), 10)).filter(Number.isFinite)
+  return String(ns.length ? Math.max(...ns) + 1 : 1)
 }
 
 export function validarCaminhaoDoDia(c, dataConcretagem) {
@@ -229,7 +236,7 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
 footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
 <div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>

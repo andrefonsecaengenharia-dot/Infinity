@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { aceiteDoCaminhao, alertasDoCaminhao, CPS_PADRAO, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { aceiteDoCaminhao, alertasDoCaminhao, CPS_PADRAO, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -876,17 +876,17 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               return r
             }}
             verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem}
-            garantirConcretagem={async (guid, classe) => {
+            garantirConcretagem={async (guid, classe, inicio) => {
               // 1º caminhão lançado direto na peça: põe a peça numa etapa (se não estiver) e abre a concretagem do dia.
               let etapa = etapasPlano.find((e) => e.pecas.includes(guid))
               if (!etapa) {
-                const r = await carga.salvarEtapa({ nome: proximoNome(etapasPlano), data: hoje, pecas: [guid] })
+                const r = await carga.salvarEtapa({ nome: proximoNome(etapasPlano), data: inicio.data, pecas: [guid] })
                 if (r.erro) return r
                 etapa = r.data.filter(ehEtapaDoPlano).at(-1)
               }
               const ja = concDia.find((c) => c.id === etapa.concretagemId)
               if (ja) return { id: ja.id }
-              const r = await carga.salvarConcDia({ data: etapa.data ?? hoje, classe, pedidoM3: null, titulo: etapa.nome, pecas: etapa.pecas })
+              const r = await carga.salvarConcDia({ ...inicio, classe, pedidoM3: null, titulo: etapa.nome, pecas: etapa.pecas })
               if (r.erro) return r
               const nova = r.data.filter(ehConcretagemDoDia).at(-1)
               const r2 = await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id })
@@ -1657,9 +1657,13 @@ function PlanoDeConcretagem({ etapas, cores, elemento, guidsSel, modoSel, seleci
         return (
           <div style={{ marginTop: 8 }}>
             <p className="sub" style={{ margin: '0 0 4px' }}>{etapa ? `Na ${etapa.nome}, ainda sem concretagem.` : 'Peça sem etapa.'} Lance o 1º caminhão: ao salvar, {etapa ? '' : 'a peça entra numa etapa nova e '}a concretagem do dia é aberta.</p>
-            <FormCaminhaoDoDia key={elemento.guid} conc={{ id: null, data: etapa?.data ?? hoje, classe: classeDe(elemento.guid) ?? '', pecas: etapa?.pecas ?? [elemento.guid], caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
-              nomeDe={(g) => nomeDaPeca(porGuidEl[g], nomePav)} volumeDe={volumeDe}
-              fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe)} />
+            <PrimeiroCaminhao key={elemento.guid} numero={proximoNumeroConcretagem(concDia)} data={etapa?.data ?? hoje}>
+              {(inicio) => (
+                <FormCaminhaoDoDia conc={{ id: null, data: inicio.data, classe: classeDe(elemento.guid) ?? '', pecas: etapa?.pecas ?? [elemento.guid], caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
+                  nomeDe={(g) => nomeDaPeca(porGuidEl[g], nomePav)} volumeDe={volumeDe}
+                  fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe, inicio)} />
+              )}
+            </PrimeiroCaminhao>
           </div>
         )
       })()}
@@ -1949,8 +1953,27 @@ function tituloDasPecas(guids, porGuidEl, nomePav) {
   return [tipos.join(', ').replace(/^./, (x) => x.toUpperCase()), andares.join(', ')].filter(Boolean).join(' · ')
 }
 
+// Antes do 1º caminhão: nº da concretagem, dia e a hora em que a equipe entra em campo.
+function PrimeiroCaminhao({ numero, data, children }) {
+  const [c, setC] = useState({ numero, data, horaInicio: new Date().toTimeString().slice(0, 5) })
+  const campo = (k) => (e) => setC({ ...c, [k]: e.target.value })
+  return (
+    <>
+      <div className="o3d-caminhao" style={{ marginBottom: 8 }}>
+        <b>Concretagem</b>
+        <div className="o3d-datas" style={{ marginTop: 6 }}>
+          <label className="gv-campo">Nº da concretagem<input value={c.numero} onChange={campo('numero')} /></label>
+          <label className="gv-campo">Data da concretagem<input type="date" value={c.data} onChange={campo('data')} /></label>
+          <label className="gv-campo">Hora de início (equipe em campo)<input type="time" value={c.horaInicio} onChange={campo('horaInicio')} /></label>
+        </div>
+      </div>
+      {children(c)}
+    </>
+  )
+}
+
 function FormConcretagem({ inicial = null, guidsSel, selecionar, modoSel, porGuidEl, nomePav, volumeDe, hoje, carga, fechar }) {
-  const [c, setC] = useState({ data: inicial?.data ?? hoje, classe: inicial?.classe ?? '', pedido: inicial?.pedidoM3 != null ? String(inicial.pedidoM3).replace('.', ',') : '', concreteira: inicial?.concreteira ?? '', titulo: inicial?.titulo ?? '' })
+  const [c, setC] = useState({ numero: inicial?.numero ?? '', horaInicio: inicial?.horaInicio ?? '', data: inicial?.data ?? hoje, classe: inicial?.classe ?? '', pedido: inicial?.pedidoM3 != null ? String(inicial.pedidoM3).replace('.', ',') : '', concreteira: inicial?.concreteira ?? '', titulo: inicial?.titulo ?? '' })
   const [trocarPecas, setTrocarPecas] = useState(!inicial)
   const [erro, setErro] = useState(null)
   const pecas = trocarPecas ? guidsSel : inicial.pecas
@@ -1958,7 +1981,7 @@ function FormConcretagem({ inicial = null, guidsSel, selecionar, modoSel, porGui
   const campo = (k) => (e) => setC({ ...c, [k]: e.target.value })
   async function salvar() {
     const pedidoM3 = c.pedido.trim() ? lerNumero(c.pedido) : null
-    const dados = { id: inicial?.id, data: c.data, classe: c.classe, pedidoM3, concreteira: c.concreteira, titulo: c.titulo.trim() || tituloDasPecas(pecas, porGuidEl, nomePav), pecas }
+    const dados = { id: inicial?.id, numero: c.numero, horaInicio: c.horaInicio || null, data: c.data, classe: c.classe, pedidoM3, concreteira: c.concreteira, titulo: c.titulo.trim() || tituloDasPecas(pecas, porGuidEl, nomePav), pecas }
     const e = c.pedido.trim() && pedidoM3 == null ? 'Volume pedido inválido: use um número em m³, como 42,5.' : validarConcretagem({ ...dados, classe: lerClasse(c.classe) })
     if (e) return setErro(e)
     const r = await carga.salvarConcDia(dados)
@@ -1969,7 +1992,9 @@ function FormConcretagem({ inicial = null, guidsSel, selecionar, modoSel, porGui
     <div className="o3d-caminhao">
       <b>{inicial ? 'Editar a concretagem' : 'Nova concretagem'}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Dia<input type="date" value={c.data} onChange={campo('data')} /></label>
+        <label className="gv-campo">Nº da concretagem<input value={c.numero} onChange={campo('numero')} /></label>
+        <label className="gv-campo">Data da concretagem<input type="date" value={c.data} onChange={campo('data')} /></label>
+        <label className="gv-campo">Hora de início (equipe em campo)<input type="time" value={c.horaInicio} onChange={campo('horaInicio')} /></label>
         <label className="gv-campo">Classe do concreto<input value={c.classe} onChange={campo('classe')} placeholder="C30" /></label>
         <label className="gv-campo">Volume pedido (m³)<input inputMode="decimal" value={c.pedido} onChange={campo('pedido')} placeholder="42,5" /></label>
         <label className="gv-campo">Concreteira<input value={c.concreteira} onChange={campo('concreteira')} /></label>
@@ -2005,7 +2030,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
   return (
     <div style={{ marginTop: 12 }}>
       <div className="o3d-painel-topo">
-        <b>{formatarData(conc.data)} · {conc.titulo || `${conc.pecas.length} peças`}</b>
+        <b>{conc.numero ? `Concretagem nº ${conc.numero} · ` : ''}{formatarData(conc.data)}{conc.horaInicio ? ` · início ${conc.horaInicio}` : ''} · {conc.titulo || `${conc.pecas.length} peças`}</b>
         <span>
           <button className="link" onClick={() => setEditando('dados')}>Editar</button>
           <button className="link" onClick={() => window.confirm('Apagar esta concretagem, os caminhões e os corpos de prova dela?') && carga.apagarConcDia(conc.id).then(() => fechar?.())}>Apagar</button>
@@ -2023,7 +2048,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
       </ul>
       <div className="o3d-abas" role="tablist" style={{ marginTop: 10 }}>
         <button role="tab" aria-selected={vista === 'caminhoes'} onClick={() => setVista('caminhoes')}>Caminhões · {lista.length}</button>
-        <button role="tab" aria-selected={vista === 'elementos'} onClick={() => setVista('elementos')}>Volume por elemento · {conc.pecas.length}</button>
+        <button role="tab" aria-selected={vista === 'elementos'} onClick={() => setVista('elementos')}>Volume lançado · {conc.pecas.length}</button>
       </div>
       {vista === 'elementos' && (
         <div>

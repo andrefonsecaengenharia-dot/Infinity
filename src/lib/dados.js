@@ -1219,13 +1219,13 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
 // A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, abatimentos = [], classeExtra = null, distribuicao = [] }) {
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
   if (!conc) return falha('Concretagem não encontrada.')
-  const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra), distribuicao: (distribuicao ?? []).filter((d) => d.m3 > 0).map((d) => ({ guid: d.guid, m3: d.m3 })) }
+  const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra), distribuicao: (distribuicao ?? []).filter((d) => d.m3 > 0).map((d) => ({ guid: d.guid, m3: d.m3 })), classeNota: String(classeNota ?? '').trim() ? (lerClasse(classeNota) ?? String(classeNota).trim()) : null, fckNota: fckNota ?? null }
   const invalido = validarCaminhaoDoDia(campos, conc.data) ?? validarDistribuicao(campos.distribuicao, campos.m3, conc.pecas)
   if (invalido) return falha(invalido)
   if (conc.caminhoes.some((c) => c.id !== id && c.nf.toLowerCase() === campos.nf.toLowerCase())) return falha(`A nota fiscal ${campos.nf} já está nesta concretagem.`)

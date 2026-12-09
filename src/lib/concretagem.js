@@ -46,6 +46,8 @@ export function validarCaminhaoDoDia(c, dataConcretagem) {
   if (c.classeExtra && !lerClasse(c.classeExtra)) return 'Classe acrescentada inválida (ex.: C35).'
   if (c.cps != null && !(Number.isInteger(c.cps) && c.cps >= 0 && c.cps <= 30)) return 'Corpos de prova moldados: número inteiro de 0 a 30.'
   if (c.classe && !lerClasse(c.classe)) return 'Classe da nota inválida (ex.: C30).'
+  if (c.classeNota && !lerClasse(c.classeNota)) return 'Classe da nota fiscal inválida (ex.: C30).'
+  if (c.fckNota != null && !(c.fckNota > 0 && c.fckNota <= 150)) return 'fck da nota fiscal: um número em MPa (ex.: 30).'
   if (c.usina && !HORA.test(c.usina)) return 'Hora de saída da usina inválida.'
   if (c.usina && c.chegada && HORA.test(c.chegada) && c.usina > c.chegada) return 'A saída da usina não pode ser depois da chegada na obra.'
   const base = validarCaminhao({ data: dataConcretagem, chegada: c.chegada, saida: c.saida, slump: c.slump })
@@ -263,8 +265,12 @@ export function alertasDoCaminhao(c, classeConcretagem) {
   const a = []
   const m = minutosDesdeUsina(c)
   if (m != null && m > LIMITE_USINA_MIN) a.push(`${textoMinutos(m)} desde a usina (limite 2h30)`)
-  const cl = lerClasse(c.classe)
-  if (cl && classeConcretagem && cl !== lerClasse(classeConcretagem)) a.push(`nota com ${cl}, pedido ${lerClasse(classeConcretagem)}`)
+  // Classe e fck escritos na nota fiscal (pedido do dono, 09/12) contra a classe do concreto do projeto.
+  const cl = lerClasse(c.classeNota ?? c.classe)
+  const proj = lerClasse(classeConcretagem)
+  if (cl && proj && cl !== proj) a.push(`nota com ${cl}, projeto ${proj}`)
+  const fckProj = fckDaClasse(proj)
+  if (c.fckNota != null && fckProj && c.fckNota < fckProj) a.push(`fck da nota ${String(c.fckNota).replace('.', ',')} MPa abaixo do fck ${fckProj} MPa da classe ${proj}`)
   const ext = lerClasse(c.classeExtra)
   if (ext && ext !== (cl ?? lerClasse(classeConcretagem))) a.push(`classe acrescentada ${ext}, projeto ${cl ?? lerClasse(classeConcretagem)}`)
   for (const x of abatimentosForaDaTolerancia(c)) a.push(`${x.n}º abatimento ${String(x.valor).replace('.', ',')} cm fora da tolerância (slump ${String(c.slump).replace('.', ',')} ± ${toleranciaAbatimento(c.slump)} cm)`)
@@ -437,7 +443,7 @@ ${graficoLinhaDoTempo(est)}
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
     const al = alertasDoCaminhao(c, conc.classe)
-    return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}</td>
+    return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classeNota ?? c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}${c.fckNota != null ? `<br><small>fck NF ${num(c.fckNota, 1)} MPa</small>` : ''}</td>
 <td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}${c.abatimentos?.length ? `<br><small>abat. ${c.abatimentos.map((x) => num(x, 1)).join(' / ')}</small>` : ''}</td>
 <td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="12" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
   }

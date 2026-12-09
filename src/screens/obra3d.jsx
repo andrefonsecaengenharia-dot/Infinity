@@ -362,6 +362,23 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }
   // Relatório da concretagem do dia: foto 3D das peças dela, caminhões, corpos de prova e aceite pelo fck.
   // Uma concretagem ou várias (relatório por nº ou por data): uma página por concretagem.
+  async function garantirConcretagem(guid, classe, inicio) {
+    // 1º caminhão lançado direto na peça: põe a peça numa etapa (se não estiver) e abre a concretagem do dia.
+    let etapa = etapasPlano.find((e) => e.pecas.includes(guid))
+    if (!etapa) {
+      const r = await carga.salvarEtapa({ nome: proximoNome(etapasPlano), data: inicio.data, pecas: [guid] })
+      if (r.erro) return r
+      etapa = r.data.filter(ehEtapaDoPlano).at(-1)
+    }
+    const ja = concDia.find((c) => c.id === etapa.concretagemId)
+    if (ja) return { id: ja.id }
+    const r = await carga.salvarConcDia({ ...inicio, classe, pedidoM3: null, titulo: etapa.nome, pecas: etapa.pecas })
+    if (r.erro) return r
+    const nova = r.data.filter(ehConcretagemDoDia).at(-1)
+    const r2 = await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id })
+    return r2.erro ? r2 : { id: nova.id }
+  }
+
   function relatorioConcretagem(concOuLista) {
     const janela = window.open('', '_blank')
     if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
@@ -843,7 +860,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               // Caminhões da concretagem da peça tocada (pedido do dono, 08/12): nº, data e horários vêm do Plano de concretagem.
               const etapa = etapasPlano.find((e) => e.pecas.includes(elemento.guid))
               const conc = concDia.find((c) => c.id === etapa?.concretagemId) ?? concDia.find((c) => c.pecas.includes(elemento.guid))
-              if (!conc) return <p className="sub" style={{ margin: '8px 0' }}>Esta peça ainda não tem concretagem. <button className="link" onClick={() => setAba('plano')}>Criar no Plano de concretagem (nº, data e horários)</button></p>
+              // Sem concretagem: o 1º caminhão já abre a concretagem de hoje com esta peça (pedido do dono, 09/12).
+              if (!conc) return <>
+                <p className="sub" style={{ margin: '8px 0 0' }}>Esta peça ainda não tem concretagem: ao salvar o 1º caminhão, abre a de hoje. Para nº, data e horários, use o <button className="link" onClick={() => setAba('plano')}>Plano de concretagem</button>.</p>
+                <FormCaminhaoDoDia key={elemento.guid} conc={{ id: null, data: hoje, classe: classeDoGuid(elemento.guid), pecas: [elemento.guid], caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
+                  fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe, { data: hoje })} nomeDe={() => nomeDaPeca(elemento, nomePav)} volumeDe={volumeDoGuid} />
+              </>
               return <>
                 <p className="sub" style={{ margin: '8px 0 0' }}>Lançado nesta peça: <b>{m3t(lancadoPorPeca(conc).porPeca[elemento.guid]?.m3 ?? 0)}</b> de {m3t(volumeDoGuid(elemento.guid))} de projeto</p>
                 <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
@@ -915,22 +937,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               return r
             }}
             verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} irAcompanhamento={() => setAba('acompanhamento')}
-            garantirConcretagem={async (guid, classe, inicio) => {
-              // 1º caminhão lançado direto na peça: põe a peça numa etapa (se não estiver) e abre a concretagem do dia.
-              let etapa = etapasPlano.find((e) => e.pecas.includes(guid))
-              if (!etapa) {
-                const r = await carga.salvarEtapa({ nome: proximoNome(etapasPlano), data: inicio.data, pecas: [guid] })
-                if (r.erro) return r
-                etapa = r.data.filter(ehEtapaDoPlano).at(-1)
-              }
-              const ja = concDia.find((c) => c.id === etapa.concretagemId)
-              if (ja) return { id: ja.id }
-              const r = await carga.salvarConcDia({ ...inicio, classe, pedidoM3: null, titulo: etapa.nome, pecas: etapa.pecas })
-              if (r.erro) return r
-              const nova = r.data.filter(ehConcretagemDoDia).at(-1)
-              const r2 = await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id })
-              return r2.erro ? r2 : { id: nova.id }
-            }} />
+            garantirConcretagem={garantirConcretagem} />
         )}
         {aba === 'qualidade' && (
           <>
@@ -2196,7 +2203,7 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
 
 function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
-  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), classeExtra: inicial?.classeExtra ?? '' })
+  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
@@ -2212,8 +2219,9 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
   const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
-    abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null }
-  const alertas = alertasDoCaminhao(dados, conc.classe)
+    abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
+    classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
+  const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe)
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
@@ -2243,10 +2251,12 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
         <label className="gv-campo">4. Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
         <label className="gv-campo">5. Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
         {classeTravada
-          ? <label className="gv-campo">6. Classe (do projeto)<input value={classeTravada} readOnly aria-readonly="true" title="A classe vem do IFC e não se troca" /></label>
-          : <label className="gv-campo">6. Classe<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
+          ? <label className="gv-campo">6. Classe do concreto (projeto)<input value={classeTravada} readOnly aria-readonly="true" title="A classe vem do IFC e não se troca" /></label>
+          : <label className="gv-campo">6. Classe do concreto (projeto)<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
         {extra && <label className="gv-campo">Classe acrescentada<input value={k.classeExtra} onChange={campo('classeExtra')} placeholder="C35" /></label>}
-        <label className="gv-campo">7. Volume (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
+        <label className="gv-campo">6. Classe da nota fiscal<input value={k.classeNota} onChange={campo('classeNota')} placeholder={classeTravada ?? 'C30'} /></label>
+        <label className="gv-campo">6. fck da nota fiscal (MPa)<input inputMode="decimal" value={k.fckNota} onChange={campo('fckNota')} placeholder="30" /></label>
+        <label className="gv-campo">7. Volume da nota (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
       </div>
       {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}
       <div className="o3d-datas" style={{ marginTop: 6 }}>
@@ -2261,14 +2271,14 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">9. CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-        {pecasConc.length === 1 && <label className="gv-campo">10. Volume descarregado (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
+        {pecasConc.length === 1 && <label className="gv-campo">10. Volume utilizado na peça (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
         {pecasConc.length === 1 && <label className="gv-campo">11. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>}
       </div>
       {pecasConc.length > 1 && (() => {
         const soma = Math.round(dados.distribuicao.reduce((s, d) => s + (d.m3 || 0), 0) * 1000) / 1000
         return (
           <div style={{ marginTop: 8 }}>
-            <p className="rotulo" style={{ margin: '0 0 4px' }}>10. Volume descarregado (m³ em cada peça)</p>
+            <p className="rotulo" style={{ margin: '0 0 4px' }}>10. Volume utilizado (m³ em cada peça)</p>
             <ul className="o3d-dist">
               {pecasConc.map((g) => (
                 <li key={g}>

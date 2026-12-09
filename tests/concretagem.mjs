@@ -162,7 +162,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   ] }
   const e = m.estatisticasDaConcretagem(conc, (g) => ({ L1: 10, V1: 2 })[g])
   conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, difPedido: -4 })
-  conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
+  conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, termino: '09:00', lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
   conferir('estatística: melhor e pior trajeto, com a NF e a hora', [e.trajeto.melhor.nf, e.trajeto.melhor.chegada, e.trajeto.pior.nf, e.trajeto.media], ['10', '07:30', '20', 40])
   conferir('estatística: intervalo, slump e abatimento fora', [e.intervalo.media, e.slump, e.abatimentosFora, e.acimaDoLimite], [60, { media: 11, min: 10, max: 12 }, 1, 0])
   conferir('estatística: passa da meia-noite sem dar negativo', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, usina: '23:30', chegada: '00:10', saida: '00:40' }] }).porCaminhao[0].trajeto, 40)
@@ -194,6 +194,12 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('totais de todas', (({ concretagens, caminhoes, nota, descarregado, projeto, difProjeto, m3PorHora }) => ({ concretagens, caminhoes, nota, descarregado, projeto, difProjeto, m3PorHora }))(m.resumoDasConcretagens(lista, (g) => vol[g]).totais), { concretagens: 3, caminhoes: 2, nota: 14, descarregado: 14, projeto: 14, difProjeto: 1, m3PorHora: 9.3 })
   conferir('juntar relatórios de tipos diferentes leva o estilo dos dois', (() => { const j = m.juntarRelatorios(['<html><head><style>a{}</style></head><body>A</body></html>', '<html><head><style>b{}</style></head><body>B</body></html>']); return [j.includes('a{}'), j.includes('b{}'), j.match(/<style>/g).length] })(), [true, true, 2])
   conferir('relatório de todas tem a tabela e o total', (() => { const h = m.htmlResumoDasConcretagens({ obra: 'Obra (fictícia)', resumo: m.resumoDasConcretagens(lista, (g) => vol[g]), ordem: 'numero', geradoEm: 'agora' }); return [h.includes('Concretagens da obra · por nº'), h.includes('Total · 3 concretagens')] })(), [true, true])
+}
+{
+  const m = await import('../src/lib/concretagem.js')
+  const conc = { horaInicio: '07:00', horaFim: '11:00', pecas: ['x'], caminhoes: [{ nf: '1', m3: 8, chegada: '08:00', saida: '09:00' }] }
+  conferir('hora de término do Plano vale para a duração total', [m.estatisticasDaConcretagem(conc).tempos.total, m.estatisticasDaConcretagem(conc).tempos.termino], [240, '11:00'])
+  conferir('hora de término inválida é recusada', m.validarConcretagem({ data: '2026-12-08', classe: 'C30', pecas: ['x'], horaFim: '9h' }), 'Hora de término inválida (ex.: 12:30).')
 }
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

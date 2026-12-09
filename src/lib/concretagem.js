@@ -24,9 +24,10 @@ export const fckDaClasse = (classe) => (classe ? Number(String(classe).slice(1))
 // Uma concretagem é a que tem peças (os caminhões antigos, um por peça, têm `guid`).
 export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // a etapa do plano também tem peças
 
-export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null }) {
+export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null }) {
   if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'
   if (horaInicio && !HORA.test(horaInicio)) return 'Hora de início inválida (ex.: 07:00).'
+  if (horaFim && !HORA.test(horaFim)) return 'Hora de término inválida (ex.: 12:30).'
   if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
   if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
   if (!Array.isArray(pecas) || !pecas.length) return 'Escolha as peças da concretagem no 3D.'
@@ -335,7 +336,8 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
     tempos: {
       inicioEquipe: conc.horaInicio || null, primeiraChegada: primeira, ultimoFim,
       esperaInicial: conc.horaInicio && primeira ? entre(conc.horaInicio, primeira) : null, // equipe em campo sem concreto
-      lancamento, total: inicio && ultimoFim ? entre(inicio, ultimoFim) : null,
+      // término informado no Plano ganha do fim da última descarga
+      termino: conc.horaFim || ultimoFim, lancamento, total: inicio && (conc.horaFim || ultimoFim) ? entre(inicio, conc.horaFim || ultimoFim) : null,
       m3PorHora: lancamento ? Math.round((descarregado / (lancamento / 60)) * 10) / 10 : null,
       paradas: r3(porCaminhao.reduce((s, c) => s + (c.esperaAnterior ?? 0), 0)),
     },
@@ -409,7 +411,7 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
 <div>Projeto × lançado<b>${sinal(est.volumes.difProjeto, 'm³')}</b><small>${num(est.volumes.projeto)} projeto · ${num(est.volumes.descarregado)} lançado (${sinal(est.volumes.difProjetoPct, '%')})</small></div>
 <div>Nota × descarregado<b>${num(est.volumes.naoDescarregado)} m³</b><small>não descarregado de ${num(est.volumes.nota)} m³ das notas</small></div>
 ${est.volumes.difPedido != null ? `<div>Entregue × pedido<b>${sinal(est.volumes.difPedido, 'm³')}</b><small>pedido ${num(est.volumes.pedido)} m³</small></div>` : ''}
-<div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
+<div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.termino ?? '—')}</small></div>
 <div>Lançamento<b>${tm(est.tempos.lancamento)}</b><small>1ª chegada ${esc(est.tempos.primeiraChegada)} → fim ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
 <div>Produtividade<b>${est.tempos.m3PorHora != null ? `${num(est.tempos.m3PorHora, 1)} m³/h` : '—'}</b><small>lançado ÷ tempo de lançamento</small></div>
 ${est.tempos.esperaInicial != null ? `<div>Equipe esperando o 1º caminhão<b>${tm(est.tempos.esperaInicial)}</b><small>início ${esc(est.tempos.inicioEquipe)} · chegada ${esc(est.tempos.primeiraChegada)}</small></div>` : ''}
@@ -459,7 +461,7 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
 footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
 <div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>

@@ -1200,15 +1200,15 @@ function acharCaminhao(id) {
 // Fica na mesma lista 'concretagens' (é ela que sobe para o servidor); o que a separa dos caminhões
 // antigos é ter `pecas`: { id, data, titulo, classe, pedidoM3, concreteira, pecas: [guid], caminhoes: [...] }.
 // Cria (sem id) ou edita (com id); editar mantém os caminhões.
-export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas }) {
+export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const guids = [...new Set(pecas ?? [])]
-  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio })
+  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim })
   if (invalido) return falha(invalido)
   if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
-  const campos = { numero: String(numero ?? '').trim(), horaInicio: horaInicio || null, data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
+  const campos = { numero: String(numero ?? '').trim(), horaInicio: horaInicio || null, horaFim: horaFim || null, data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
   const lista = (concretagens[obraAtualId] ??= [])
   const atual = id ? lista.find((c) => c.id === id && ehConcretagemDoDia(c)) : null
   if (id && !atual) return falha('Concretagem não encontrada.')

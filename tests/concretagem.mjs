@@ -154,5 +154,20 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   ])
   conferir('o relatório mostra a seção e marca a peça', (() => { const h = m.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: { ...conc, data: '2026-12-08', titulo: 'T' }, pecas: pecas.map((p) => ({ ...p, tipo: 'Laje', andar: '1º', volume: p.volumeDigitado ?? p.volumeIfc })), resumo: m.resumoDaConcretagem({ ...conc, data: '2026-12-08' }, () => 1), hoje: '2026-12-08', geradoEm: 'agora' }); return [h.includes('Divergências com o IFC'), h.includes('⚠ Laje · V1')] })(), [true, true])
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  const conc = { horaInicio: '07:00', pedidoM3: 20, pecas: ['L1', 'V1'], caminhoes: [
+    { id: '2', nf: '20', numero: 'B2', m3: 8, usina: '07:40', chegada: '08:30', saida: '09:00', slump: 12, abatimentos: [12], distribuicao: [{ guid: 'L1', m3: 4 }, { guid: 'V1', m3: 3.5 }] },
+    { id: '1', nf: '10', m3: 8, usina: '07:00', chegada: '07:30', saida: '08:00', slump: 10, abatimentos: [14] },
+  ] }
+  const e = m.estatisticasDaConcretagem(conc, (g) => ({ L1: 10, V1: 2 })[g])
+  conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, difPedido: -4 })
+  conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
+  conferir('estatística: melhor e pior trajeto, com a NF e a hora', [e.trajeto.melhor.nf, e.trajeto.melhor.chegada, e.trajeto.pior.nf, e.trajeto.media], ['10', '07:30', '20', 40])
+  conferir('estatística: intervalo, slump e abatimento fora', [e.intervalo.media, e.slump, e.abatimentosFora, e.acimaDoLimite], [60, { media: 11, min: 10, max: 12 }, 1, 0])
+  conferir('estatística: passa da meia-noite sem dar negativo', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, usina: '23:30', chegada: '00:10', saida: '00:40' }] }).porCaminhao[0].trajeto, 40)
+  conferir('estatística: caminhão que chega antes do anterior terminar não conta obra parada', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, chegada: '08:00', saida: '08:30' }, { nf: '2', m3: 5, chegada: '08:10', saida: '08:40' }] }).tempos.paradas, 0)
+  conferir('linha do tempo em SVG', m.graficoLinhaDoTempo(e).startsWith('<svg') && m.graficoLinhaDoTempo(e).includes('NF 20'), true)
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

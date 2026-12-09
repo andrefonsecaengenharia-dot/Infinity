@@ -218,6 +218,88 @@ export function resumoDaConcretagem(conc, volumeDe) {
   }
 }
 
+// ── Indicadores para a gestão (pedido do dono, 08/12): volumes, tempos, trajeto e descarga por caminhão ──
+// Horas no mesmo dia; uma passagem da meia-noite conta como dia seguinte (diferença sempre de 0 a 24 h).
+const entre = (a, b) => (HORA.test(a ?? '') && HORA.test(b ?? '') ? (minutos(b) - minutos(a) + 1440) % 1440 : null)
+const media = (xs) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null)
+function extremos(lista, campo) {
+  const v = lista.filter((x) => x[campo] != null)
+  if (!v.length) return { melhor: null, pior: null, media: null }
+  const ord = [...v].sort((a, b) => a[campo] - b[campo])
+  return { melhor: ord[0], pior: ord.at(-1), media: media(v.map((x) => x[campo])) }
+}
+export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
+  const cams = [...(conc.caminhoes ?? [])].filter((c) => HORA.test(c.chegada ?? '')).sort((a, b) => a.chegada.localeCompare(b.chegada))
+  const porCaminhao = cams.map((c, i) => {
+    const dist = distribuicaoDoCaminhao(c, conc)
+    const descarregado = dist.length ? r3(dist.reduce((s, d) => s + d.m3, 0)) : c.m3 ?? null
+    return {
+      ordem: i + 1, nf: c.nf, numero: c.numero || '', usina: c.usina || null, chegada: c.chegada, fim: c.saida || null, m3: c.m3 ?? null, descarregado,
+      trajeto: entre(c.usina, c.chegada), descarga: entre(c.chegada, c.saida), total: minutosDesdeUsina(c),
+      // obra parada esperando este caminhão; chegou antes de o anterior terminar (fila) = 0
+      esperaAnterior: i ? (((d) => (d == null ? null : d > 720 ? 0 : d))(entre(cams[i - 1].saida || cams[i - 1].chegada, c.chegada))) : null,
+    }
+  })
+  const nota = r3(porCaminhao.reduce((s, c) => s + (c.m3 ?? 0), 0))
+  const descarregado = r3(porCaminhao.reduce((s, c) => s + (c.descarregado ?? 0), 0))
+  const vols = conc.pecas.map(volumeDe)
+  const projeto = vols.some((v) => v != null) ? r3(vols.reduce((s, v) => s + (v ?? 0), 0)) : null
+  const primeira = porCaminhao[0]?.chegada ?? null
+  const ultimoFim = porCaminhao.map((c) => c.fim ?? c.chegada).reduce((m, h) => (m == null || entre(primeira, h) > entre(primeira, m) ? h : m), null)
+  const lancamento = entre(primeira, ultimoFim)
+  const inicio = HORA.test(conc.horaInicio ?? '') ? conc.horaInicio : primeira
+  const intervalos = porCaminhao.slice(1).map((c, i) => ({ de: porCaminhao[i].chegada, ate: c.chegada, minutos: entre(porCaminhao[i].chegada, c.chegada), nf: c.nf }))
+  const slumps = cams.map((c) => c.slump).filter((x) => x != null)
+  return {
+    volumes: {
+      projeto, nota, descarregado, pedido: conc.pedidoM3 ?? null,
+      difProjeto: projeto != null && descarregado ? r3(descarregado - projeto) : null,
+      difProjetoPct: projeto && descarregado ? Math.round(((descarregado - projeto) / projeto) * 1000) / 10 : null,
+      naoDescarregado: r3(Math.max(0, nota - descarregado)), // ficou no caminhão / voltou
+      difPedido: conc.pedidoM3 != null && cams.length ? r3(nota - conc.pedidoM3) : null,
+    },
+    tempos: {
+      inicioEquipe: conc.horaInicio || null, primeiraChegada: primeira, ultimoFim,
+      esperaInicial: conc.horaInicio && primeira ? entre(conc.horaInicio, primeira) : null, // equipe em campo sem concreto
+      lancamento, total: inicio && ultimoFim ? entre(inicio, ultimoFim) : null,
+      m3PorHora: lancamento ? Math.round((descarregado / (lancamento / 60)) * 10) / 10 : null,
+      paradas: r3(porCaminhao.reduce((s, c) => s + (c.esperaAnterior ?? 0), 0)),
+    },
+    porCaminhao,
+    trajeto: extremos(porCaminhao, 'trajeto'), descarga: extremos(porCaminhao, 'descarga'), totalUsina: extremos(porCaminhao, 'total'),
+    acimaDoLimite: porCaminhao.filter((c) => c.total != null && c.total > LIMITE_USINA_MIN).length,
+    intervalo: { media: media(intervalos.map((x) => x.minutos).filter((x) => x != null)), maior: [...intervalos].sort((a, b) => b.minutos - a.minutos)[0] ?? null },
+    maiorEspera: [...porCaminhao].filter((c) => c.esperaAnterior != null).sort((a, b) => b.esperaAnterior - a.esperaAnterior)[0] ?? null,
+    slump: slumps.length ? { media: Math.round((slumps.reduce((s, x) => s + x, 0) / slumps.length) * 10) / 10, min: Math.min(...slumps), max: Math.max(...slumps) } : null,
+    abatimentosFora: cams.reduce((s, c) => s + abatimentosForaDaTolerancia(c).length, 0),
+  }
+}
+
+// Linha do tempo em SVG (sem biblioteca): por caminhão, trajeto (usina → obra, cinza) e descarga (chegada → fim, verde).
+export function graficoLinhaDoTempo(est) {
+  const linhas = est.porCaminhao
+  if (!linhas.length) return ''
+  // começo da régua: o mais cedo entre o início da equipe e as saídas da usina (até 12 h antes da 1ª chegada)
+  const ini = [est.tempos.inicioEquipe, ...linhas.map((c) => c.usina)].filter((h) => HORA.test(h ?? '') && entre(h, linhas[0].chegada) < 720)
+    .reduce((m, h) => (entre(h, linhas[0].chegada) > entre(m, linhas[0].chegada) ? h : m), linhas[0].chegada)
+  const fimTotal = Math.max(...linhas.map((c) => entre(ini, c.fim ?? c.chegada))) || 60
+  const W = 900, E = 110, A = 18, H = linhas.length * A + 30
+  const x = (h) => E + (entre(ini, h) / fimTotal) * (W - E - 10)
+  const marcas = []
+  for (let m = 0; m <= fimTotal; m += fimTotal > 360 ? 60 : 30) {
+    const t = (minutos(ini) + m) % 1440
+    marcas.push(`<line x1="${E + (m / fimTotal) * (W - E - 10)}" y1="0" x2="${E + (m / fimTotal) * (W - E - 10)}" y2="${H - 18}" stroke="#ddd"/><text x="${E + (m / fimTotal) * (W - E - 10)}" y="${H - 6}" font-size="9" text-anchor="middle">${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}</text>`)
+  }
+  const barras = linhas.map((c, i) => {
+    const y = i * A + 4
+    const traj = c.usina && c.trajeto != null ? `<rect x="${x(c.usina)}" y="${y + 5}" width="${Math.max(1, x(c.chegada) - x(c.usina))}" height="4" fill="#9AA5A0"/>` : ''
+    const desc = c.fim ? `<rect x="${x(c.chegada)}" y="${y}" width="${Math.max(2, x(c.fim) - x(c.chegada))}" height="14" rx="2" fill="#0B7A3B"/>` : `<rect x="${x(c.chegada)}" y="${y}" width="3" height="14" fill="#0B7A3B"/>`
+    return `<text x="0" y="${y + 11}" font-size="9">${c.ordem}. NF ${esc(c.nf)}</text>${traj}${desc}`
+  }).join('')
+  const equipe = HORA.test(est.tempos.inicioEquipe ?? '') && entre(est.tempos.inicioEquipe, linhas[0].chegada) < 720 ? `<line x1="${x(est.tempos.inicioEquipe)}" y1="0" x2="${x(est.tempos.inicioEquipe)}" y2="${H - 18}" stroke="#B3261E" stroke-dasharray="3 2"/>` : ''
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Linha do tempo dos caminhões">${marcas.join('')}${equipe}${barras}</svg>`
+}
+
 // Situação de cada peça pelas concretagens do dia: { guid: 'concretada' | 'aprovado' | 'reprovado' }.
 // Peça em mais de uma concretagem: reprovado ganha, depois concretada (falta resultado), depois aprovado.
 export function situacaoDasPecasConcretadas(concretagens, volumeDe = () => null) {
@@ -242,13 +324,46 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
   const diverg = divergenciasComIfc(conc, pecas)
   const comDiverg = new Set(diverg.map((d) => d.guid))
+  const volPeca = Object.fromEntries(pecas.map((p) => [p.guid, p.volume]))
+  const est = estatisticasDaConcretagem(conc, (g) => volPeca[g] ?? null)
+  const tm = textoMinutos
+  const quem = (c, campo) => (c ? `${tm(c[campo])} <small>NF ${esc(c.nf)}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · chegou ${esc(c.chegada)}</small>` : '—')
+  const sinal = (n, un) => (n == null ? '—' : `${n > 0 ? '+' : ''}${num(n, un === '%' ? 1 : 3)} ${un}`)
+  const marca = (c, campo, ext) => (ext.melhor && c[campo] === ext.melhor[campo] && ext.melhor !== ext.pior ? ' class="aprovado"' : ext.pior && c[campo] === ext.pior[campo] && ext.melhor !== ext.pior ? ' class="reprovado"' : '')
+  const indicadores = !est.porCaminhao.length ? '' : `<h2>Indicadores da concretagem</h2>
+<div class="cards">
+<div>Projeto × lançado<b>${sinal(est.volumes.difProjeto, 'm³')}</b><small>${num(est.volumes.projeto)} projeto · ${num(est.volumes.descarregado)} lançado (${sinal(est.volumes.difProjetoPct, '%')})</small></div>
+<div>Nota × descarregado<b>${num(est.volumes.naoDescarregado)} m³</b><small>não descarregado de ${num(est.volumes.nota)} m³ das notas</small></div>
+${est.volumes.difPedido != null ? `<div>Entregue × pedido<b>${sinal(est.volumes.difPedido, 'm³')}</b><small>pedido ${num(est.volumes.pedido)} m³</small></div>` : ''}
+<div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
+<div>Lançamento<b>${tm(est.tempos.lancamento)}</b><small>1ª chegada ${esc(est.tempos.primeiraChegada)} → fim ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
+<div>Produtividade<b>${est.tempos.m3PorHora != null ? `${num(est.tempos.m3PorHora, 1)} m³/h` : '—'}</b><small>lançado ÷ tempo de lançamento</small></div>
+${est.tempos.esperaInicial != null ? `<div>Equipe esperando o 1º caminhão<b>${tm(est.tempos.esperaInicial)}</b><small>início ${esc(est.tempos.inicioEquipe)} · chegada ${esc(est.tempos.primeiraChegada)}</small></div>` : ''}
+<div>Obra parada entre caminhões<b>${tm(est.tempos.paradas)}</b><small>${est.maiorEspera ? `maior: ${tm(est.maiorEspera.esperaAnterior)} antes da NF ${esc(est.maiorEspera.nf)} (${esc(est.maiorEspera.chegada)})` : 'sem espera'}</small></div>
+<div>Intervalo entre chegadas<b>${tm(est.intervalo.media)}</b><small>${est.intervalo.maior ? `maior ${tm(est.intervalo.maior.minutos)} (${esc(est.intervalo.maior.de)} → ${esc(est.intervalo.maior.ate)})` : 'média'}</small></div>
+${est.slump ? `<div>Slump das notas<b>${num(est.slump.media, 1)} cm</b><small>de ${num(est.slump.min, 1)} a ${num(est.slump.max, 1)} · ${est.abatimentosFora} abatimento(s) fora da tolerância</small></div>` : ''}
+<div>Acima de 2h30 da usina<b class="${est.acimaDoLimite ? 'reprovado' : 'aprovado'}">${est.acimaDoLimite} de ${est.porCaminhao.length}</b><small>caminhões</small></div>
+</div>
+<table style="margin-top:8px"><thead><tr><th></th><th>Melhor</th><th>Pior</th><th>Média</th></tr></thead><tbody>
+<tr><td>Trajeto (usina → obra)</td><td>${quem(est.trajeto.melhor, 'trajeto')}</td><td>${quem(est.trajeto.pior, 'trajeto')}</td><td>${tm(est.trajeto.media)}</td></tr>
+<tr><td>Descarga (chegada → fim)</td><td>${quem(est.descarga.melhor, 'descarga')}</td><td>${quem(est.descarga.pior, 'descarga')}</td><td>${tm(est.descarga.media)}</td></tr>
+<tr><td>Usina → fim da descarga</td><td>${quem(est.totalUsina.melhor, 'total')}</td><td>${quem(est.totalUsina.pior, 'total')}</td><td>${tm(est.totalUsina.media)}</td></tr>
+</tbody></table>
+<h2>Linha do tempo dos caminhões</h2>
+${graficoLinhaDoTempo(est)}
+<p><small>Cinza: trajeto da usina à obra. Verde: descarga (chegada → fim). Tracejado vermelho: a equipe entra em campo.</small></p>
+<h2>Tempos por caminhão</h2>
+<table><thead><tr><th>#</th><th>NF</th><th>Usina</th><th>Chegada</th><th>Fim</th><th class="n">Trajeto</th><th class="n">Descarga</th><th class="n">Usina → fim</th><th class="n">Obra parada antes</th><th class="n">Nota</th><th class="n">Descarregado</th></tr></thead>
+<tbody>${est.porCaminhao.map((c) => `<tr><td>${c.ordem}</td><td>${esc(c.nf)}${c.numero ? ` <small>(nº ${esc(c.numero)})</small>` : ''}</td><td>${esc(c.usina ?? '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.fim ?? '—')}</td>
+<td class="n"><span${marca(c, 'trajeto', est.trajeto)}>${tm(c.trajeto)}</span></td><td class="n"><span${marca(c, 'descarga', est.descarga)}>${tm(c.descarga)}</span></td><td class="n${c.total > LIMITE_USINA_MIN ? ' reprovado' : ''}">${tm(c.total)}</td><td class="n">${tm(c.esperaAnterior)}</td><td class="n">${num(c.m3)} m³</td><td class="n">${num(c.descarregado)} m³</td></tr>`).join('')}</tbody></table>
+<p><small>Verde: melhor tempo; vermelho: pior tempo ou acima de 2h30 da usina.</small></p>`
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
     const al = alertasDoCaminhao(c, conc.classe)
-    return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(c.lacre || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}</td>
+    return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}</td>
 <td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}${c.abatimentos?.length ? `<br><small>abat. ${c.abatimentos.map((x) => num(x, 1)).join(' / ')}</small>` : ''}</td>
-<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="13" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
+<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="12" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
   }
   const cps = lista.map((c, i) => `<tr><td>${i + 1}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · NF ${esc(c.nf)} · ${cpsDoCaminhao(c)} CPs</td>${IDADES_CP.map((idade) => {
     const mpa = c.rompimentos?.find((x) => x.idade === idade)?.mpa
@@ -280,9 +395,10 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Entregue − projeto<b>${num(resumo.difProjeto)} m³</b></div>
 <div>Resultado<b class="${resumo.situacao}">${resumo.situacao === 'sem_caminhao' ? '—' : NOME_ACEITE[resumo.situacao]}</b><small>${resumo.aprovados} aprov. · ${resumo.reprovados} reprov.</small></div>
 </div></div>
+${indicadores}
 <h2>Caminhões</h2>
-<table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Lacre</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump / abat. (cm)</th><th>Aceite (fck)</th></tr></thead>
-<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="14">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
+<table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump / abat. (cm)</th><th>Aceite (fck)</th></tr></thead>
+<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="13">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
 <h2>Corpos de prova (MPa)</h2>
 <table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
 <h2>Divergências com o IFC</h2>

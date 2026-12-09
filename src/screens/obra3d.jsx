@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, juntarRelatorios, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -364,6 +364,18 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const janela = window.open('', '_blank')
     if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
     janela.document.write(juntarRelatorios([concOuLista].flat().map(htmlDaConcretagem)))
+    janela.document.close()
+    setTimeout(() => { janela.focus(); janela.print() }, 600)
+  }
+  // Todas as concretagens numa tabela (por nº ou data, período opcional); com "completo", o relatório de cada uma depois.
+  function relatorioDeTodas({ ordem, de, ate, completo }) {
+    const resumo = resumoDasConcretagens(concDia, volumeDoGuid, { ordem, de, ate })
+    if (!resumo.linhas.length) return carga.avisar('Nenhuma concretagem nesse período.')
+    const janela = window.open('', '_blank')
+    if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
+    const capa = htmlResumoDasConcretagens({ obra: nomeObra, resumo, ordem, de, ate, geradoEm: new Date().toLocaleString('pt-BR') })
+    const ids = resumo.linhas.map((l) => l.id)
+    janela.document.write(completo ? juntarRelatorios([capa, ...ids.map((id) => htmlDaConcretagem(concDia.find((c) => c.id === id)))]) : capa)
     janela.document.close()
     setTimeout(() => { janela.focus(); janela.print() }, 600)
   }
@@ -883,7 +895,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id }, `✓ ${etapa.nome}: concretagem aberta. Toque numa peça dela para lançar os caminhões.`)
               return r
             }}
-            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} nVarios={variosCaminhoes.size}
+            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size}
             garantirConcretagem={async (guid, classe, inicio) => {
               // 1º caminhão lançado direto na peça: põe a peça numa etapa (se não estiver) e abre a concretagem do dia.
               let etapa = etapasPlano.find((e) => e.pecas.includes(guid))
@@ -906,7 +918,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <ConcretagensDoDia lista={concDia} aberta={concAberta} abrir={(id) => { setConcVista(id); if (id) { setModoSel(false); setSelecionados(new Set()) } if (id) viz.current?.enquadrar(data.modelo.elementos.filter((e) => concDia.find((c) => c.id === id)?.pecas.includes(e.guid)).map((e) => e.id)) }}
               guidsSel={(() => { const g = [...selecionados].map((id) => porId[id]?.guid).filter((x) => x && aceitaConcreto(porGuidEl[x])); return g.length ? g : elemento?.guid && aceitaConcreto(elemento) ? [elemento.guid] : [] })()}
               selecionar={() => { setModoSel(true); setConcVista(null) }} modoSel={modoSel} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga}
-              relatorio={relatorioConcretagem} />
+              relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} />
             <details className="o3d-secao" style={{ marginTop: 16 }}>
               <summary>Caminhão numa peça só (registro antigo)</summary>
             <PecaDoPainel elemento={elemento} sel={sel} nomePav={nomePav} abrirFicha={() => setFichaAberta(true)} />
@@ -1609,7 +1621,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem }) {
+function PlanoDeConcretagem({ relatorioTodas, nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem }) {
   const [nova, setNova] = useState(false)
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
@@ -1678,7 +1690,7 @@ function PlanoDeConcretagem({ nVarios = 0, etapas, cores, elemento, guidsSel, mo
       })()}
       {elemento && divisao && <div className="o3d-caminhao" style={{ marginTop: 8 }}><b>Cortar a peça (juntas de concretagem)</b>{divisao}</div>}
       {!elemento && <p className="sub" style={{ marginTop: 12 }}>Toque numa peça de concreto (pilar, viga, laje, fundação, escada) para cortar.</p>}
-      {concDia.length > 0 && <div style={{ marginTop: 16 }}><RelatorioPorNumeroOuData lista={concDia} relatorio={relatorio} /></div>}
+      {concDia.length > 0 && <div style={{ marginTop: 16 }}><RelatorioPorNumeroOuData lista={concDia} relatorio={relatorio} relatorioTodas={relatorioTodas} /></div>}
       <p className="rotulo" style={{ margin: '16px 0 4px' }}>Etapas · {etapas.length}</p>
       {!modoSel && <button className="btn leve" onClick={selecionar}>Selecionar peças no 3D</button>}
       {modoSel && <p className="sub" style={{ margin: 0 }} role="status">{guidsSel.length} {guidsSel.length === 1 ? 'peça de concreto selecionada' : 'peças de concreto selecionadas'}. Toque nas peças e partes (ou "o andar inteiro") e use "Pôr na etapa".</p>}
@@ -1929,12 +1941,12 @@ function CuraDaEtapa({ etapa, concretagem, hoje, gravar }) {
   )
 }
 
-function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio }) {
+function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio, relatorioTodas }) {
   const [nova, setNova] = useState(false)
   if (aberta) return <ConcretagemAberta conc={aberta} fechar={() => abrir(null)} guidsSel={guidsSel} selecionar={selecionar} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} relatorio={relatorio} />
   return (
     <div style={{ marginTop: 12 }}>
-      <RelatorioPorNumeroOuData lista={lista} relatorio={relatorio} />
+      <RelatorioPorNumeroOuData lista={lista} relatorio={relatorio} relatorioTodas={relatorioTodas} />
       <p className="rotulo" style={{ margin: '12px 0 4px' }}>Concretagens · {lista.length}</p>
       {lista.map((c) => {
         const r = resumoDaConcretagem(c, volumeDe)
@@ -1955,10 +1967,11 @@ function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel
 }
 
 // Relatório pelo nº da concretagem ou por uma data (todas as concretagens do dia, uma página cada).
-function RelatorioPorNumeroOuData({ lista, relatorio }) {
+function RelatorioPorNumeroOuData({ lista, relatorio, relatorioTodas }) {
   const [numero, setNumero] = useState('')
   const [data, setData] = useState('')
   const [erro, setErro] = useState(null)
+  const [todas, setTodas] = useState({ ordem: 'numero', de: '', ate: '', completo: false })
   const numeros = [...new Set(lista.map((c) => c.numero).filter(Boolean))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
   const datas = [...new Set(lista.map((c) => c.data))].sort().reverse()
   function gerar(filtro) {
@@ -1981,6 +1994,16 @@ function RelatorioPorNumeroOuData({ lista, relatorio }) {
         </label>
         <button className="btn leve" disabled={!data} onClick={() => gerar({ data })}>Gerar pela data</button>
       </div>
+      <p className="rotulo" style={{ margin: '10px 0 4px' }}>Todas as concretagens</p>
+      <div className="o3d-datas" style={{ alignItems: 'flex-end' }}>
+        <label className="gv-campo">Em ordem de
+          <select value={todas.ordem} onChange={(e) => setTodas({ ...todas, ordem: e.target.value })}><option value="numero">nº</option><option value="data">data</option></select>
+        </label>
+        <label className="gv-campo">De (opcional)<input type="date" value={todas.de} onChange={(e) => setTodas({ ...todas, de: e.target.value })} /></label>
+        <label className="gv-campo">Até (opcional)<input type="date" value={todas.ate} onChange={(e) => setTodas({ ...todas, ate: e.target.value })} /></label>
+        <button className="btn leve" onClick={() => (todas.de && todas.ate && todas.de > todas.ate ? setErro('A data "de" vem depois da data "até".') : (setErro(null), relatorioTodas(todas)))}>Gerar de todas</button>
+      </div>
+      <label style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, fontSize: 14 }}><input type="checkbox" checked={todas.completo} onChange={(e) => setTodas({ ...todas, completo: e.target.checked })} /> Com o relatório completo de cada uma depois da tabela</label>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
     </div>
   )

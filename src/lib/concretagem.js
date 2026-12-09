@@ -147,11 +147,71 @@ export function concretagensPor(lista, { numero = '', data = '' } = {}) {
     .filter((c) => (!n || String(c.numero ?? '').trim().toLowerCase() === n) && (!data || c.data === data))
     .sort((a, b) => a.data.localeCompare(b.data) || (parseInt(a.numero, 10) || 0) - (parseInt(b.numero, 10) || 0))
 }
+// Todas as concretagens numa tabela (pedido do dono, 08/12): em ordem de nº ou de data, com período opcional e totais.
+const numeroDe = (c) => parseInt(String(c.numero ?? ''), 10)
+export function resumoDasConcretagens(lista, volumeDe = () => null, { ordem = 'numero', de = '', ate = '' } = {}) {
+  const concs = (lista ?? []).filter(ehConcretagemDoDia).filter((c) => (!de || c.data >= de) && (!ate || c.data <= ate))
+    .sort((a, b) => (ordem === 'data'
+      ? a.data.localeCompare(b.data) || (numeroDe(a) || 0) - (numeroDe(b) || 0)
+      : (Number.isFinite(numeroDe(a)) ? numeroDe(a) : Infinity) - (Number.isFinite(numeroDe(b)) ? numeroDe(b) : Infinity) || a.data.localeCompare(b.data)))
+  const linhas = concs.map((c) => {
+    const r = resumoDaConcretagem(c, volumeDe)
+    const e = estatisticasDaConcretagem(c, volumeDe)
+    return {
+      id: c.id, numero: c.numero || '', data: c.data, titulo: c.titulo || `${c.pecas.length} peças`, classe: c.classe, pecas: c.pecas.length,
+      caminhoes: r.caminhoes, cps: r.cps, pedido: r.pedido, nota: e.volumes.nota, descarregado: e.volumes.descarregado, projeto: e.volumes.projeto,
+      difProjeto: e.volumes.difProjeto, difProjetoPct: e.volumes.difProjetoPct, duracao: e.tempos.total, m3PorHora: e.tempos.m3PorHora,
+      acimaDoLimite: e.acimaDoLimite, alertas: r.alertas, situacao: r.situacao,
+    }
+  })
+  const soma = (k) => r3(linhas.reduce((s, l) => s + (l[k] ?? 0), 0))
+  const horas = linhas.reduce((s, l) => s + (l.m3PorHora ? l.descarregado / l.m3PorHora : 0), 0)
+  const totais = {
+    concretagens: linhas.length, caminhoes: soma('caminhoes'), cps: soma('cps'), nota: soma('nota'), descarregado: soma('descarregado'), projeto: soma('projeto'),
+    difProjeto: linhas.some((l) => l.difProjeto != null) ? soma('difProjeto') : null,
+    m3PorHora: horas ? Math.round((linhas.filter((l) => l.m3PorHora).reduce((s, l) => s + l.descarregado, 0) / horas) * 10) / 10 : null,
+    reprovadas: linhas.filter((l) => l.situacao === 'reprovado').length, acimaDoLimite: soma('acimaDoLimite'),
+  }
+  return { linhas, totais }
+}
+export function htmlResumoDasConcretagens({ obra, resumo, ordem, de = '', ate = '', geradoEm }) {
+  const { linhas, totais: t } = resumo
+  const sinal = (n) => (n == null ? '—' : `${n > 0 ? '+' : ''}${num(n)}`)
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Concretagens - ${esc(obra)}</title>
+<style>
+@page { size: A4 landscape; margin: 12mm; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 11px/1.4 Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+header { border-bottom: 3px solid #0B3D1E; padding-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
+h1 { font-size: 17px; margin: 0; } .marca { font-size: 12px; letter-spacing: .3em; font-weight: bold; color: #0B3D1E; }
+.cards { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; } .cards div { border: 1px solid #0B3D1E; border-radius: 6px; padding: 6px 10px; min-width: 110px; } .cards b { display: block; font-size: 15px; }
+table { width: 100%; border-collapse: collapse; } th { background: #0B3D1E; color: #fff; text-align: left; padding: 4px 5px; font-size: 9px; text-transform: uppercase; }
+td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n { text-align: right; white-space: nowrap; } tfoot td { font-weight: bold; border-top: 2px solid #0B3D1E; }
+.aprovado { color: #0B7A3B; font-weight: bold; } .reprovado { color: #B3261E; font-weight: bold; } footer { margin-top: 14px; font-size: 9px; color: #555; }
+</style></head><body>
+<header><div><div class="marca">∞ INFINITY</div><h1>Concretagens da obra · por ${ordem === 'data' ? 'data' : 'nº'}</h1></div><div>${esc(obra)}<br>${de || ate ? `${de ? dataBr(de) : 'início'} a ${ate ? dataBr(ate) : 'hoje'}` : 'todo o período'}</div></header>
+<div class="cards">
+<div>Concretagens<b>${t.concretagens}</b><small>${t.caminhoes} caminhões · ${t.cps} CPs</small></div>
+<div>Projeto<b>${num(t.projeto)} m³</b></div>
+<div>Lançado<b>${num(t.descarregado)} m³</b><small>notas ${num(t.nota)} m³</small></div>
+<div>Lançado − projeto<b>${sinal(t.difProjeto)} m³</b></div>
+<div>Produtividade média<b>${t.m3PorHora != null ? `${num(t.m3PorHora, 1)} m³/h` : '—'}</b></div>
+<div>Acima de 2h30 da usina<b class="${t.acimaDoLimite ? 'reprovado' : 'aprovado'}">${t.acimaDoLimite}</b><small>caminhões</small></div>
+<div>Reprovadas<b class="${t.reprovadas ? 'reprovado' : 'aprovado'}">${t.reprovadas}</b></div>
+</div>
+<table><thead><tr><th>Nº</th><th>Data</th><th>Peças</th><th>Classe</th><th class="n">Caminhões</th><th class="n">CPs</th><th class="n">Pedido</th><th class="n">Notas</th><th class="n">Lançado</th><th class="n">Projeto</th><th class="n">Lançado − projeto</th><th class="n">Duração</th><th class="n">m³/h</th><th>Resultado</th></tr></thead>
+<tbody>${linhas.map((l) => `<tr><td>${esc(l.numero || '—')}</td><td>${dataBr(l.data)}</td><td>${esc(l.titulo)} <small>(${l.pecas})</small></td><td>${esc(l.classe ?? '—')}</td><td class="n">${l.caminhoes}</td><td class="n">${l.cps}</td><td class="n">${num(l.pedido)}</td><td class="n">${num(l.nota)}</td><td class="n">${num(l.descarregado)}</td><td class="n">${num(l.projeto)}</td>
+<td class="n">${sinal(l.difProjeto)}${l.difProjetoPct != null ? ` <small>(${l.difProjetoPct > 0 ? '+' : ''}${num(l.difProjetoPct, 1)}%)</small>` : ''}</td><td class="n">${textoMinutos(l.duracao)}</td><td class="n">${l.m3PorHora != null ? num(l.m3PorHora, 1) : '—'}</td><td class="${l.situacao}">${l.situacao === 'sem_caminhao' ? 'Sem caminhão' : NOME_ACEITE[l.situacao]}${l.alertas ? ` <small>⚠ ${l.alertas}</small>` : ''}</td></tr>`).join('') || '<tr><td colspan="14">Nenhuma concretagem no período.</td></tr>'}</tbody>
+<tfoot><tr><td colspan="4">Total · ${t.concretagens} concretagens</td><td class="n">${t.caminhoes}</td><td class="n">${t.cps}</td><td></td><td class="n">${num(t.nota)}</td><td class="n">${num(t.descarregado)}</td><td class="n">${num(t.projeto)}</td><td class="n">${sinal(t.difProjeto)}</td><td></td><td class="n">${t.m3PorHora != null ? num(t.m3PorHora, 1) : '—'}</td><td></td></tr></tfoot></table>
+<footer>Gerado pelo Infinity em ${esc(geradoEm)}. Volumes em m³. Lançado = o descarregado nas peças (sem indicação, a nota inteira). Duração: da entrada da equipe (ou da 1ª chegada) ao fim da última descarga.</footer>
+</body></html>`
+}
+
 // Vários relatórios num documento só (um por página): o cabeçalho do primeiro e o corpo de cada um.
 export function juntarRelatorios(htmls) {
   if (htmls.length <= 1) return htmls[0] ?? ''
   const corpo = (h) => h.slice(h.indexOf('<body>') + 6, h.lastIndexOf('</body>'))
-  return `${htmls[0].slice(0, htmls[0].indexOf('<body>') + 6)}${htmls.map((h, i) => `<section${i ? ' style="break-before: page"' : ''}>${corpo(h)}</section>`).join('')}</body></html>`
+  const estilos = [...new Set(htmls.map((h) => h.match(/<style>[\s\S]*?<\/style>/)?.[0] ?? ''))].join('') // o estilo de cada tipo de relatório
+  return `${htmls[0].slice(0, htmls[0].indexOf('</head>'))}${estilos.replace(htmls[0].match(/<style>[\s\S]*?<\/style>/)?.[0] ?? '', '')}</head><body>${htmls.map((h, i) => `<section${i ? ' style="break-before: page"' : ''}>${corpo(h)}</section>`).join('')}</body></html>`
 }
 
 // Linhas por elemento: projeto, lançado, diferença (lançado − projeto) e os caminhões.

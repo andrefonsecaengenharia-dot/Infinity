@@ -181,5 +181,19 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('relatório por data: as do dia, na ordem do nº', m.concretagensPor(lista, { data: '2026-12-08' }).map((c) => c.id), ['b', 'a'])
   conferir('juntar relatórios: um documento, uma página por concretagem', (() => { const j = m.juntarRelatorios(['<html><head><style>x</style></head><body>A</body></html>', '<html><head></head><body>B</body></html>']); return [j.match(/<body>/g).length, j.includes('A</section><section style="break-before: page">B')] })(), [1, true])
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  const lista = [
+    { id: 'a', numero: '10', data: '2026-12-01', pecas: ['x'], caminhoes: [{ nf: '1', m3: 8, chegada: '08:00', saida: '09:00' }] },
+    { id: 'b', numero: '2', data: '2026-12-05', pecas: ['y'], caminhoes: [{ nf: '2', m3: 6, chegada: '10:00', saida: '10:30' }] },
+    { id: 'c', numero: '', data: '2026-12-03', pecas: ['z'], caminhoes: [] },
+  ]
+  const vol = { x: 7, y: 6, z: 1 }
+  conferir('todas por nº: 2, 10 e sem nº por último', m.resumoDasConcretagens(lista, (g) => vol[g]).linhas.map((l) => l.id), ['b', 'a', 'c'])
+  conferir('todas por data, com período', m.resumoDasConcretagens(lista, (g) => vol[g], { ordem: 'data', de: '2026-12-02' }).linhas.map((l) => l.id), ['c', 'b'])
+  conferir('totais de todas', (({ concretagens, caminhoes, nota, descarregado, projeto, difProjeto, m3PorHora }) => ({ concretagens, caminhoes, nota, descarregado, projeto, difProjeto, m3PorHora }))(m.resumoDasConcretagens(lista, (g) => vol[g]).totais), { concretagens: 3, caminhoes: 2, nota: 14, descarregado: 14, projeto: 14, difProjeto: 1, m3PorHora: 9.3 })
+  conferir('juntar relatórios de tipos diferentes leva o estilo dos dois', (() => { const j = m.juntarRelatorios(['<html><head><style>a{}</style></head><body>A</body></html>', '<html><head><style>b{}</style></head><body>B</body></html>']); return [j.includes('a{}'), j.includes('b{}'), j.match(/<style>/g).length] })(), [true, true, 2])
+  conferir('relatório de todas tem a tabela e o total', (() => { const h = m.htmlResumoDasConcretagens({ obra: 'Obra (fictícia)', resumo: m.resumoDasConcretagens(lista, (g) => vol[g]), ordem: 'numero', geradoEm: 'agora' }); return [h.includes('Concretagens da obra · por nº'), h.includes('Total · 3 concretagens')] })(), [true, true])
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

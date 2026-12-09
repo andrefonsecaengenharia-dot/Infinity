@@ -2031,7 +2031,7 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
       <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
         <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs</b>
         <span>
-          <button className="link" onClick={editar}>Editar</button>
+          <button className="btn leve" onClick={editar}>✎ Corrigir</button>
           <button className="link" onClick={() => window.confirm(`Apagar o caminhão NF ${k.nf} e os corpos de prova dele?`) && carga.apagarConcreto(k.id)}>Apagar</button>
         </span>
       </div>
@@ -2086,19 +2086,21 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       <b>{titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">1. Saída da usina<input type="time" value={k.usina} onChange={campo('usina')} /></label>
-        <label className="gv-campo">2. Placa<input value={k.placa} onChange={campo('placa')} /></label>
-        <label className="gv-campo">3. Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
-        <label className="gv-campo">4. Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
+        <label className="gv-campo">2. Chegada na obra<input type="time" value={k.chegada} onChange={campo('chegada')} /></label>
+        <label className="gv-campo">3. Placa<input value={k.placa} onChange={campo('placa')} /></label>
+        <label className="gv-campo">4. Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
+        <label className="gv-campo">5. Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
         {classeTravada
-          ? <label className="gv-campo">5. Classe (do projeto)<input value={classeTravada} readOnly aria-readonly="true" title="A classe vem do IFC e não se troca" /></label>
-          : <label className="gv-campo">5. Classe<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
+          ? <label className="gv-campo">6. Classe (do projeto)<input value={classeTravada} readOnly aria-readonly="true" title="A classe vem do IFC e não se troca" /></label>
+          : <label className="gv-campo">6. Classe<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
         {extra && <label className="gv-campo">Classe acrescentada<input value={k.classeExtra} onChange={campo('classeExtra')} placeholder="C35" /></label>}
+        <label className="gv-campo">7. Volume (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
       </div>
       {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">6. Slump da nota (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="10" /></label>
+        <label className="gv-campo">8. Slump da nota (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="10" /></label>
         {abat.slice(0, nAbat).map((v, i) => (
-          <label key={i} className="gv-campo">{7 + i}. {i + 1}º abatimento (cm)<input inputMode="decimal" value={v} onChange={(ev) => setAbat(abat.map((x, j) => (j === i ? ev.target.value : x)))} /></label>
+          <label key={i} className="gv-campo">8. {i + 1}º abatimento (cm)<input inputMode="decimal" value={v} onChange={(ev) => setAbat(abat.map((x, j) => (j === i ? ev.target.value : x)))} /></label>
         ))}
       </div>
       <span>
@@ -2106,11 +2108,9 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
         {nAbat > 1 && <button className="link" onClick={() => { setAbat(abat.map((x, j) => (j === nAbat - 1 ? '' : x))); setNAbat(nAbat - 1) }}>Tirar o {nAbat}º</button>}
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Volume (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
+        <label className="gv-campo">9. CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
+        <label className="gv-campo">10. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
         <label className="gv-campo">Lacre<input value={k.lacre} onChange={campo('lacre')} /></label>
-        <label className="gv-campo">CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-        <label className="gv-campo">Chegada na obra<input type="time" value={k.chegada} onChange={campo('chegada')} /></label>
-        <label className="gv-campo">Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
       </div>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {a}</p>)}
       <p className="rotulo" style={{ margin: '10px 0 0' }}>Corpos de prova (MPa) · moldados em {formatarData(conc.data)}</p>

@@ -66,6 +66,7 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   const k7 = rc.data.find((c) => c.id === c1.id).caminhoes.find((k) => k.nf === '7777')
   conferir('a classe do caminhão fica a da concretagem (IFC); a diferente vai como classe acrescentada', [k7.classe, k7.classeExtra, k7.abatimentos], [lerClasse(c1.classe), 'C35', [10, 11]])
   await dados.apagarRegistroConcreto(k7.id)
+  conferir('a camada de dados recusa distribuir mais que o caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '7778', m3: 5, chegada: '09:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: c1.pecas[0], m3: 6 }] })).erro, 'A soma lançada nas peças (6 m³) passa do volume do caminhão (5 m³).')
 }
 conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10, abatimentos: [10] })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
 const rr = await dados.registrarRompimento(k1.id, { idade: 28, mpa: [31, 32] })
@@ -103,6 +104,24 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('tolerância do abatimento (NBR 7212): slump 8 ±1, 12 ±2, 18 ±3', [m.toleranciaAbatimento(8), m.toleranciaAbatimento(12), m.toleranciaAbatimento(18)], [1, 2, 3])
   conferir('só o 2º abatimento fora (12 com slump 10 ± 2 está dentro; 13 fora)', m.abatimentosForaDaTolerancia({ slump: 10, abatimentos: [12, 13, 8] }), [{ n: 2, valor: 13 }])
   conferir('avisos: abatimento fora e classe acrescentada diferente', m.alertasDoCaminhao({ classe: 'C30', classeExtra: 'C35', slump: 10, abatimentos: [14] }, 'C30'), ['classe acrescentada C35, projeto C30', '1º abatimento 14 cm fora da tolerância (slump 10 ± 2 cm)'])
+}
+{
+  const m = await import('../src/lib/concretagem.js')
+  const vol = { L1: 10, V1: 3, V2: 2 }
+  const conc = { pecas: ['L1', 'V1', 'V2'], caminhoes: [
+    { id: 'a', nf: '1', m3: 8, distribuicao: [{ guid: 'L1', m3: 8 }] },
+    { id: 'b', nf: '2', m3: 8, distribuicao: [{ guid: 'L1', m3: 2 }, { guid: 'V1', m3: 3 }, { guid: 'V2', m3: 2.5 }] },
+    { id: 'c', nf: '3', m3: 1 },
+  ] }
+  const v = m.volumesPorElemento(conc, (g) => vol[g])
+  conferir('volume por elemento: um caminhão em várias peças e uma peça com vários caminhões', v.linhas.map((l) => [l.guid, l.lancado, l.dif, l.caminhoes]), [['L1', 10, 0, ['1', '2']], ['V1', 3, 0, ['2']], ['V2', 2.5, 0.5, ['2']]])
+  conferir('o que foi entregue sem peça indicada (0,5 do 2º e 1 do 3º)', v.naoDistribuido, 1.5)
+  conferir('concretagem de uma peça só: o caminhão inteiro vai nela', m.distribuicaoDoCaminhao({ m3: 7 }, { pecas: ['X'] }), [{ guid: 'X', m3: 7 }])
+  conferir('preencher na ordem: enche a laje que falta e passa para as vigas', m.preencherNaOrdem({ pecas: ['L1', 'V1', 'V2'], caminhoes: [{ id: 'a', nf: '1', m3: 8, distribuicao: [{ guid: 'L1', m3: 8 }] }] }, 'novo', 8, (g) => vol[g]), [{ guid: 'L1', m3: 2 }, { guid: 'V1', m3: 3 }, { guid: 'V2', m3: 2 }, ].map((d, i, a) => (i === a.length - 1 ? { ...d, m3: 3 } : d)))
+  conferir('distribuição inválida: soma acima do caminhão, peça de fora, repetida', [
+    m.validarDistribuicao([{ guid: 'L1', m3: 5 }, { guid: 'V1', m3: 4 }], 8, ['L1', 'V1']), m.validarDistribuicao([{ guid: 'Z', m3: 1 }], 8, ['L1']),
+    m.validarDistribuicao([{ guid: 'L1', m3: 1 }, { guid: 'L1', m3: 1 }], 8, ['L1']), m.validarDistribuicao([{ guid: 'L1', m3: 8 }], 8, ['L1']),
+  ], ['A soma lançada nas peças (9 m³) passa do volume do caminhão (8 m³).', 'Peça fora desta concretagem.', 'Peça repetida na distribuição.', null])
 }
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

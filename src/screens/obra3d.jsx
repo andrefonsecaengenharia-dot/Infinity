@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { aceiteDoCaminhao, alertasDoCaminhao, CPS_PADRAO, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { aceiteDoCaminhao, alertasDoCaminhao, CPS_PADRAO, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -365,7 +365,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const andar = porGuidEl[conc.pecas[0]]?.pavimentoId
     const foto = viz.current?.fotoDoConjunto((id) => guids.has(porId[id]?.guid) || (andar != null && porId[id]?.pavimentoId === andar),
       (id) => (guids.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#C9D0CC', opacidade: 0.25 })) ?? null
-    const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid) }))
+    const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid) }))
     janela.document.write(htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') }))
     janela.document.close()
     setTimeout(() => { janela.focus(); janela.print() }, 600)
@@ -1650,11 +1650,15 @@ function PlanoDeConcretagem({ etapas, cores, elemento, guidsSel, modoSel, seleci
         // A concretagem da peça tocada: caminhões (nº, nota fiscal, m³, CPs) lançados aqui mesmo.
         const etapa = etapas.find((e) => e.pecas.includes(elemento.guid))
         const conc = concDia.find((c) => c.id === etapa?.concretagemId) ?? concDia.find((c) => c.pecas.includes(elemento.guid))
-        if (conc) return <ConcretagemAberta key={conc.id} conc={conc} guidsSel={guidsSel} selecionar={selecionar} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} relatorio={relatorio} />
+        if (conc) return <>
+          <p className="sub" style={{ margin: '8px 0 0' }}>Lançado nesta peça: <b>{m3t(lancadoPorPeca(conc).porPeca[elemento.guid]?.m3 ?? 0)}</b> de {m3t(volumeDe(elemento.guid))} de projeto{lancadoPorPeca(conc).porPeca[elemento.guid]?.caminhoes.length ? ` · caminhões NF ${lancadoPorPeca(conc).porPeca[elemento.guid].caminhoes.join(', ')}` : ''}</p>
+          <ConcretagemAberta key={conc.id} conc={conc} guidsSel={guidsSel} selecionar={selecionar} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} relatorio={relatorio} />
+        </>
         return (
           <div style={{ marginTop: 8 }}>
             <p className="sub" style={{ margin: '0 0 4px' }}>{etapa ? `Na ${etapa.nome}, ainda sem concretagem.` : 'Peça sem etapa.'} Lance o 1º caminhão: ao salvar, {etapa ? '' : 'a peça entra numa etapa nova e '}a concretagem do dia é aberta.</p>
-            <FormCaminhaoDoDia key={elemento.guid} conc={{ id: null, data: etapa?.data ?? hoje, classe: classeDe(elemento.guid) ?? '', caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
+            <FormCaminhaoDoDia key={elemento.guid} conc={{ id: null, data: etapa?.data ?? hoje, classe: classeDe(elemento.guid) ?? '', pecas: etapa?.pecas ?? [elemento.guid], caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
+              nomeDe={(g) => nomeDaPeca(porGuidEl[g], nomePav)} volumeDe={volumeDe}
               fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe)} />
           </div>
         )
@@ -1935,6 +1939,8 @@ function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel
   )
 }
 
+const nomeDaPeca = (e, nomePav) => (e ? `${TIPOS[e.tipo]?.nome ?? e.tipo} ${e.nome || 'sem nome'} · ${nomePav[e.pavimentoId] ?? 'sem andar'}` : 'peça')
+
 // Título sugerido pelas peças: "Laje e viga · 3º Pavimento".
 function tituloDasPecas(guids, porGuidEl, nomePav) {
   const els = guids.map((g) => porGuidEl[g]).filter(Boolean)
@@ -1992,6 +1998,9 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
   const [proximo, setProximo] = useState(0)
   const r = resumoDaConcretagem(conc, volumeDe)
   const lista = [...conc.caminhoes].sort((a, b) => a.chegada.localeCompare(b.chegada))
+  const [vista, setVista] = useState('caminhoes')
+  const nomeDe = (g) => nomeDaPeca(porGuidEl[g], nomePav)
+  const vpe = volumesPorElemento(conc, volumeDe)
   if (editando === 'dados') return <FormConcretagem inicial={conc} guidsSel={guidsSel} selecionar={selecionar} modoSel porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} fechar={() => setEditando(null)} />
   return (
     <div style={{ marginTop: 12 }}>
@@ -2012,12 +2021,34 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
         {r.difProjeto != null && <li>Entregue − projeto<b>{r.difProjeto > 0 ? '+' : ''}{m3t(r.difProjeto)}</b></li>}
         <li>Resultado<b className={`o3d-aceite ${r.situacao}`}>{NOME_ACEITE[r.situacao]}</b></li>
       </ul>
+      <div className="o3d-abas" role="tablist" style={{ marginTop: 10 }}>
+        <button role="tab" aria-selected={vista === 'caminhoes'} onClick={() => setVista('caminhoes')}>Caminhões · {lista.length}</button>
+        <button role="tab" aria-selected={vista === 'elementos'} onClick={() => setVista('elementos')}>Volume por elemento · {conc.pecas.length}</button>
+      </div>
+      {vista === 'elementos' && (
+        <div>
+          <table className="o3d-tabela">
+            <thead><tr><th>Elemento</th><th>Projeto</th><th>Lançado</th><th>Lançado − projeto</th><th>Caminhões (NF)</th></tr></thead>
+            <tbody>{vpe.linhas.map((l) => (
+              <tr key={l.guid}>
+                <td>{nomeDe(l.guid)}</td><td>{m3t(l.projeto)}</td><td><b>{m3t(l.lancado)}</b></td>
+                <td className={l.dif == null ? '' : l.dif > 0 ? 'mais' : l.dif < 0 ? 'menos' : ''}>{l.dif == null ? (l.lancado ? '—' : `falta ${m3t(l.falta)}`) : `${l.dif > 0 ? '+' : ''}${m3t(l.dif)}`}</td>
+                <td>{l.caminhoes.join(', ') || '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {vpe.naoDistribuido > 0 && <p className="erro-campo" style={{ margin: '6px 0 0' }}>⚠ {m3t(vpe.naoDistribuido)} entregues sem peça indicada: use "✎ Corrigir" no caminhão e diga onde foi lançado.</p>}
+          <small className="sub" style={{ margin: 0 }}>Cada caminhão diz quanto foi em cada peça (no formulário, "Onde este caminhão foi lançado"). Concretagem de uma peça só: o caminhão todo vai nela.</small>
+        </div>
+      )}
+      {vista === 'caminhoes' && <>
       {lista.map((k, i) => editando === k.id
-        ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} />
+        ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} fck={r.fck} hoje={hoje} carga={carga} editar={() => setEditando(k.id)} />)}
       {editando === 'novo'
-        ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} />
+        ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditando('novo')}>+ Caminhão</button>}
+      </>}
       {lista.length > 0 && <button className="btn leve" style={{ marginTop: 10, marginLeft: 8 }} onClick={() => relatorio(conc)}>Relatório da concretagem (PDF)</button>}
     </div>
   )
@@ -2046,13 +2077,16 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
   )
 }
 
-function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null }) {
+function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
   const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), classeExtra: inicial?.classeExtra ?? '' })
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
   const classeTravada = lerClasse(conc.classe) // a do IFC (ou a da concretagem): não se troca
+  const pecasConc = conc.pecas ?? []
+  const [dist, setDist] = useState(() => Object.fromEntries((inicial?.distribuicao ?? []).map((d) => [d.guid, t(d.m3)])))
+  const outros = lancadoPorPeca(conc, inicial?.id ?? null).porPeca
   const [cps, setCps] = useState(() => Object.fromEntries(IDADES_CP.map((idade) => {
     const r = inicial?.rompimentos?.find((x) => x.idade === idade)
     return [idade, [t(r?.mpa[0]), t(r?.mpa[1])]]
@@ -2060,10 +2094,11 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
   const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
+    distribuicao: pecasConc.length > 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null }
   const alertas = alertasDoCaminhao(dados, conc.classe)
   async function salvar(eOutro = false) {
-    const e = validarCaminhaoDoDia(dados, conc.data)
+    const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
     const preenchidos = IDADES_CP.filter((idade) => cps[idade].some((v) => v.trim())).map((idade) => ({ idade, mpa: cps[idade].map(lerNumero) }))
     const eCp = preenchidos.map((x) => validarRompimento(x) && `${x.idade} dias: ${validarRompimento(x)}`).find(Boolean)
@@ -2112,6 +2147,25 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
         <label className="gv-campo">10. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
         <label className="gv-campo">Lacre<input value={k.lacre} onChange={campo('lacre')} /></label>
       </div>
+      {pecasConc.length > 1 && (() => {
+        const soma = Math.round(dados.distribuicao.reduce((s, d) => s + (d.m3 || 0), 0) * 1000) / 1000
+        return (
+          <div style={{ marginTop: 8 }}>
+            <p className="rotulo" style={{ margin: '0 0 4px' }}>11. Onde este caminhão foi lançado (m³ em cada peça)</p>
+            <ul className="o3d-dist">
+              {pecasConc.map((g) => (
+                <li key={g}>
+                  <span>{nomeDe(g)}<small>projeto {m3t(volumeDe(g))} · outros caminhões {m3t(outros[g]?.m3 ?? 0)}</small></span>
+                  <input inputMode="decimal" value={dist[g] ?? ''} placeholder="0" aria-label={`m³ deste caminhão em ${nomeDe(g)}`} onChange={(ev) => setDist({ ...dist, [g]: ev.target.value })} />
+                </li>
+              ))}
+            </ul>
+            <small className="sub" style={{ margin: 0 }}>Distribuído {m3t(soma)} de {m3t(dados.m3 ?? 0)}{dados.m3 > 0 && soma < dados.m3 ? ` · falta indicar ${m3t(Math.round((dados.m3 - soma) * 1000) / 1000)}` : ''}</small>
+            <div><button className="link" onClick={() => setDist(Object.fromEntries(preencherNaOrdem(conc, inicial?.id ?? null, dados.m3, volumeDe).map((d) => [d.guid, t(d.m3)])))} disabled={!(dados.m3 > 0)}>Preencher na ordem (enche cada peça até o projeto)</button>
+              <button className="link" onClick={() => setDist({})}>Limpar</button></div>
+          </div>
+        )
+      })()}
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {a}</p>)}
       <p className="rotulo" style={{ margin: '10px 0 0' }}>Corpos de prova (MPa) · moldados em {formatarData(conc.data)}</p>
       <div className="o3d-cps" role="table" aria-label="Corpos de prova do caminhão">

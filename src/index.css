@@ -751,6 +751,16 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-check li.marcado span { color: var(--tinta-2); }
 .o3d-check button { flex: none; min-height: 36px; padding: 0 8px; border: 1px solid var(--linha); border-radius: 6px; font-size: 12px; color: var(--tinta-2); }
 .o3d-check button.sim { border-color: var(--ok); color: var(--ok); background: var(--ok-fundo); }
+.o3d-dist { list-style: none; display: grid; gap: 4px; margin: 0; }
+.o3d-dist li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--linha); padding: 4px 0; font-size: 14px; }
+.o3d-dist li span { flex: 1; display: grid; }
+.o3d-dist li small { color: var(--tinta-2); font-size: 12px; }
+.o3d-dist input { width: 90px; flex: none; }
+.o3d-tabela { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.o3d-tabela th { text-align: left; color: var(--tinta-2); font-weight: 600; padding: 4px; border-bottom: 1px solid var(--linha); }
+.o3d-tabela td { padding: 6px 4px; border-bottom: 1px solid var(--linha); font-variant-numeric: tabular-nums; }
+.o3d-tabela td.mais { color: var(--atencao); }
+.o3d-tabela td.menos { color: var(--critico); }
 .o3d-dicas { margin: 0 0 6px 18px; font-size: 14px; display: grid; gap: 4px; }
 .o3d-cor-etapa { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .o3d-medidas { position: absolute; left: 12px; top: 12px; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, .6); color: var(--escuro); font-size: 14px; font-weight: 600; pointer-events: none; max-width: calc(100% - 24px); }

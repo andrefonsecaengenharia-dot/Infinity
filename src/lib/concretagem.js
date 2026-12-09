@@ -68,6 +68,69 @@ export function aceiteDoCaminhao(caminhao, fck) {
   return { situacao: r.mpa >= fck ? 'aprovado' : 'reprovado', idade: r.idade, mpa: r.mpa }
 }
 
+// ── Volume lançado em cada peça: um caminhão pode concretar várias peças (e uma peça, vários caminhões) ──
+const r3x = (n) => Math.round(n * 1000) / 1000
+// Distribuição do caminhão nas peças: a informada ou, se a concretagem tem uma peça só, o caminhão todo nela.
+export function distribuicaoDoCaminhao(c, conc) {
+  if (c.distribuicao?.length) return c.distribuicao
+  return conc.pecas?.length === 1 && c.m3 > 0 ? [{ guid: conc.pecas[0], m3: c.m3 }] : []
+}
+export function validarDistribuicao(dist, m3, pecas) {
+  for (const d of dist ?? []) {
+    if (!pecas.includes(d.guid)) return 'Peça fora desta concretagem.'
+    if (!(d.m3 > 0 && d.m3 <= 20)) return 'Volume na peça: maior que 0 e até 20 m³.'
+  }
+  if (new Set((dist ?? []).map((d) => d.guid)).size !== (dist ?? []).length) return 'Peça repetida na distribuição.'
+  const soma = r3x((dist ?? []).reduce((s, d) => s + d.m3, 0))
+  if (m3 > 0 && soma > m3 + 0.0005) return `A soma lançada nas peças (${String(soma).replace('.', ',')} m³) passa do volume do caminhão (${String(m3).replace('.', ',')} m³).`
+  return null
+}
+// Por peça: m³ lançado e de quais caminhões (nota fiscal). semCaminhao = caminhão sem a parte distribuída.
+export function lancadoPorPeca(conc, excetoCaminhao = null) {
+  const m = {}
+  let naoDistribuido = 0
+  for (const c of conc.caminhoes ?? []) {
+    if (c.id === excetoCaminhao) continue
+    const dist = distribuicaoDoCaminhao(c, conc)
+    for (const d of dist) {
+      m[d.guid] ??= { m3: 0, caminhoes: [] }
+      m[d.guid].m3 = r3x(m[d.guid].m3 + d.m3)
+      m[d.guid].caminhoes.push(c.nf)
+    }
+    naoDistribuido = r3x(naoDistribuido + (c.m3 ?? 0) - dist.reduce((s, d) => s + d.m3, 0))
+  }
+  return { porPeca: m, naoDistribuido: Math.max(0, naoDistribuido) }
+}
+// Linhas por elemento: projeto, lançado, diferença (lançado − projeto) e os caminhões.
+export function volumesPorElemento(conc, volumeDe) {
+  const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
+  const linhas = conc.pecas.map((guid) => {
+    const projeto = volumeDe(guid) ?? null
+    const lancado = porPeca[guid]?.m3 ?? 0
+    return { guid, projeto, lancado, dif: projeto != null && lancado ? r3x(lancado - projeto) : null, falta: projeto != null ? Math.max(0, r3x(projeto - lancado)) : null, caminhoes: porPeca[guid]?.caminhoes ?? [] }
+  })
+  return { linhas, naoDistribuido }
+}
+// "Preencher na ordem": o caminhão enche as peças em sequência, cada uma até o volume de projeto que ainda falta
+// (descontando os outros caminhões); a sobra vai para a última peça.
+export function preencherNaOrdem(conc, caminhaoId, m3, volumeDe) {
+  const { porPeca } = lancadoPorPeca(conc, caminhaoId)
+  let resto = r3x(m3 ?? 0)
+  const dist = []
+  for (const guid of conc.pecas) {
+    if (resto <= 0) break
+    const falta = Math.max(0, r3x((volumeDe(guid) ?? 0) - (porPeca[guid]?.m3 ?? 0)))
+    const vai = r3x(Math.min(falta, resto))
+    if (vai > 0) { dist.push({ guid, m3: vai }); resto = r3x(resto - vai) }
+  }
+  if (resto > 0 && conc.pecas.length) {
+    const ultima = dist.at(-1)?.guid ?? conc.pecas.at(-1)
+    const d = dist.find((x) => x.guid === ultima)
+    if (d) d.m3 = r3x(d.m3 + resto); else dist.push({ guid: ultima, m3: resto })
+  }
+  return dist
+}
+
 // Corpos de prova moldados por caminhão: o informado; sem ele, 2 por idade de rompimento.
 export const CPS_PADRAO = 2 * IDADES_CP.length
 export const cpsDoCaminhao = (c) => c.cps ?? CPS_PADRAO
@@ -137,6 +200,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 
 // Relatório imprimível da concretagem. pecas: [{ tipo, nome, andar, volume }]; foto: data URL da imagem 3D.
 export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = null, hoje, geradoEm }) {
+  const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
@@ -180,9 +244,11 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="14">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
 <h2>Corpos de prova (MPa)</h2>
 <table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
-<h2>Peças concretadas</h2>
-<table><thead><tr><th>Peça</th><th>Andar</th><th class="n">Volume de projeto</th></tr></thead>
-<tbody>${pecas.map((p) => `<tr><td>${esc(p.tipo)} · ${esc(p.nome)}</td><td>${esc(p.andar)}</td><td class="n">${num(p.volume)} m³</td></tr>`).join('')}</tbody></table>
+<h2>Volume lançado por elemento</h2>
+<table><thead><tr><th>Peça</th><th>Andar</th><th class="n">Projeto</th><th class="n">Lançado</th><th class="n">Lançado − projeto</th><th>Caminhões (NF)</th></tr></thead>
+<tbody>${pecas.map((p) => { const l = porPeca[p.guid]; const dif = p.volume != null && l?.m3 ? l.m3 - p.volume : null
+  return `<tr><td>${esc(p.tipo)} · ${esc(p.nome)}</td><td>${esc(p.andar)}</td><td class="n">${num(p.volume)} m³</td><td class="n">${num(l?.m3 ?? 0)} m³</td><td class="n">${dif == null ? '—' : `${dif > 0 ? '+' : ''}${num(dif)} m³`}</td><td>${esc((l?.caminhoes ?? []).join(', ') || '—')}</td></tr>` }).join('')}</tbody></table>
+${naoDistribuido > 0 ? `<p class="alerta">⚠ ${num(naoDistribuido)} m³ entregues sem peça indicada.</p>` : ''}
 <div class="assin"><div>Engenheiro responsável</div><div>Laboratório de controle</div></div>
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Aceite: resultado do exemplar aos 28 dias (o maior dos dois corpos de prova) maior ou igual ao fck da classe. Tempo desde a usina: da saída da usina ao fim da descarga (limite de 2h30).</footer>
 </body></html>`

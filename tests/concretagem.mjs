@@ -1,6 +1,6 @@
 // Concretagem do dia: várias peças, caminhões com nota, m³, classe, usina, lacre e placa, e o aceite pelo fck.
 import { readFileSync } from 'node:fs'
-import { aceiteDoCaminhao, alertasDoCaminhao, fckDaClasse, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, validarCaminhaoDoDia, validarConcretagem } from '../src/lib/concretagem.js'
+import { caminhoesComSaldo, perdaDoCaminhao, validarUsoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, fckDaClasse, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, validarCaminhaoDoDia, validarConcretagem } from '../src/lib/concretagem.js'
 
 let ok = 0
 let tot = 0
@@ -70,6 +70,21 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   await dados.apagarRegistroConcreto(k7.id)
   conferir('concretagem nova sem nº ganha o próximo', /^\d+$/.test(c1.numero ?? ''), true)
   conferir('a camada de dados recusa distribuir mais que o caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '7778', m3: 5, chegada: '09:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: c1.pecas[0], m3: 6 }] })).erro, 'A soma lançada nas peças (6 m³) passa do volume do caminhão (5 m³).')
+}
+// Um caminhão em várias peças: lança um pouco em cada uma; o que sobra é perda (pedido do dono, 09/12).
+{
+  const so = (await dados.salvarConcretagemDoDia({ data: '2026-12-09', classe: 'C30', pecas: [guids[2]] })).data.filter((c) => c.pecas && !c.plano).at(-1)
+  const r1 = await dados.salvarCaminhaoDoDia(so.id, { nf: '5050', m3: 8, chegada: '07:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: guids[2], m3: 3 }] })
+  const cam = r1.data.find((c) => c.id === so.id).caminhoes[0]
+  const conc0 = r1.data.find((c) => c.id === so.id)
+  conferir('caminhão com 3 de 8 m³ lançados: saldo 5 e perda até agora 5', [caminhoesComSaldo([conc0]).map((x) => [x.nf, x.saldo]), perdaDoCaminhao(cam, conc0)], [[['5050', 5]], 5])
+  conferir('não lança mais que o saldo do caminhão', (await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 6)).erro, 'O caminhão (NF 5050) só tem 5 m³ para lançar.')
+  const r2 = await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 4.5)
+  const conc2 = r2.data.find((c) => c.id === so.id)
+  const cam2 = conc2.caminhoes[0]
+  conferir('a outra peça entra na concretagem e no caminhão; sobra 0,5 de perda', [r2.erro, conc2.pecas.includes(guids[1]), cam2.distribuicao, perdaDoCaminhao(cam2, conc2), caminhoesComSaldo([conc2]).map((x) => x.saldo)], [null, true, [{ guid: guids[2], m3: 3 }, { guid: guids[1], m3: 4.5 }], 0.5, [0.5]])
+  conferir('lançar de novo na mesma peça troca o valor (não soma)', perdaDoCaminhao((await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 5)).data.find((c) => c.id === so.id).caminhoes[0], conc2), 0)
+  conferir('validar uso: volume zero', validarUsoDoCaminhao(cam, conc0, guids[1], 0), 'Volume na peça: maior que 0 e até 20 m³.')
 }
 conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10, abatimentos: [10] })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
 const rr = await dados.registrarRompimento(k1.id, { idade: 28, mpa: [31, 32] })
@@ -163,7 +178,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     { id: '1', nf: '10', m3: 8, usina: '07:00', chegada: '07:30', saida: '08:00', slump: 10, abatimentos: [14] },
   ] }
   const e = m.estatisticasDaConcretagem(conc, (g) => ({ L1: 10, V1: 2 })[g])
-  conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, difPedido: -4 })
+  conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, perdaPct: 3.1, difPedido: -4 })
   conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, termino: '09:00', lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
   conferir('estatística: melhor e pior trajeto, com a NF e a hora', [e.trajeto.melhor.nf, e.trajeto.melhor.chegada, e.trajeto.pior.nf, e.trajeto.media], ['10', '07:30', '20', 40])
   conferir('estatística: intervalo, slump e abatimento fora', [e.intervalo.media, e.slump, e.abatimentosFora, e.acimaDoLimite], [60, { media: 11, min: 10, max: 12 }, 1, 0])

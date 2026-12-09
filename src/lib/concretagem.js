@@ -95,6 +95,31 @@ export function validarDistribuicao(dist, m3, pecas) {
   if (m3 > 0 && soma > m3 + 0.0005) return `A soma lançada nas peças (${String(soma).replace('.', ',')} m³) passa do volume do caminhão (${String(m3).replace('.', ',')} m³).`
   return null
 }
+// Um caminhão em várias peças (pedido do dono, 09/12): lança um pouco em cada peça, até dar o volume da nota;
+// o que sobra sem peça é perda. Caminhão sem distribuição numa concretagem de várias peças fica de fora (não se sabe o saldo).
+const usadoNoCaminhao = (c, conc) => r3x(distribuicaoDoCaminhao(c, conc).reduce((s, d) => s + d.m3, 0))
+export function perdaDoCaminhao(c, conc) {
+  const dist = distribuicaoDoCaminhao(c, conc)
+  return dist.length && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0
+}
+// Caminhões que ainda têm concreto para lançar, de todas as concretagens do dia. → [{ concId, camId, nf, numero, data, m3, usado, saldo, pecas }]
+export function caminhoesComSaldo(concs) {
+  const out = []
+  for (const conc of concs) for (const c of conc.caminhoes ?? []) {
+    if (!(c.m3 > 0) || (!c.distribuicao?.length && conc.pecas.length > 1)) continue
+    const usado = usadoNoCaminhao(c, conc)
+    if (c.m3 - usado > 0.0005) out.push({ concId: conc.id, camId: c.id, nf: c.nf, numero: c.numero || '', data: conc.data, m3: c.m3, usado, saldo: r3x(c.m3 - usado), pecas: distribuicaoDoCaminhao(c, conc).map((d) => d.guid) })
+  }
+  return out.sort((a, b) => b.data.localeCompare(a.data))
+}
+// Lançar m³ do caminhão numa peça: troca o que já havia dela neste caminhão e não passa do volume da nota.
+export function validarUsoDoCaminhao(c, conc, guid, m3) {
+  if (!(m3 > 0 && m3 <= 20)) return 'Volume na peça: maior que 0 e até 20 m³.'
+  const outros = distribuicaoDoCaminhao(c, conc).filter((d) => d.guid !== guid).reduce((s, d) => s + d.m3, 0)
+  const saldo = r3x(c.m3 - outros)
+  if (m3 > saldo + 0.0005) return `O caminhão (NF ${c.nf}) só tem ${String(saldo).replace('.', ',')} m³ para lançar.`
+  return null
+}
 // Por peça: m³ lançado e de quais caminhões (nota fiscal). semCaminhao = caminhão sem a parte distribuída.
 export function lancadoPorPeca(conc, excetoCaminhao = null) {
   const m = {}
@@ -315,7 +340,7 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
     const dist = distribuicaoDoCaminhao(c, conc)
     const descarregado = dist.length ? r3(dist.reduce((s, d) => s + d.m3, 0)) : c.m3 ?? null
     return {
-      ordem: i + 1, nf: c.nf, numero: c.numero || '', usina: c.usina || null, chegada: c.chegada, fim: c.saida || null, m3: c.m3 ?? null, descarregado,
+      ordem: i + 1, nf: c.nf, numero: c.numero || '', usina: c.usina || null, chegada: c.chegada, fim: c.saida || null, m3: c.m3 ?? null, descarregado, perda: c.m3 != null && descarregado != null ? r3(Math.max(0, c.m3 - descarregado)) : null,
       trajeto: entre(c.usina, c.chegada), descarga: entre(c.chegada, c.saida), total: minutosDesdeUsina(c),
       // obra parada esperando este caminhão; chegou antes de o anterior terminar (fila) = 0
       esperaAnterior: i ? (((d) => (d == null ? null : d > 720 ? 0 : d))(entre(cams[i - 1].saida || cams[i - 1].chegada, c.chegada))) : null,
@@ -336,7 +361,8 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
       projeto, nota, descarregado, pedido: conc.pedidoM3 ?? null,
       difProjeto: projeto != null && descarregado ? r3(descarregado - projeto) : null,
       difProjetoPct: projeto && descarregado ? Math.round(((descarregado - projeto) / projeto) * 1000) / 10 : null,
-      naoDescarregado: r3(Math.max(0, nota - descarregado)), // ficou no caminhão / voltou
+      naoDescarregado: r3(Math.max(0, nota - descarregado)), // perda: ficou no caminhão / voltou / sem peça
+      perdaPct: nota ? Math.round((Math.max(0, nota - descarregado) / nota) * 1000) / 10 : null,
       difPedido: conc.pedidoM3 != null && cams.length ? r3(nota - conc.pedidoM3) : null,
     },
     tempos: {
@@ -415,7 +441,7 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const indicadores = !est.porCaminhao.length ? '' : `<h2>Indicadores da concretagem</h2>
 <div class="cards">
 <div>Projeto × lançado<b>${sinal(est.volumes.difProjeto, 'm³')}</b><small>${num(est.volumes.projeto)} projeto · ${num(est.volumes.descarregado)} lançado (${sinal(est.volumes.difProjetoPct, '%')})</small></div>
-<div>Nota × descarregado<b>${num(est.volumes.naoDescarregado)} m³</b><small>não descarregado de ${num(est.volumes.nota)} m³ das notas</small></div>
+<div>Perda (não lançado)<b>${num(est.volumes.naoDescarregado)} m³</b><small>${est.volumes.perdaPct != null ? `${num(est.volumes.perdaPct, 1)}% ` : ''}de ${num(est.volumes.nota)} m³ das notas</small></div>
 ${est.volumes.difPedido != null ? `<div>Entregue × pedido<b>${sinal(est.volumes.difPedido, 'm³')}</b><small>pedido ${num(est.volumes.pedido)} m³</small></div>` : ''}
 <div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.termino ?? '—')}</small></div>
 <div>Lançamento<b>${tm(est.tempos.lancamento)}</b><small>1ª chegada ${esc(est.tempos.primeiraChegada)} → fim ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
@@ -435,9 +461,9 @@ ${est.slump ? `<div>Slump das notas<b>${num(est.slump.media, 1)} cm</b><small>de
 ${graficoLinhaDoTempo(est)}
 <p><small>Cinza: trajeto da usina à obra. Verde: descarga (chegada → fim). Tracejado vermelho: a equipe entra em campo.</small></p>
 <h2>Tempos por caminhão</h2>
-<table><thead><tr><th>#</th><th>NF</th><th>Usina</th><th>Chegada</th><th>Fim</th><th class="n">Trajeto</th><th class="n">Descarga</th><th class="n">Usina → fim</th><th class="n">Obra parada antes</th><th class="n">Nota</th><th class="n">Descarregado</th></tr></thead>
+<table><thead><tr><th>#</th><th>NF</th><th>Usina</th><th>Chegada</th><th>Fim</th><th class="n">Trajeto</th><th class="n">Descarga</th><th class="n">Usina → fim</th><th class="n">Obra parada antes</th><th class="n">Nota</th><th class="n">Lançado</th><th class="n">Perda</th></tr></thead>
 <tbody>${est.porCaminhao.map((c) => `<tr><td>${c.ordem}</td><td>${esc(c.nf)}${c.numero ? ` <small>(nº ${esc(c.numero)})</small>` : ''}</td><td>${esc(c.usina ?? '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.fim ?? '—')}</td>
-<td class="n"><span${marca(c, 'trajeto', est.trajeto)}>${tm(c.trajeto)}</span></td><td class="n"><span${marca(c, 'descarga', est.descarga)}>${tm(c.descarga)}</span></td><td class="n${c.total > LIMITE_USINA_MIN ? ' reprovado' : ''}">${tm(c.total)}</td><td class="n">${tm(c.esperaAnterior)}</td><td class="n">${num(c.m3)} m³</td><td class="n">${num(c.descarregado)} m³</td></tr>`).join('')}</tbody></table>
+<td class="n"><span${marca(c, 'trajeto', est.trajeto)}>${tm(c.trajeto)}</span></td><td class="n"><span${marca(c, 'descarga', est.descarga)}>${tm(c.descarga)}</span></td><td class="n${c.total > LIMITE_USINA_MIN ? ' reprovado' : ''}">${tm(c.total)}</td><td class="n">${tm(c.esperaAnterior)}</td><td class="n">${num(c.m3)} m³</td><td class="n">${num(c.descarregado)} m³</td><td class="n${c.perda > 0 ? ' reprovado' : ''}">${num(c.perda)} m³</td></tr>`).join('')}</tbody></table>
 <p><small>Verde: melhor tempo; vermelho: pior tempo ou acima de 2h30 da usina.</small></p>`
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {

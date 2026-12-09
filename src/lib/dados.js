@@ -14,7 +14,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao } from './concretagem.js'
+import { distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
@@ -1234,6 +1234,26 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else conc.caminhoes.push({ id: `cm-${crypto.randomUUID()}`, ...campos, rompimentos: [], por: usuarioAtual.nome })
   return salvo('concretagens', copia(concretagens[obraAtualId]))
+}
+
+// Um caminhão em várias peças (pedido do dono, 09/12): lança m³ de um caminhão já registrado noutra peça.
+// A peça entra na concretagem do caminhão (e na etapa dela, se ainda não está em nenhuma); o que sobrar da nota é perda.
+export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  if (!guidValido(guid)) return falha('Peça inválida.')
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  const cam = conc?.caminhoes.find((c) => c.id === caminhaoId)
+  if (!cam) return falha('Caminhão não encontrado.')
+  const invalido = validarUsoDoCaminhao(cam, conc, guid, m3)
+  if (invalido) return falha(invalido)
+  cam.distribuicao = [...distribuicaoDoCaminhao(cam, conc).filter((d) => d.guid !== guid), { guid, m3 }]
+  if (!conc.pecas.includes(guid)) conc.pecas = [...conc.pecas, guid]
+  const etapa = lista.find((e) => ehEtapaDoPlano(e) && e.concretagemId === conc.id)
+  if (etapa && !lista.some((e) => ehEtapaDoPlano(e) && e.pecas.includes(guid))) etapa.pecas = [...etapa.pecas, guid]
+  return salvo('concretagens', copia(lista))
 }
 
 // ── Plano de concretagem: etapas com peças e partes cortadas (regras em lib/planoConcretagem.js) ──

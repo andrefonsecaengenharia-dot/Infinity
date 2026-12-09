@@ -24,7 +24,7 @@ conferir('diferença +4%', diferencaPct(10.4, 10), 4)
 conferir('diferença sem IFC', diferencaPct(10.4, null), null)
 
 const elementos = [
-  { id: '#1', guid: 'A'.repeat(22), tipo: 'fundacao', nome: 'B1', pavimentoId: 'p0', volume: 2.4 },
+  { id: '#1', guid: 'A'.repeat(22), tipo: 'fundacao', nome: 'B1', pavimentoId: 'p0', volume: null },
   { id: '#2', guid: 'B'.repeat(22), tipo: 'fundacao', nome: 'B2', pavimentoId: 'p0', volume: 3 },
   { id: '#3', guid: 'C'.repeat(22), tipo: 'parede', nome: 'Alv', pavimentoId: 'p0', volume: 5 },
   { id: '#4', guid: 'D'.repeat(22), tipo: 'pilar', nome: 'P1', pavimentoId: 'p0', volume: 1 },
@@ -36,7 +36,7 @@ const exec = [
   { guid: 'D'.repeat(22), inicio: '2026-11-30' },
 ]
 const linhas = linhasDoLancamento(elementos, exec, { p0: 'Fundação' }, { ['A'.repeat(22)]: { volume: 2.5 } })
-conferir('só concreto com lançamento, em ordem; projeto digitado ganha do IFC', linhas.map((l) => [l.nome, l.m3Projeto, l.m3Solicitado, l.m3Lancado, l.diferenca, l.sobra, l.horas]), [['B1', 2.5, null, 2.5, 0, null, null], ['B2', 3, 3.5, 3.12, 4, 0.38, 2]])
+conferir('só concreto com lançamento, em ordem; projeto digitado vale na peça sem volume no IFC', linhas.map((l) => [l.nome, l.m3Projeto, l.m3Solicitado, l.m3Lancado, l.diferenca, l.sobra, l.horas]), [['B1', 2.5, null, 2.5, 0, null, null], ['B2', 3, 3.5, 3.12, 4, 0.38, 2]])
 conferir('totais', totaisDoLancamento(linhas), { pecas: 2, m3Projeto: 5.5, m3Solicitado: 3.5, m3Lancado: 5.62 })
 // B1: projeto 2,5 lançado 2,5 (sem pedido); B2: projeto 3 pedido 3,5 lançado 3,12.
 conferir('comparativo: cada comparação só com as peças que têm os dois valores', comparativoDosVolumes(linhas).map((c) => [c.nome, c.m3, c.pct, c.pecas]), [['Lançado × projeto', 0.12, 2.2, 2], ['Solicitado × projeto', 0.5, 16.7, 1], ['Solicitado × lançado (sobra do pedido)', 0.38, 12.2, 1]])
@@ -62,7 +62,7 @@ conferir('linha guarda o andar', linhas[0].pavimentoId, 'p0')
 const soAndar = htmlRelatorioLancamento({ obra: 'O', linhas: [], geradoEm: 'agora', nomesAndares: ['Térreo'] })
 conferir('relatório de andar vazio avisa e mostra o andar', [soAndar.includes('Andares: Térreo'), soAndar.includes('Nenhuma peça de concreto marcada em Térreo')], [true, true])
 conferir('foto inválida é ignorada', htmlRelatorioLancamento({ obra: 'O', linhas, geradoEm: 'agora', foto: 'javascript:x' }).includes('<img'), false)
-conferir('volume de projeto: digitado, senão IFC', [volumeDeProjeto({ volume: 2 }, { volume: 2.2 }), volumeDeProjeto({ volume: 2 }, {}), volumeDeProjeto({ volume: null })], [2.2, 2, null])
+conferir('volume de projeto: o do IFC não se altera; digitado só sem IFC', [volumeDeProjeto({ volume: 2 }, { volume: 2.2 }), volumeDeProjeto({ volume: null }, { volume: 2.2 }), volumeDeProjeto({ volume: null })], [2, 2.2, null])
 conferir('sobra negativa quando faltou', sobraDoPedido(3, 3.25), -0.25)
 conferir('término conta no cronograma', fimRealDasPecas(elementos, exec, [])['#2'], '2026-11-30')
 const html = htmlRelatorioLancamento({ obra: 'Obra <teste>', linhas, geradoEm: 'agora' })

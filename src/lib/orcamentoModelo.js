@@ -22,7 +22,13 @@ export const medidaDaUnidade = (unidade) => MEDIDA[unidade] ?? null
 
 // A peça com as medidas digitadas à mão pelo engenheiro por cima das do IFC
 // (modelo sem volume, ou volume que ele mediu diferente).
-export const comMedidas = (elemento, medidas) => (medidas?.[elemento.guid] ? { ...elemento, ...medidas[elemento.guid] } : elemento)
+// Dado do IFC não se altera (pedido do dono, 09/12): a medida digitada só vale onde o IFC não traz essa medida.
+export function comMedidas(elemento, medidas) {
+  const m = medidas?.[elemento.guid]
+  if (!m) return elemento
+  const faltam = Object.entries(m).filter(([k]) => !Number.isFinite(elemento[k]))
+  return faltam.length ? { ...elemento, ...Object.fromEntries(faltam) } : elemento
+}
 
 // Quantidade da peça na unidade do item; null quando o IFC não traz essa medida (kg, verba).
 export function quantidadeNaUnidade(elemento, unidade) {

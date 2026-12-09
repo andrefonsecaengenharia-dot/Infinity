@@ -32,7 +32,7 @@ conferir('só os executados, em ordem de término', linhas.map((l) => l.nome), [
 conferir('m³ lançado ganha do IFC', [linhas[0].m3, linhas[0].fonteM3], [2.5, 'lançado'])
 conferir('sem lançado usa o volume de projeto (IFC)', [linhas[1].m3, linhas[1].fonteM3], [3, 'projeto'])
 const comMedida = linhasDaExecucao({ elementos, fimReal, execucaoObra, execucoesMdo, funcionarios, nomePav: {}, medidas: { [G('B')]: { volume: 3.4 } } })
-conferir('volume digitado na peça ganha do IFC', comMedida.find((l) => l.nome === 'B2').m3, 3.4)
+conferir('dado do IFC não se altera: o volume digitado não troca o do IFC', comMedida.find((l) => l.nome === 'B2').m3, 3)
 conferir('parede não tem concreto', [linhas[2].m3, linhas[2].fonteM3], [null, null])
 conferir('aço da peça', linhas[0].acoKg, 180)
 conferir('colaboradores sem repetir, em ordem', linhas[0].colaboradores.map((c) => c.nome), ['Ana (fictícia)', 'Carlos (fictício)'])

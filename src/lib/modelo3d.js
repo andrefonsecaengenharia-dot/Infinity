@@ -79,21 +79,15 @@ export function validarParametro({ nome, valor }) {
   return null
 }
 
-// Os grupos de parâmetros (como o painel mostra) com as edições por cima. Cada item ganha
-// { chave, editado, valorIfc }; os acrescentados vêm num grupo próprio, no fim.
+// Os grupos de parâmetros (como o painel mostra) e, no fim, num grupo próprio, os acrescentados no app.
+// Dado do IFC não se altera (pedido do dono, 09/12): correção antiga de um parâmetro do IFC é ignorada.
 export function parametrosComEdicoes(grupos, edicoes = {}) {
-  const usadas = new Set()
   const comEdicao = grupos.map((g) => ({
     ...g,
-    itens: g.itens.map((it) => {
-      const chave = chaveParametro(g.nome, it.original ?? it.nome)
-      if (!(chave in edicoes)) return { ...it, chave, editado: false, valorIfc: it.valor }
-      usadas.add(chave)
-      return { ...it, chave, editado: true, valorIfc: it.valor, valor: edicoes[chave] }
-    }),
+    itens: g.itens.map((it) => ({ ...it, chave: chaveParametro(g.nome, it.original ?? it.nome), editado: false, valorIfc: it.valor })),
   }))
   const novos = Object.entries(edicoes)
-    .filter(([k]) => k.startsWith(`${CONJUNTO_APP}::`) && !usadas.has(k))
+    .filter(([k]) => k.startsWith(`${CONJUNTO_APP}::`))
     .map(([k, v]) => ({ nome: k.slice(CONJUNTO_APP.length + 2), original: null, valor: v, chave: k, editado: true, valorIfc: null }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
   return novos.length ? [...comEdicao, { nome: CONJUNTO_APP, origem: 'app', itens: novos }] : comEdicao

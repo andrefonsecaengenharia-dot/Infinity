@@ -17,7 +17,7 @@ import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
 import { ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
-import { chaveParametro, validarParametro } from './modelo3d.js'
+import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
@@ -1509,6 +1509,8 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
   if (erro) return falha(erro)
   if (!guidValido(guid)) return falha('Peça inválida.')
   if (!String(conjunto ?? '').trim()) return falha('Parâmetro inválido.')
+  // Dado do IFC não se altera (pedido do dono, 09/12): só os parâmetros acrescentados no app; apagar correção antiga pode.
+  if (String(conjunto).trim() !== CONJUNTO_APP && valor != null) return falha('Dado do IFC não pode ser alterado. Acrescente um parâmetro novo, se precisar.')
   const invalido = validarParametro({ nome, valor })
   if (invalido) return falha(invalido)
   const chave = chaveParametro(String(conjunto).trim(), String(nome).trim())
@@ -1606,6 +1608,10 @@ export function salvarMedidaPeca(guid, unidade, valor) {
   const vazio = String(valor ?? '').trim() === ''
   const n = vazio ? null : lerMedida(valor)
   if (!vazio && (!Number.isFinite(n) || n < 0)) return falha(`${NOME_MEDIDA[m]}: um número igual ou maior que zero.`)
+  // Dado do IFC não se altera (09/12): só digita a medida que o IFC não traz.
+  const el = modeloComPartes()?.elementos.find((e) => e.guid === guid)
+  if (!vazio && !el) return falha('Peça não encontrada no modelo da obra.')
+  if (!vazio && Number.isFinite(el[m])) return falha(`${NOME_MEDIDA[m]} vem do IFC e não pode ser alterado.`)
   return mexerNaPeca(guid, (p) => { if (vazio) delete p.medidas[m]; else p.medidas[m] = n })
 }
 

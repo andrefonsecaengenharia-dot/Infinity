@@ -387,7 +387,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const foto = viz.current?.fotoDoConjunto((id) => guids.has(porId[id]?.guid) || (andar != null && porId[id]?.pavimentoId === andar),
       (id) => (guids.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#C9D0CC', opacidade: 0.25 })) ?? null
     const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid),
-      volumeIfc: e.volume ?? null, volumeDigitado: medidasApp[e.guid]?.volume ?? null,
+      volumeIfc: e.volume ?? null, volumeDigitado: e.volume == null ? medidasApp[e.guid]?.volume ?? null : null,
       classeIfc: classeDaPeca(e, data.modelo.parametros?.[e.id], null), classeDigitada: (() => { const man = data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros; return man ? classeDaPeca({}, null, man) : null })() }))
     return htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') })
   }
@@ -2506,7 +2506,7 @@ function ExecucaoDaPeca({ elemento, modelo, nomePavimento, registro, planejado, 
   const m3Num = concreto && !todas && m3.trim() ? lerNumero(m3) : null
   const acoNum = concreto && !todas && aco.trim() ? lerNumero(aco) : null
   const solNum = concreto && !todas && solicitado.trim() ? lerNumero(solicitado) : null
-  const projetoNum = projeto.trim() ? lerNumero(projeto) : elemento.volume ?? null
+  const projetoNum = elemento.volume ?? (projeto.trim() ? lerNumero(projeto) : null)
   const dif = diferencaPct(m3Num, projetoNum)
   const sobra = sobraDoPedido(solNum, m3Num)
   const m3Txt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
@@ -2518,7 +2518,7 @@ function ExecucaoDaPeca({ elemento, modelo, nomePavimento, registro, planejado, 
       : validarExecucaoPeca(datas)
     setErro(invalido)
     if (invalido) return
-    if (concreto && !todas && projeto.trim() !== projetoAtual.trim()) {
+    if (concreto && !todas && elemento.volume == null && projeto.trim() !== projetoAtual.trim()) {
       const r = await carga.salvarMedida(elemento.guid, 'm³', projeto)
       if (r?.erro) return setErro(r.erro)
     }
@@ -2546,7 +2546,9 @@ function ExecucaoDaPeca({ elemento, modelo, nomePavimento, registro, planejado, 
         <>
         <p className="rotulo" style={{ margin: '12px 0 0' }}>Volumes de concreto (m³)</p>
         <div className="o3d-datas" style={{ marginTop: 4, alignItems: 'flex-end' }}>
-          <label className="gv-campo">Projeto<input inputMode="decimal" value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder={elemento.volume != null ? m3Txt(elemento.volume) : '0,000'} aria-label="Volume de projeto (m³)" /></label>
+          {elemento.volume != null
+            ? <label className="gv-campo">Projeto (IFC 🔒)<input value={m3Txt(elemento.volume)} readOnly aria-readonly="true" aria-label="Volume de projeto (m³), do IFC" /></label>
+            : <label className="gv-campo">Projeto<input inputMode="decimal" value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="0,000" aria-label="Volume de projeto (m³)" /></label>}
           <label className="gv-campo">Solicitado<input inputMode="decimal" value={solicitado} onChange={(e) => setSolicitado(e.target.value)} placeholder="0,000" aria-label="Volume solicitado à concreteira (m³)" /></label>
           <label className="gv-campo">Lançado<input inputMode="decimal" value={m3} onChange={(e) => setM3(e.target.value)} placeholder="0,000" aria-label="Concreto lançado (m³)" /></label>
           <label className="gv-campo">Aço (kg)<input inputMode="decimal" value={aco} onChange={(e) => setAco(e.target.value)} placeholder="0" /></label>
@@ -3072,7 +3074,7 @@ function ParametrosEditaveis({ params, edicoes, guid, carga, abertos = false }) 
       <p className="rotulo" style={{ marginTop: 18 }}>Parâmetros</p>
       {params?.tipo && <p className="sub" style={{ margin: '2px 0 8px' }}>Tipo: <b>{params.tipo}</b></p>}
       {grupos.length === 0 && <p className="sub">O IFC não traz quantidades nem propriedades para esta peça.</p>}
-      {guid && <p className="sub" style={{ margin: '0 0 8px' }}>Toque em <b>editar</b> para corrigir um valor. O arquivo IFC não muda: a correção fica guardada no app.</p>}
+      {guid && <p className="sub" style={{ margin: '0 0 8px' }}>🔒 Os dados do IFC não podem ser alterados. Para guardar uma informação a mais, acrescente um parâmetro novo.</p>}
       {grupos.map((g) => (
         <details key={g.nome} open={abertos || g.origem === 'quantidades' || g.origem === 'app' || g.itens.some((i) => i.editado || i.chave === editando)}>
           <summary>{g.nome}<span>{g.itens.length}</span></summary>
@@ -3084,8 +3086,7 @@ function ParametrosEditaveis({ params, edicoes, guid, carga, abertos = false }) 
                   ? <EditarParametro item={it} conjunto={g.nome} guid={guid} carga={carga} novo={g.origem === 'app'} fechar={() => setEditando(null)} />
                   : (
                     <dd>{it.valor === '' ? '—' : it.valor}
-                      {it.editado && it.valorIfc != null && <small> · IFC: {it.valorIfc}</small>}
-                      {guid && <button className="link" style={{ marginLeft: 8 }} onClick={() => setEditando(it.chave)}>editar</button>}
+                      {guid && g.origem === 'app' && <button className="link" style={{ marginLeft: 8 }} onClick={() => setEditando(it.chave)}>editar</button>}
                     </dd>
                   )}
               </div>
@@ -3111,7 +3112,7 @@ function EditarParametro({ item, conjunto, guid, carga, novo, fechar }) {
       <span className="gv-barra" style={{ marginTop: 6 }}>
         <button className="btn" onClick={() => salvar(valor)}>Salvar</button>
         <button className="btn leve" onClick={fechar}>Cancelar</button>
-        {item.editado && <button className="link" onClick={() => salvar(null)}>{novo ? 'Apagar parâmetro' : 'Voltar ao do IFC'}</button>}
+        {novo && <button className="link" onClick={() => salvar(null)}>Apagar parâmetro</button>}
       </span>
     </dd>
   )
@@ -3513,7 +3514,14 @@ function MedidasDaPeca({ elemento, manual, unidades, carga }) {
   )
 }
 
-function CampoMedida({ nome, unidade, doIfc, manual, salvar }) {
+function CampoMedida(props) {
+  // Dado do IFC não se altera (09/12): com medida no IFC o campo só mostra.
+  const { nome, unidade, doIfc } = props
+  if (!Number.isFinite(doIfc)) return <CampoMedidaDigitada {...props} />
+  return <label className="gv-campo">{nome} desta peça ({unidade})<input value={`${doIfc.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}`} readOnly aria-readonly="true" /><small className="sub" style={{ margin: 0 }}>🔒 Do IFC (não se altera)</small></label>
+}
+
+function CampoMedidaDigitada({ nome, unidade, doIfc, manual, salvar }) {
   const [valor, setValor] = useState(manual == null ? '' : String(manual).replace('.', ','))
   const ifc = Number.isFinite(doIfc) ? `${doIfc.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidade}` : 'sem medida'
   const mudou = valor !== (manual == null ? '' : String(manual).replace('.', ','))

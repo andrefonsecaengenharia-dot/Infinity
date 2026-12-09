@@ -26,17 +26,22 @@ export function classeDoValor(valor, nome = '') {
 // elemento (do lerIfc, com materiais), ficha (parametros[id] do lerIfc), manuais ({ "conjunto::nome": valor }
 // digitados na peça). → "C40" ou null.
 export function classeDaPeca(elemento, ficha = null, manuais = {}) {
-  const candidatos = [
-    ...Object.entries(manuais ?? {}).map(([chave, valor]) => ({ nome: chave.split('::').at(-1), valor })),
+  // A do IFC manda (dado do IFC não se altera, 09/12); a digitada na peça só vale quando o IFC não tem classe.
+  const doIfc = [
     ...(ficha?.conjuntos ?? []).filter((c) => c.origem === 'propriedades').flatMap((c) => c.itens),
     ...(elemento.materiais ?? []).flatMap((m) => m.props ?? []),
   ].filter((x) => NOME_DE_CLASSE.test(x.nome))
-  for (const x of candidatos) {
+  for (const x of doIfc) {
     const c = classeDoValor(x.valor, x.nome)
     if (c) return c
   }
   for (const m of elemento.materiais ?? []) {
     const c = classeDoValor(m.nome)
+    if (c) return c
+  }
+  for (const [chave, valor] of Object.entries(manuais ?? {})) {
+    const nome = chave.split('::').at(-1)
+    const c = NOME_DE_CLASSE.test(nome) ? classeDoValor(valor, nome) : null
     if (c) return c
   }
   return null

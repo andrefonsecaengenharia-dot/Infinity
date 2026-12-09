@@ -45,7 +45,8 @@ const c = custosDaPeca(orc, laje)
 const cent = (v) => Math.round(v * 100) / 100
 conferir('custo da peça: material e mão de obra', [c.material, c.maoDeObra, c.total], [cent(laje.volume * 400 + laje.area * 30), cent(laje.volume * 100 + laje.area * 50), cent(laje.volume * 500 + laje.area * 80)])
 conferir('peça sem item custa zero', custosDaPeca(orc, pilar), { material: 0, maoDeObra: 0, total: 0 })
-conferir('volume digitado à mão vale no custo', custosDaPeca({ ...orc, medidas: { [laje.guid]: { volume: 10, area: 0 } } }, laje), { material: 4000, maoDeObra: 1000, total: 5000 })
+conferir('dado do IFC não se altera: o volume digitado não muda o custo', custosDaPeca({ ...orc, medidas: { [laje.guid]: { volume: 10, area: 0 } } }, laje), c)
+conferir('volume digitado vale na peça sem volume no IFC', custosDaPeca({ ...orc, medidas: { [laje.guid]: { volume: 10, area: 0 } } }, { ...laje, volume: null, area: null }), { material: 4000, maoDeObra: 1000, total: 5000 })
 
 // Data real de término: acompanhamento primeiro, senão a concretagem concluída da medição
 const parede = modelo.elementos.find((e) => e.tipo === 'parede' && e.guid)

@@ -73,14 +73,15 @@ const base = (await dados.obterModeloIfc()).data
 const laje = base.elementos.find((e) => e.tipo === 'laje' && e.volume)
 const pilar = base.elementos.find((e) => e.tipo === 'pilar' && e.volume)
 await dados.comecarOrcamentoModelo({ porTipo: true })
-await dados.salvarMedidaPeca(laje.guid, 'm³', '10')
+conferir('volume do IFC não se altera', (await dados.salvarMedidaPeca(laje.guid, 'm³', '10')).erro, 'Volume vem do IFC e não pode ser alterado.')
+await dados.salvarMedidaPeca(laje.guid, 'm', '10')
 conferir('divisão inválida volta com o motivo', (await dados.dividirPeca(laje.guid, [60, 60])).erro, 'As partes somam 120%: precisam somar 100%.')
 conferir('divide a laje', (await dados.dividirPeca(laje.guid, [40, 60])).erro, null)
 const m2 = (await dados.obterModeloIfc()).data
 const partesLaje = m2.elementos.filter((e) => e.parte?.guidInteiro === laje.guid)
 conferir('o modelo traz as duas partes no lugar da laje', [partesLaje.length, m2.elementos.some((e) => e.guid === laje.guid), m2.elementos.length], [2, false, base.elementos.length + 1])
 const pecasApp = (await dados.obterDadosDasPecas()).data
-conferir('o volume digitado (10 m³) vai para as partes na proporção', [pecasApp[`${laje.guid}~p1`].medidas.volume, pecasApp[`${laje.guid}~p2`].medidas.volume], [4, 6])
+conferir('a medida digitada (10 m, a laje não tem comprimento no IFC) vai para as partes na proporção', [pecasApp[`${laje.guid}~p1`].medidas.comprimento, pecasApp[`${laje.guid}~p2`].medidas.comprimento], [4, 6])
 const orc = (await dados.obterOrcamentoModelo()).data
 conferir('as partes herdam os itens do orçamento da laje', [orc.pecas[`${laje.guid}~p1`], orc.pecas[laje.guid]], [['it-laje'], undefined])
 conferir('uma parte não se divide de novo', (await dados.dividirPeca(`${laje.guid}~p1`, [50, 50])).erro, 'Peça inválida (uma parte não se divide de novo).')

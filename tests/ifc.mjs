@@ -154,7 +154,7 @@ conferir('com subsolo, térreo e 1º caem nos meses certos', mesesSubsolo, [['Su
 // Parâmetros editados e acrescentados no app
 const grupos = [{ nome: 'Pset_ColumnCommon', origem: 'propriedades', itens: [{ nome: 'Estrutural', original: 'LoadBearing', valor: 'Sim' }, { nome: 'Marca', original: null, valor: 'P1' }] }]
 const editados = parametrosComEdicoes(grupos, { [chaveParametro('Pset_ColumnCommon', 'Marca')]: 'P1-A', [chaveParametro(CONJUNTO_APP, 'Fck')]: '30 MPa', [chaveParametro(CONJUNTO_APP, 'Cobrimento')]: '3 cm' })
-conferir('parâmetro do IFC editado guarda o valor do IFC ao lado', editados[0].itens.map((i) => [i.nome, i.valor, i.editado, i.valorIfc]), [['Estrutural', 'Sim', false, 'Sim'], ['Marca', 'P1-A', true, 'P1']])
+conferir('dado do IFC não se altera: correção antiga de parâmetro do IFC é ignorada', editados[0].itens.map((i) => [i.nome, i.valor, i.editado, i.valorIfc]), [['Estrutural', 'Sim', false, 'Sim'], ['Marca', 'P1', false, 'P1']])
 conferir('a chave usa o nome original do IFC', editados[0].itens[0].chave, 'Pset_ColumnCommon::LoadBearing')
 conferir('acrescentados num grupo próprio, em ordem', [editados[1].nome, editados[1].itens.map((i) => [i.nome, i.valor])], [CONJUNTO_APP, [['Cobrimento', '3 cm'], ['Fck', '30 MPa']]])
 conferir('sem edição, sem grupo novo', parametrosComEdicoes(grupos).length, 1)
@@ -163,13 +163,18 @@ conferir('parâmetro sem nome ou com "::" é recusado', [validarParametro({ nome
 // Camada de dados: parâmetros e medidas da peça
 const dadosP = await import('../src/lib/dados.js')
 const pecaP = modelo.elementos.find((e) => e.guid).guid
-dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('campo')).data); dadosP.definirObraAtual('o1')
+dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('engenheiro')).data); dadosP.definirObraAtual('o1')
+conferir('medida de peça fora do modelo é recusada', (await dadosP.salvarMedidaPeca(pecaP, 'm²', '1')).erro, 'Peça não encontrada no modelo da obra.')
+await dadosP.importarIfc(fs.readFileSync(new URL('../public/exemplo.ifc', import.meta.url), 'utf8'), 'exemplo.ifc')
+dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('campo')).data)
 conferir('equipe de campo não edita parâmetro', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: 'Fck', valor: '30' })).erro, 'Só o engenheiro edita os dados das peças.')
 dadosP.definirUsuarioAtual((await dadosP.entrarComoDemo('engenheiro')).data)
 conferir('acrescenta parâmetro na peça', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: ' Fck ', valor: '30 MPa' })).data[pecaP].parametros, { [`${CONJUNTO_APP}::Fck`]: '30 MPa' })
+conferir('parâmetro do IFC não se altera na camada de dados', (await dadosP.salvarParametroPeca(pecaP, { conjunto: 'Pset_ColumnCommon', nome: 'Marca', valor: 'P1-A' })).erro, 'Dado do IFC não pode ser alterado. Acrescente um parâmetro novo, se precisar.')
 conferir('parâmetro sem nome é recusado', (await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: '', valor: '1' })).erro, 'Dê um nome ao parâmetro.')
-conferir('volume digitado fica na peça', (await dadosP.salvarMedidaPeca(pecaP, 'm³', '2,5')).data[pecaP].medidas, { volume: 2.5 })
-conferir('apagar tudo some com a peça', [(await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: 'Fck', valor: null })).data[pecaP].parametros, (await dadosP.salvarMedidaPeca(pecaP, 'm³', '')).data[pecaP]], [{}, undefined])
+conferir('volume do IFC não se altera', (await dadosP.salvarMedidaPeca(pecaP, 'm³', '2,5')).erro, 'Volume vem do IFC e não pode ser alterado.')
+conferir('medida que o IFC não traz (área do pilar) fica na peça', (await dadosP.salvarMedidaPeca(pecaP, 'm²', '2,5')).data[pecaP].medidas, { area: 2.5 })
+conferir('apagar tudo some com a peça', [(await dadosP.salvarParametroPeca(pecaP, { conjunto: CONJUNTO_APP, nome: 'Fck', valor: null })).data[pecaP].parametros, (await dadosP.salvarMedidaPeca(pecaP, 'm²', '')).data[pecaP]], [{}, undefined])
 dadosP.definirObraAtual('o2')
 conferir('outra obra não vê as edições', (await dadosP.obterDadosDasPecas()).data, {})
 dadosP.definirObraAtual('o1')

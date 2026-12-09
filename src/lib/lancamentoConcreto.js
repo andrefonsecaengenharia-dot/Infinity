@@ -10,7 +10,8 @@ const num = (n, casas = 2) => (n == null ? '—' : n.toLocaleString('pt-BR', { m
 const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
 
 // Volume de projeto da peça: o digitado à mão (medidas da peça) ou, sem ele, o do IFC.
-export const volumeDeProjeto = (elemento, medidas = null) => medidas?.volume ?? elemento.volume ?? null
+// O do IFC manda (não se altera); o digitado só vale para peça sem volume no IFC.
+export const volumeDeProjeto = (elemento, medidas = null) => elemento.volume ?? medidas?.volume ?? null
 
 // Diferença do lançado sobre o projeto, em % (sem projeto ou sem lançado → null).
 export function diferencaPct(m3Lancado, m3Ifc) {

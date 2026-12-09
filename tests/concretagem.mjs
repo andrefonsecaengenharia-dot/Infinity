@@ -169,5 +169,17 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('estatística: caminhão que chega antes do anterior terminar não conta obra parada', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, chegada: '08:00', saida: '08:30' }, { nf: '2', m3: 5, chegada: '08:10', saida: '08:40' }] }).tempos.paradas, 0)
   conferir('linha do tempo em SVG', m.graficoLinhaDoTempo(e).startsWith('<svg') && m.graficoLinhaDoTempo(e).includes('NF 20'), true)
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  const lista = [
+    { id: 'a', numero: '2', data: '2026-12-08', pecas: ['x'], caminhoes: [] },
+    { id: 'b', numero: '1', data: '2026-12-08', pecas: ['y'], caminhoes: [] },
+    { id: 'c', numero: '3', data: '2026-12-09', pecas: ['z'], caminhoes: [] },
+    { id: 'e', plano: true, numero: '1', data: '2026-12-08', pecas: ['x'] },
+  ]
+  conferir('relatório por nº: só aquela concretagem (a etapa do plano não entra)', m.concretagensPor(lista, { numero: ' 1 ' }).map((c) => c.id), ['b'])
+  conferir('relatório por data: as do dia, na ordem do nº', m.concretagensPor(lista, { data: '2026-12-08' }).map((c) => c.id), ['b', 'a'])
+  conferir('juntar relatórios: um documento, uma página por concretagem', (() => { const j = m.juntarRelatorios(['<html><head><style>x</style></head><body>A</body></html>', '<html><head></head><body>B</body></html>']); return [j.match(/<body>/g).length, j.includes('A</section><section style="break-before: page">B')] })(), [1, true])
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

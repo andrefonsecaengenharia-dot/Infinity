@@ -140,6 +140,20 @@ export function divergenciasComIfc(conc, pecas) {
   return out
 }
 
+// Concretagens pelo nº (igual, sem diferenciar maiúscula nem espaços) ou pela data (AAAA-MM-DD), em ordem de nº e data.
+export function concretagensPor(lista, { numero = '', data = '' } = {}) {
+  const n = String(numero ?? '').trim().toLowerCase()
+  return (lista ?? []).filter(ehConcretagemDoDia)
+    .filter((c) => (!n || String(c.numero ?? '').trim().toLowerCase() === n) && (!data || c.data === data))
+    .sort((a, b) => a.data.localeCompare(b.data) || (parseInt(a.numero, 10) || 0) - (parseInt(b.numero, 10) || 0))
+}
+// Vários relatórios num documento só (um por página): o cabeçalho do primeiro e o corpo de cada um.
+export function juntarRelatorios(htmls) {
+  if (htmls.length <= 1) return htmls[0] ?? ''
+  const corpo = (h) => h.slice(h.indexOf('<body>') + 6, h.lastIndexOf('</body>'))
+  return `${htmls[0].slice(0, htmls[0].indexOf('<body>') + 6)}${htmls.map((h, i) => `<section${i ? ' style="break-before: page"' : ''}>${corpo(h)}</section>`).join('')}</body></html>`
+}
+
 // Linhas por elemento: projeto, lançado, diferença (lançado − projeto) e os caminhões.
 export function volumesPorElemento(conc, volumeDe) {
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)

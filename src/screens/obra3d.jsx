@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { aceiteDoCaminhao, alertasDoCaminhao, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, juntarRelatorios, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -359,9 +359,15 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     setTimeout(() => { janela.focus(); janela.print() }, 600)
   }
   // Relatório da concretagem do dia: foto 3D das peças dela, caminhões, corpos de prova e aceite pelo fck.
-  function relatorioConcretagem(conc) {
+  // Uma concretagem ou várias (relatório por nº ou por data): uma página por concretagem.
+  function relatorioConcretagem(concOuLista) {
     const janela = window.open('', '_blank')
     if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
+    janela.document.write(juntarRelatorios([concOuLista].flat().map(htmlDaConcretagem)))
+    janela.document.close()
+    setTimeout(() => { janela.focus(); janela.print() }, 600)
+  }
+  function htmlDaConcretagem(conc) {
     const guids = new Set(conc.pecas)
     const andar = porGuidEl[conc.pecas[0]]?.pavimentoId
     const foto = viz.current?.fotoDoConjunto((id) => guids.has(porId[id]?.guid) || (andar != null && porId[id]?.pavimentoId === andar),
@@ -369,9 +375,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid),
       volumeIfc: e.volume ?? null, volumeDigitado: medidasApp[e.guid]?.volume ?? null,
       classeIfc: classeDaPeca(e, data.modelo.parametros?.[e.id], null), classeDigitada: (() => { const man = data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros; return man ? classeDaPeca({}, null, man) : null })() }))
-    janela.document.write(htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') }))
-    janela.document.close()
-    setTimeout(() => { janela.focus(); janela.print() }, 600)
+    return htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') })
   }
   // Relatório de execução: elementos com término, concreto, aço, colaboradores e o % da obra no cronograma.
   function relatorioExecucao() {
@@ -1674,6 +1678,7 @@ function PlanoDeConcretagem({ nVarios = 0, etapas, cores, elemento, guidsSel, mo
       })()}
       {elemento && divisao && <div className="o3d-caminhao" style={{ marginTop: 8 }}><b>Cortar a peça (juntas de concretagem)</b>{divisao}</div>}
       {!elemento && <p className="sub" style={{ marginTop: 12 }}>Toque numa peça de concreto (pilar, viga, laje, fundação, escada) para cortar.</p>}
+      {concDia.length > 0 && <div style={{ marginTop: 16 }}><RelatorioPorNumeroOuData lista={concDia} relatorio={relatorio} /></div>}
       <p className="rotulo" style={{ margin: '16px 0 4px' }}>Etapas · {etapas.length}</p>
       {!modoSel && <button className="btn leve" onClick={selecionar}>Selecionar peças no 3D</button>}
       {modoSel && <p className="sub" style={{ margin: 0 }} role="status">{guidsSel.length} {guidsSel.length === 1 ? 'peça de concreto selecionada' : 'peças de concreto selecionadas'}. Toque nas peças e partes (ou "o andar inteiro") e use "Pôr na etapa".</p>}
@@ -1929,12 +1934,13 @@ function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel
   if (aberta) return <ConcretagemAberta conc={aberta} fechar={() => abrir(null)} guidsSel={guidsSel} selecionar={selecionar} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga} relatorio={relatorio} />
   return (
     <div style={{ marginTop: 12 }}>
-      <p className="rotulo" style={{ margin: '0 0 4px' }}>Concretagens · {lista.length}</p>
+      <RelatorioPorNumeroOuData lista={lista} relatorio={relatorio} />
+      <p className="rotulo" style={{ margin: '12px 0 4px' }}>Concretagens · {lista.length}</p>
       {lista.map((c) => {
         const r = resumoDaConcretagem(c, volumeDe)
         return (
           <button key={c.id} className="o3d-caminhao o3d-conc" onClick={() => abrir(c.id)}>
-            <b>{formatarData(c.data)} · {c.titulo || `${c.pecas.length} peças`} · {c.classe}</b>
+            <b>{c.numero ? `Nº ${c.numero} · ` : ''}{formatarData(c.data)} · {c.titulo || `${c.pecas.length} peças`} · {c.classe}</b>
             <small className="sub" style={{ margin: 0 }}>{r.caminhoes} {r.caminhoes === 1 ? 'caminhão' : 'caminhões'} · entregue {m3t(r.entregue)}{r.pedido != null ? ` de ${m3t(r.pedido)} pedidos` : ''} · projeto {m3t(r.projeto)}{r.alertas ? ` · ⚠ ${r.alertas} ${r.alertas === 1 ? 'aviso' : 'avisos'}` : ''}</small>
             <span className={`o3d-aceite ${r.situacao}`}>{NOME_ACEITE[r.situacao]}</span>
           </button>
@@ -1944,6 +1950,38 @@ function ConcretagensDoDia({ lista, aberta, abrir, guidsSel, selecionar, modoSel
         ? <FormConcretagem guidsSel={guidsSel} selecionar={selecionar} modoSel={modoSel} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDe} hoje={hoje} carga={carga}
             fechar={(id) => { setNova(false); if (id) abrir(id) }} />
         : <button className="btn" style={{ marginTop: 10 }} onClick={() => setNova(true)}>+ Nova concretagem</button>}
+    </div>
+  )
+}
+
+// Relatório pelo nº da concretagem ou por uma data (todas as concretagens do dia, uma página cada).
+function RelatorioPorNumeroOuData({ lista, relatorio }) {
+  const [numero, setNumero] = useState('')
+  const [data, setData] = useState('')
+  const [erro, setErro] = useState(null)
+  const numeros = [...new Set(lista.map((c) => c.numero).filter(Boolean))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
+  const datas = [...new Set(lista.map((c) => c.data))].sort().reverse()
+  function gerar(filtro) {
+    const achadas = concretagensPor(lista, filtro)
+    if (!achadas.length) return setErro(filtro.numero ? `Nenhuma concretagem com o nº ${filtro.numero}.` : 'Nenhuma concretagem nessa data.')
+    setErro(null)
+    relatorio(achadas)
+  }
+  if (!lista.length) return null
+  return (
+    <div className="o3d-caminhao">
+      <b>Relatório da concretagem</b>
+      <div className="o3d-datas" style={{ marginTop: 6, alignItems: 'flex-end' }}>
+        <label className="gv-campo">Pelo nº
+          <select value={numero} onChange={(e) => setNumero(e.target.value)}><option value="">escolha</option>{numeros.map((n) => <option key={n} value={n}>Nº {n}</option>)}</select>
+        </label>
+        <button className="btn leve" disabled={!numero} onClick={() => gerar({ numero })}>Gerar pelo nº</button>
+        <label className="gv-campo">Pela data
+          <select value={data} onChange={(e) => setData(e.target.value)}><option value="">escolha</option>{datas.map((d) => <option key={d} value={d}>{formatarData(d)} · {lista.filter((c) => c.data === d).length} concretagem(ns)</option>)}</select>
+        </label>
+        <button className="btn leve" disabled={!data} onClick={() => gerar({ data })}>Gerar pela data</button>
+      </div>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
     </div>
   )
 }

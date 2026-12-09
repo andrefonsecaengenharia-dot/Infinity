@@ -20,6 +20,7 @@ import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../components/medicaoPeca.jsx'
+import { AbaPessoal, AbaPlanejamento, FinalizarPeca } from '../components/pessoalPlanejamento.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../lib/etapasObra.js'
@@ -221,7 +222,7 @@ async function lerCronogramaPdf(arquivo) {
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
 // Ordem pedida pelo dono (08/12): Integração, IFC, Execução %, Cronograma, Plano de concretagem, Acompanhamento e o resto.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', planejamento: 'Planejamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -621,7 +622,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 }
         : sitConcDia[porId[id].guid] ? { cor: COR_CONC_DIA[sitConcDia[porId[id].guid]], opacidade: 1 } // concretagem do dia: reprovado vermelho, aprovado verde, concretada azul
         : { cor: COR_QUALIDADE[situacaoQualidade(concretoPorGuid[porId[id].guid])], opacidade: 1 })
-      : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
+      : aba === 'medicao' || aba === 'planejamento' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' ? (fimReal[id] && fimReal[id] <= hoje ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
@@ -848,6 +849,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
               </>
             })()}
+            {elemento?.guid && <FinalizarPeca key={elemento.guid} elemento={elemento} registros={mdoPorGuid[elemento.guid] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} concluida={situacaoExec(elemento) === 'concluido'} />}
             {elemento?.guid && execProj && <TarefasDaPecaEP tarefas={execProj.tarefas.filter((x) => tarefasDaPeca(ligacoes, elemento.id).includes(x.uid))} hoje={hoje} guidsDaTarefa={guidsDaTarefa} carga={carga} relatorio={relatorioDaTarefa} />}
             {elemento?.guid && <ConcluirRapido situacao={situacaoExec(elemento)} hoje={hoje} concluir={(fim) => carga.concluirPecas([elemento.guid], fim)} />}
             {elemento?.guid && <ExecucaoDaPeca key={`${elemento.guid}-${execPorGuid[elemento.guid]?.inicio ?? ''}-${execPorGuid[elemento.guid]?.fim ?? ''}`} elemento={elemento} modelo={data.modelo} nomePavimento={nomePav[elemento.pavimentoId]} registro={execPorGuid[elemento.guid]} planejado={pecas[elemento.id]} situacao={situacaoExec(elemento)} hoje={hoje} carga={carga} medidas={medidasApp[elemento.guid]} />}
@@ -869,6 +871,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             </details>
           </>
         )}
+        {aba === 'pessoal' && <AbaPessoal funcionarios={data.funcionarios ?? []} aoSalvar={carga.mdoSalva} />}
+        {aba === 'planejamento' && (() => {
+          const pecasPlan = (modoSel ? [...selecionados].map((id) => porId[id]) : [elemento]).filter((e) => e?.guid)
+          return <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
+            registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />
+        })()}
         {aba === 'medicao' && (
           <>
             {modoSel && <MedicaoDeVarias elementos={[...selecionados].map((id) => porId[id]).filter(Boolean)} funcionarios={data.funcionarios ?? []}

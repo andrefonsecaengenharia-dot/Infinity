@@ -147,7 +147,7 @@ function FormServico({ servico, elemento, modelo, nomePavimento, funcionarios, r
 
 // Cadastro rápido de funcionário da obra, direto na medição (com funcionario: edita o que existe).
 // Depois de salvar, a lista recarrega.
-function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null }) {
+export function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null }) {
   const [aberto, setAberto] = useState(Boolean(funcionario))
   const [nome, setNome] = useState(funcionario?.nome ?? '')
   const [funcao, setFuncao] = useState(funcionario?.funcao ?? FUNCOES[0])

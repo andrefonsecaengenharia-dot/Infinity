@@ -100,6 +100,20 @@ export function medicaoDeVarias(elementos, servico, volumeDe = (e) => e.volume ?
   return { pecas, volume, semVolume: pecas.filter((p) => p.volume == null).length, foraDoServico: elementos.length - pecas.length }
 }
 
+// Planejamento (pedido do dono, 08/12): equipe alocada nas peças antes de executar. O a pagar sai do volume de
+// projeto (digitado ou IFC) × o R$/m³ de cada funcionário. pecas: [{ guid, volume }].
+export function planejamentoDaEquipe(pecas, equipe) {
+  const volume = Math.round(pecas.reduce((s, p) => s + (p.volume ?? 0), 0) * 1000) / 1000
+  const pag = pagamentosDaEquipe(volume, equipe)
+  return { volume, semVolume: pecas.filter((p) => p.volume == null).length, linhas: pag.linhas, total: pag.total ?? 0, semPreco: equipe.filter((f) => f.precoM3 == null) }
+}
+// Finalizar a peça no Acompanhamento: cada serviço planejado (com equipe e ainda aberto) é concluído na data;
+// início depois do fim vira o fim. → [{ servico, equipe, inicio, fim, quantidade, precoMO }]
+export function registrosParaFinalizar(registros, fim) {
+  return (registros ?? []).filter((r) => !r.concluida && r.equipe?.length)
+    .map((r) => ({ servico: r.servico, equipe: r.equipe, inicio: r.inicio && r.inicio <= fim ? r.inicio : fim, fim, quantidade: r.quantidade ?? null, precoMO: r.precoMO ?? null }))
+}
+
 // Soma do valor a pagar de todos os registros (cada serviço medido conta).
 export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100
 

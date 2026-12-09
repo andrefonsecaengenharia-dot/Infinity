@@ -116,6 +116,30 @@ export function pecasComVariosCaminhoes(concs) {
   return new Set(Object.keys(n).filter((g) => n[g] > 1))
 }
 
+// O que foi informado na obra e diverge do IFC (pedido do dono, 08/12): volume digitado, volume lançado,
+// classe digitada, classe da concretagem e classe acrescentada no caminhão.
+// pecas: [{ guid, nome, volumeIfc, volumeDigitado, classeIfc, classeDigitada }]. Volume diverge acima de TOLERANCIA_IFC.
+export const TOLERANCIA_IFC = 0.03
+const fmt = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+const difVol = (a, b) => a != null && b > 0 && Math.abs(a - b) / b > TOLERANCIA_IFC
+export function divergenciasComIfc(conc, pecas) {
+  const { porPeca } = lancadoPorPeca(conc)
+  const out = []
+  for (const x of pecas) {
+    const p = { ...x, nome: x.tipo ? `${x.tipo} · ${x.nome}` : x.nome }
+    const lancado = porPeca[p.guid]?.m3
+    if (difVol(p.volumeDigitado, p.volumeIfc)) out.push({ guid: p.guid, nome: p.nome, campo: 'Volume digitado', informado: `${fmt(p.volumeDigitado)} m³`, ifc: `${fmt(p.volumeIfc)} m³` })
+    if (lancado && difVol(lancado, p.volumeIfc)) out.push({ guid: p.guid, nome: p.nome, campo: 'Volume lançado', informado: `${fmt(lancado)} m³`, ifc: `${fmt(p.volumeIfc)} m³` })
+    if (p.classeDigitada && p.classeIfc && p.classeDigitada !== p.classeIfc) out.push({ guid: p.guid, nome: p.nome, campo: 'Classe digitada na peça', informado: p.classeDigitada, ifc: p.classeIfc })
+    if (p.classeIfc && conc.classe && conc.classe !== p.classeIfc) out.push({ guid: p.guid, nome: p.nome, campo: 'Classe da concretagem', informado: conc.classe, ifc: p.classeIfc })
+    for (const c of conc.caminhoes ?? []) {
+      const ext = lerClasse(c.classeExtra)
+      if (ext && p.classeIfc && ext !== p.classeIfc && distribuicaoDoCaminhao(c, conc).some((d) => d.guid === p.guid)) out.push({ guid: p.guid, nome: p.nome, campo: `Classe acrescentada (NF ${c.nf})`, informado: ext, ifc: p.classeIfc })
+    }
+  }
+  return out
+}
+
 // Linhas por elemento: projeto, lançado, diferença (lançado − projeto) e os caminhões.
 export function volumesPorElemento(conc, volumeDe) {
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
@@ -216,6 +240,8 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 // Relatório imprimível da concretagem. pecas: [{ tipo, nome, andar, volume }]; foto: data URL da imagem 3D.
 export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = null, hoje, geradoEm }) {
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
+  const diverg = divergenciasComIfc(conc, pecas)
+  const comDiverg = new Set(diverg.map((d) => d.guid))
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
@@ -259,10 +285,14 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="14">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
 <h2>Corpos de prova (MPa)</h2>
 <table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
+<h2>Divergências com o IFC</h2>
+${diverg.length ? `<table><thead><tr><th>Peça</th><th>O que diverge</th><th>Informado na obra</th><th>IFC</th></tr></thead>
+<tbody>${diverg.map((d) => `<tr><td class="alerta">⚠ ${esc(d.nome)}</td><td>${esc(d.campo)}</td><td>${esc(d.informado)}</td><td>${esc(d.ifc)}</td></tr>`).join('')}</tbody></table>
+<p><small>Volume diverge quando passa de ${Math.round(TOLERANCIA_IFC * 100)}% do IFC. Peças sem volume ou classe no IFC não são comparadas.</small></p>` : '<p>Nenhuma divergência: o informado bate com o IFC (volume até 3% de diferença).</p>'}
 <h2>Volume lançado por elemento</h2>
 <table><thead><tr><th>Peça</th><th>Andar</th><th class="n">Projeto</th><th class="n">Lançado</th><th class="n">Lançado − projeto</th><th>Caminhões (NF)</th></tr></thead>
 <tbody>${pecas.map((p) => { const l = porPeca[p.guid]; const dif = p.volume != null && l?.m3 ? l.m3 - p.volume : null
-  return `<tr><td>${esc(p.tipo)} · ${esc(p.nome)}</td><td>${esc(p.andar)}</td><td class="n">${num(p.volume)} m³</td><td class="n">${num(l?.m3 ?? 0)} m³</td><td class="n">${dif == null ? '—' : `${dif > 0 ? '+' : ''}${num(dif)} m³`}</td><td>${esc((l?.caminhoes ?? []).join(', ') || '—')}</td></tr>` }).join('')}</tbody></table>
+  return `<tr><td${comDiverg.has(p.guid) ? ' class="alerta"' : ''}>${comDiverg.has(p.guid) ? '⚠ ' : ''}${esc(p.tipo)} · ${esc(p.nome)}</td><td>${esc(p.andar)}</td><td class="n">${num(p.volume)} m³</td><td class="n">${num(l?.m3 ?? 0)} m³</td><td class="n">${dif == null ? '—' : `${dif > 0 ? '+' : ''}${num(dif)} m³`}</td><td>${esc((l?.caminhoes ?? []).join(', ') || '—')}</td></tr>` }).join('')}</tbody></table>
 ${naoDistribuido > 0 ? `<p class="alerta">⚠ ${num(naoDistribuido)} m³ entregues sem peça indicada.</p>` : ''}
 <div class="assin"><div>Engenheiro responsável</div><div>Laboratório de controle</div></div>
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Aceite: resultado do exemplar aos 28 dias (o maior dos dois corpos de prova) maior ou igual ao fck da classe. Tempo desde a usina: da saída da usina ao fim da descarga (limite de 2h30).</footer>

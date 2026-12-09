@@ -137,5 +137,22 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   ]
   conferir('magenta: só a peça com mais de um caminhão', [...m.pecasComVariosCaminhoes(concs)], ['L1'])
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  const conc = { classe: 'C30', pecas: ['L1', 'V1', 'P1'], caminhoes: [
+    { id: '1', nf: '10', m3: 8, classeExtra: 'C35', distribuicao: [{ guid: 'L1', m3: 8 }] },
+    { id: '2', nf: '11', m3: 1, distribuicao: [{ guid: 'V1', m3: 1 }] },
+  ] }
+  const pecas = [
+    { guid: 'L1', nome: 'L1', volumeIfc: 10, volumeDigitado: 10.2, classeIfc: 'C30', classeDigitada: null },
+    { guid: 'V1', nome: 'V1', volumeIfc: 1, volumeDigitado: 1.2, classeIfc: 'C40', classeDigitada: 'C35' },
+    { guid: 'P1', nome: 'P1', volumeIfc: null, volumeDigitado: 0.3, classeIfc: null, classeDigitada: 'C25' },
+  ]
+  conferir('divergências com o IFC: volume lançado, digitado, classes; dentro de 3% e sem IFC não acusa', m.divergenciasComIfc(conc, pecas).map((d) => `${d.nome}|${d.campo}|${d.informado}|${d.ifc}`), [
+    'L1|Volume lançado|8,000 m³|10,000 m³', 'L1|Classe acrescentada (NF 10)|C35|C30',
+    'V1|Volume digitado|1,200 m³|1,000 m³', 'V1|Classe digitada na peça|C35|C40', 'V1|Classe da concretagem|C30|C40',
+  ])
+  conferir('o relatório mostra a seção e marca a peça', (() => { const h = m.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: { ...conc, data: '2026-12-08', titulo: 'T' }, pecas: pecas.map((p) => ({ ...p, tipo: 'Laje', andar: '1º', volume: p.volumeDigitado ?? p.volumeIfc })), resumo: m.resumoDaConcretagem({ ...conc, data: '2026-12-08' }, () => 1), hoje: '2026-12-08', geradoEm: 'agora' }); return [h.includes('Divergências com o IFC'), h.includes('⚠ Laje · V1')] })(), [true, true])
+}
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

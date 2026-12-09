@@ -366,7 +366,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const andar = porGuidEl[conc.pecas[0]]?.pavimentoId
     const foto = viz.current?.fotoDoConjunto((id) => guids.has(porId[id]?.guid) || (andar != null && porId[id]?.pavimentoId === andar),
       (id) => (guids.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#C9D0CC', opacidade: 0.25 })) ?? null
-    const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid) }))
+    const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid),
+      volumeIfc: e.volume ?? null, volumeDigitado: medidasApp[e.guid]?.volume ?? null,
+      classeIfc: classeDaPeca(e, data.modelo.parametros?.[e.id], null), classeDigitada: (() => { const man = data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros; return man ? classeDaPeca({}, null, man) : null })() }))
     janela.document.write(htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') }))
     janela.document.close()
     setTimeout(() => { janela.focus(); janela.print() }, 600)

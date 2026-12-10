@@ -260,6 +260,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [arquivosEscondidos, setArquivosEscondidos] = useState(() => new Set()) // ids m1, m2… fora do 3D
   const [andar, setAndar] = useState('') // vista por andar: '' = prédio inteiro
   const [modoSel, setModoSel] = useState(false) // seleção de várias peças: cada toque põe ou tira
+  const [concAcomp, setConcAcomp] = useState(null) // concretagem escolhida pela etapa no Acompanhamento (pedido do dono, 10/12)
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
   const [datasVistas, setDatasVistas] = useState([]) // datas de concretagem marcadas: o 3D mostra só essas peças, uma cor por data
   const [andaresRel, setAndaresRel] = useState([]) // andares marcados no recorte do relatório de concreto
@@ -889,6 +890,26 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'acompanhamento' && (
           <>
+            {/* Etapas criadas no Plano (pedido do dono, 10/12): escolher a etapa abre o acompanhamento da concretagem dela */}
+            {(() => {
+              const comConc = etapasPlano.map((e) => ({ e, c: concDia.find((c) => c.id === e.concretagemId) })).filter((x) => x.c)
+              const vista = concDia.find((c) => c.id === concAcomp)
+              if (vista) return <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} fechar={() => setConcAcomp(null)} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+              return (
+                <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+                  <b>Etapas de concretagem · {comConc.length}</b>
+                  {comConc.length
+                    ? <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, display: 'grid', gap: 6 }}>
+                      {comConc.map(({ e, c }) => (
+                        <li key={e.id}><button className="btn leve" style={{ width: '100%', textAlign: 'left' }} onClick={() => setConcAcomp(c.id)}>
+                          <i className="o3d-cor-etapa" style={{ background: corEtapa[e.id] }} />{e.nome} · concretagem nº {c.numero || '—'} · {formatarData(c.data)}{c.horaInicio ? ` às ${c.horaInicio}` : ''} · {c.pecas.length} {c.pecas.length === 1 ? 'elemento' : 'elementos'} · {c.caminhoes.length} {c.caminhoes.length === 1 ? 'caminhão' : 'caminhões'}{c.finalizada ? ' · finalizada' : ''}
+                        </button></li>
+                      ))}
+                    </ul>
+                    : <p className="sub" style={{ margin: '4px 0 0' }}>Nenhuma etapa ainda. Crie a concretagem no <button className="link" onClick={() => setAba('plano')}>Plano de concretagem</button>.</p>}
+                </div>
+              )
+            })()}
             <PecaDoPainel elemento={elemento} sel={sel} nomePav={nomePav} abrirFicha={() => setFichaAberta(true)} />
             {elemento?.guid && aceitaConcreto(elemento) && (() => {
               // Caminhões da concretagem da peça tocada (pedido do dono, 08/12): nº, data e horários vêm do Plano de concretagem.
@@ -2423,7 +2444,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
         </span>
       </div>
       <ul className="o3d-contagem">
-        <li>Classe<b>{conc.classe} · fck {r.fck} MPa</b></li>
+        <li>Classe<b>{conc.classe ?? '—'}{r.fck != null ? ` · fck ${r.fck} MPa` : ''}</b></li>
         <li>Pedido{conc.concreteira ? ` (${conc.concreteira})` : ''}<b>{m3t(r.pedido)}</b></li>
         <li>Entregue · {r.caminhoes} {r.caminhoes === 1 ? 'caminhão' : 'caminhões'} · {r.cps} CPs moldados<b>{m3t(r.entregue)}</b></li>
         {r.sobraDoPedido != null && <li>{r.sobraDoPedido >= 0 ? 'Falta chegar do pedido' : 'Chegou além do pedido'}<b>{m3t(Math.abs(r.sobraDoPedido))}</b></li>}

@@ -168,6 +168,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('zerou: caminhão com todo o volume em peças; com saldo ou sem peça, não', [m.caminhaoZerou(concs[0].caminhoes[0], concs[0]), m.caminhaoZerou({ id: 'x', nf: 'x', m3: 8, distribuicao: [{ guid: 'L1', m3: 5 }] }, concs[0]), m.caminhaoZerou({ id: 'y', nf: 'y', m3: 8 }, { pecas: ['A', 'B'] })], [true, false, false])
   conferir('nº de caminhões: solicitado ÷ carga, para cima; sem solicitado, o projeto; sem carga, nada', [m.caminhoesDoPedido({ solicitado: 42.5, projeto: 40, carga: 8 }), m.caminhoesDoPedido({ projeto: 16, carga: 8 }), m.caminhoesDoPedido({ projeto: 16 })], [{ volume: 42.5, peloSolicitado: true, caminhoes: 6, ultimo: 2.5 }, { volume: 16, peloSolicitado: false, caminhoes: 2, ultimo: 8 }, null])
   conferir('término previsto antes do início e carga de caminhão absurda são recusados', [m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], terminoPrevisto: '2026-12-09' }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], cargaCaminhao: 50 }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], terminoPrevisto: '2026-12-12', cargaCaminhao: 8 })], ['O término previsto não pode ser antes do início do serviço.', 'Carga de cada caminhão: um número em m³, maior que 0 e até 20 (ex.: 8).', null])
+  conferir('saldo enquanto digita: resta, zera e passa; sem nada digitado, nada', [m.saldoDaDigitacao(8, [{ guid: 'a', m3: 3 }, { guid: 'b', m3: 2.5 }]), m.saldoDaDigitacao(8, [{ guid: 'a', m3: 5.4 }, { guid: 'b', m3: 2.6 }]).zerou, m.saldoDaDigitacao(8, [{ guid: 'a', m3: 9 }]).saldo, m.saldoDaDigitacao(8, [])], [{ soma: 5.5, saldo: 2.5, zerou: false }, true, -1, null])
   conferir('fck solicitado fora de 0–150 MPa é recusado', [m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], fckSolicitado: 0 }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], fckSolicitado: 35 })], ['fck solicitado: um número em MPa, maior que 0 e até 150 (ex.: 30).', null])
   conferir('lançamento concluído: lançado chegou ao projeto (folga de 3%)', [...m.pecasComLancamentoConcluido(comPlano, (g) => vol[g] ?? null)].sort(), ['L1', 'P1'])
 }
@@ -241,6 +242,9 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const c = r.data.filter((x) => x.pecas && !x.plano).at(-1)
   const ed = (await dados.salvarConcretagemDoDia({ id: c.id, data: '2026-12-11', classe: 'C30', pecas: c.pecas })).data.find((x) => x.id === c.id)
   conferir('editar sem os campos novos mantém término, carga e fck', [ed.terminoPrevisto, ed.cargaCaminhao, ed.fckSolicitado], ['2026-12-15', 8, 35])
+  const fin = (await dados.salvarConcretagemDoDia({ ...ed, finalizada: '2026-12-11', horaFim: '16:42' })).data.find((x) => x.id === c.id)
+  const semMandar = (await dados.salvarConcretagemDoDia({ id: c.id, data: '2026-12-11', classe: 'C30', pecas: c.pecas })).data.find((x) => x.id === c.id)
+  conferir('finalizar grava dia e hora; editar sem mandar mantém', [fin.finalizada, fin.horaFim, semMandar.finalizada], ['2026-12-11', '16:42', '2026-12-11'])
   conferir('início depois do término já salvo é recusado', (await dados.salvarConcretagemDoDia({ id: c.id, data: '2026-12-20', classe: 'C30', pecas: c.pecas })).erro, 'O término previsto não pode ser antes do início do serviço.')
 }
 console.log(`${ok}/${tot} — concretagem do dia`)

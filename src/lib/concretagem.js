@@ -26,7 +26,8 @@ export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // 
 
 // terminoPrevisto (pedido do dono, 10/12): dia previsto para acabar o serviço; não vem antes de `data` (início do serviço).
 // cargaCaminhao: quantos m³ cada caminhão traz (o engenheiro informa); com ela, o nº de caminhões (`caminhoesDoPedido`).
-export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null, terminoPrevisto = null, cargaCaminhao = null, fckSolicitado = null }) {
+export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null, terminoPrevisto = null, cargaCaminhao = null, fckSolicitado = null, finalizada = null }) {
+  if (finalizada && !DATA.test(finalizada)) return 'Data de finalização inválida.'
   if (fckSolicitado != null && !(fckSolicitado > 0 && fckSolicitado <= 150)) return 'fck solicitado: um número em MPa, maior que 0 e até 150 (ex.: 30).'
   if (cargaCaminhao != null && !(cargaCaminhao > 0 && cargaCaminhao <= 20)) return 'Carga de cada caminhão: um número em m³, maior que 0 e até 20 (ex.: 8).'
   if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'
@@ -117,6 +118,14 @@ const usadoNoCaminhao = (c, conc) => r3x(distribuicaoDoCaminhao(c, conc).reduce(
 export function saldoDoCaminhao(c, conc) {
   const dist = distribuicaoDoCaminhao(c, conc)
   return dist.length && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0
+}
+// Saldo enquanto se digita o volume de cada peça (pedido do dono, 10/12): nota − soma digitada.
+// distribuicao vazia = ainda nada indicado (null). Negativo = passou da nota.
+export function saldoDaDigitacao(m3, distribuicao) {
+  const lidos = (distribuicao ?? []).filter((d) => d.m3 > 0)
+  if (!(m3 > 0) || !lidos.length) return null
+  const soma = r3x(lidos.reduce((s, d) => s + d.m3, 0))
+  return { soma, saldo: r3x(m3 - soma), zerou: r3x(m3 - soma) === 0 }
 }
 // Zerou (pedido do dono, 10/12): todo o volume da nota já foi lançado em peças; a tela avisa.
 export function caminhaoZerou(c, conc) {
@@ -526,7 +535,7 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
 footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.finalizada ? `<br>Finalizada em ${dataBr(conc.finalizada)}${conc.horaFim ? ` às ${esc(conc.horaFim)}` : ''}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
 <div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>

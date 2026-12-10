@@ -1200,7 +1200,7 @@ function acharCaminhao(id) {
 // Fica na mesma lista 'concretagens' (é ela que sobe para o servidor); o que a separa dos caminhões
 // antigos é ter `pecas`: { id, data, titulo, classe, pedidoM3, concreteira, pecas: [guid], caminhoes: [...] }.
 // Cria (sem id) ou edita (com id); editar mantém os caminhões.
-export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado }) {
+export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1208,7 +1208,7 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
   const lista = (concretagens[obraAtualId] ??= [])
   const atual = id ? lista.find((c) => c.id === id && ehConcretagemDoDia(c)) : null
   // o término já salvo também é conferido contra a data nova (quem edita pelo Controle tecnológico não o manda)
-  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim, terminoPrevisto: terminoPrevisto === undefined ? atual?.terminoPrevisto : terminoPrevisto, cargaCaminhao, fckSolicitado })
+  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim, terminoPrevisto: terminoPrevisto === undefined ? atual?.terminoPrevisto : terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada })
   if (invalido) return falha(invalido)
   if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const campos = { numero: String(numero ?? '').trim(), horaInicio: horaInicio || null, horaFim: horaFim || null, data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
@@ -1216,6 +1216,7 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
   if (terminoPrevisto !== undefined) campos.terminoPrevisto = terminoPrevisto || null
   if (cargaCaminhao !== undefined) campos.cargaCaminhao = cargaCaminhao ?? null
   if (fckSolicitado !== undefined) campos.fckSolicitado = fckSolicitado ?? null
+  if (finalizada !== undefined) campos.finalizada = finalizada || null // dia em que se apertou "Finalizar a concretagem" (a hora vai em horaFim)
   if (id && !atual) return falha('Concretagem não encontrada.')
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else lista.push({ id: `cd-${crypto.randomUUID()}`, ...campos, numero: campos.numero || proximoNumeroConcretagem(lista.filter(ehConcretagemDoDia)), caminhoes: [], por: usuarioAtual.nome })

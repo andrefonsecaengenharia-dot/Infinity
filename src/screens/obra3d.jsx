@@ -968,7 +968,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id }, `✓ ${etapa.nome}: concretagem aberta. Toque numa peça dela para lançar os caminhões.`)
               return r
             }}
-            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} nProntas={data.modelo.elementos.filter((e) => concretoPronto(e.id)).length} irAcompanhamento={() => setAba('acompanhamento')}
+            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} nVarios={variosCaminhoes.size} nProntas={data.modelo.elementos.filter((e) => concretoPronto(e.id)).length} irAcompanhamento={() => setAba('acompanhamento')}
             garantirConcretagem={garantirConcretagem} criarDoPlano={criarConcretagemDoPlano} limparSel={() => { setSelecionados(new Set()); setModoSel(false) }}
             planejamento={(pecasPlan, inicioFixo = null) => <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} inicioFixo={inicioFixo} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
               registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />} />
@@ -1681,7 +1681,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento, criarDoPlano, limparSel }) {
+function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel }) {
   const [nova, setNova] = useState(false)
   const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
   const [criando, setCriando] = useState(false)
@@ -1797,11 +1797,8 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
         </div>
       )}
       {elemento && divisao && <div className="o3d-caminhao" style={{ marginTop: 8 }}><b>Cortar a peça (juntas de concretagem)</b>{divisao}</div>}
-      {!elemento && <p className="sub" style={{ marginTop: 12 }}>Toque numa peça de concreto (pilar, viga, laje, fundação, escada) para cortar.</p>}
-      {concDia.length > 0 && <div style={{ marginTop: 16 }}><RelatorioPorNumeroOuData lista={concDia} relatorio={relatorio} relatorioTodas={relatorioTodas} /></div>}
-      <p className="rotulo" style={{ margin: '16px 0 4px' }}>Etapas · {etapas.length}</p>
-      {!modoSel && <button className="btn leve" onClick={selecionar}>Selecionar peças no 3D</button>}
-      {modoSel && <p className="sub" style={{ margin: 0 }} role="status">{guidsSel.length} {guidsSel.length === 1 ? 'peça de concreto selecionada' : 'peças de concreto selecionadas'}. Toque nas peças e partes (ou "o andar inteiro") e use "Pôr na etapa".</p>}
+      {/* aviso de cortar, relatório e "Selecionar peças no 3D" saíram do Plano (pedido do dono, 10/12); o relatório segue no Controle tecnológico */}
+      <div style={{ marginTop: 16 }} />
       {proc.map(({ etapa: e, conc, aceite, cpsVencidos: venc, sit }) => <EtapaDoPlano key={e.id} etapa={e} cor={cores[e.id]} guidsSel={guidsSel} volumeDe={volumeDe} classeDe={classeDe} hoje={hoje} carga={carga}
         concretagem={conc} aceite={aceite} vencidos={venc} sit={sit} abrirConcretagem={abrirConcretagem} verConcretagem={verConcretagem}
         abrir={conc ? () => { setCriando(false); setAbertaId(conc.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } : null} />)}

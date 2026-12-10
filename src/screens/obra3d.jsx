@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -2203,7 +2203,7 @@ function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, 
     <>
       <DadosDaConcretagem conc={conc} etapa={etapa} hoje={hoje} carga={carga} classeIfc={els.map((e) => classeDe(e.guid)).find(Boolean)} volumeConc={vol} irAcompanhamento={irAcompanhamento} />
       <div className="o3d-caminhao" style={{ marginTop: 8 }}>
-        <b>2 · Elementos da concretagem · {els.length}{vol != null ? ` · ${m3t(vol)}` : ''}</b>
+        <b>Elementos da concretagem · {els.length}{vol != null ? ` · ${m3t(vol)}` : ''}</b>
         {!modoSel
           ? <><small className="sub" style={{ margin: 0 }}>Toque em "Selecionar elementos no 3D", marque as peças e confirme.</small>
             <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}><button className="btn" onClick={selecionar}>Selecionar elementos no 3D</button></div></>
@@ -2225,7 +2225,7 @@ function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, 
         )}
       </div>
       <div className="o3d-caminhao" style={{ marginTop: 8 }}>
-        <b>3 · Equipe de cada elemento</b>
+        <b>2 · Alocação de equipe</b>
         {!els.length
           ? <small className="sub" style={{ margin: 0 }}>Ligue os elementos acima; depois aloque aqui os funcionários de cada um.</small>
           : <>
@@ -2238,8 +2238,53 @@ function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, 
             {equipeDe && porGuidEl[equipeDe] && conc.pecas.includes(equipeDe) && planejamento([porGuidEl[equipeDe]], conc.data)}
           </>}
       </div>
-      <TerminoPrevisto key={`termino-${conc.id}`} conc={conc} carga={carga} passo={4} />
+      <RelogioDaConcretagem key={`relogio-${conc.id}`} conc={conc} carga={carga} />
     </>
+  )
+}
+
+// 3º passo da concretagem do Plano (pedido do dono, 10/12): hora em tempo real, "Finalizar" grava o dia e a hora
+// do clique e mostra quanto tempo levou (do início do serviço ao fim). Sem hora de início, "Começar agora" grava a hora.
+function RelogioDaConcretagem({ conc, carga }) {
+  const [agora, setAgora] = useState(() => new Date())
+  const [erro, setErro] = useState(null)
+  useEffect(() => {
+    if (conc.finalizada) return undefined
+    const t = setInterval(() => setAgora(new Date()), 1000) // só relógio de tela, não consulta o servidor
+    return () => clearInterval(t)
+  }, [conc.finalizada])
+  const hora = agora.toTimeString().slice(0, 8)
+  const dia = hojeISO(agora)
+  const decorrido = duracaoDaConcretagem(conc, conc.finalizada ? null : { dia, hora: hora.slice(0, 5) })
+  async function gravar(campos) {
+    const r = await carga.salvarConcDia({ ...conc, ...campos })
+    setErro(r?.erro ?? null)
+  }
+  return (
+    <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+      <b>3 · Finalizar a concretagem</b>
+      {conc.finalizada
+        ? <>
+          <p style={{ margin: '6px 0 0' }}><b style={{ color: 'var(--ok)' }}>✓ Finalizada em {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}</b></p>
+          <p style={{ margin: '4px 0 0', fontSize: '1.4em' }}>Tempo da concretagem: <b>{textoMinutos(decorrido)}</b></p>
+          <small className="sub" style={{ margin: 0 }}>De {formatarData(conc.data)}{conc.horaInicio ? ` às ${conc.horaInicio}` : ''} até {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}.</small>{' '}
+          <button className="link" onClick={() => gravar({ finalizada: null, horaFim: null })}>Desfazer</button>
+        </>
+        : <>
+          <p role="timer" aria-live="off" style={{ margin: '6px 0 0', fontSize: '2em', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{hora}</p>
+          <small className="sub" style={{ margin: 0 }}>
+            {conc.horaInicio ? `Início: ${formatarData(conc.data)} às ${conc.horaInicio}${decorrido != null ? ` · em andamento há ${textoMinutos(decorrido)}` : ''}` : 'Sem hora de início: informe no passo 1 ou toque em "Começar agora".'}
+          </small>
+          <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+            {!conc.horaInicio && <button className="btn leve" onClick={() => gravar({ data: dia, horaInicio: hora.slice(0, 5) })}>Começar agora</button>}
+            <button className="btn" onClick={() => {
+              const h = hora.slice(0, 5)
+              if (window.confirm(`Finalizar a concretagem nº ${conc.numero || '—'} agora (${formatarData(dia)} às ${h})?`)) gravar({ finalizada: dia, horaFim: h })
+            }}>Finalizar a concretagem</button>
+          </div>
+        </>}
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
+    </div>
   )
 }
 

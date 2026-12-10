@@ -35,7 +35,8 @@ export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio =
   if (terminoPrevisto && terminoPrevisto < data) return 'O término previsto não pode ser antes do início do serviço.'
   if (horaInicio && !HORA.test(horaInicio)) return 'Hora de início inválida (ex.: 07:00).'
   if (horaFim && !HORA.test(horaFim)) return 'Hora de término inválida (ex.: 12:30).'
-  if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
+  // classe opcional (pedido do dono, 10/12): vazia passa; escrita errada não
+  if (String(classe ?? '').trim() && !lerClasse(classe)) return 'Classe do concreto inválida (ex.: C30).'
   if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
   // semPecas: a concretagem do Plano nasce vazia e os elementos são alocados depois (pedido do dono, 10/12)
   if (!Array.isArray(pecas) || (!pecas.length && !semPecas)) return 'Escolha as peças da concretagem no 3D.'
@@ -76,6 +77,17 @@ export function validarCaminhaoDoDia(c, dataConcretagem) {
 
 const minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3))
 // Da saída da usina ao fim da descarga (saída da obra; sem ela, a chegada). null sem a hora da usina.
+// Duração da concretagem (pedido do dono, 10/12): do dia e hora de início ao dia e hora em que se apertou
+// "Finalizar"; vale de um dia para o outro. ate = { dia, hora } conta até agora (relógio em tempo real).
+export function duracaoDaConcretagem({ data, horaInicio, finalizada, horaFim }, ate = null) {
+  const fimDia = ate?.dia ?? finalizada
+  const fimHora = ate?.hora ?? horaFim
+  if (!DATA.test(data ?? '') || !HORA.test(horaInicio ?? '') || !DATA.test(fimDia ?? '') || !HORA.test(fimHora ?? '')) return null
+  const dias = Math.round((Date.UTC(...fimDia.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0))) - Date.UTC(...data.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0)))) / 86400000)
+  const min = dias * 1440 + minutos(fimHora) - minutos(horaInicio)
+  return min >= 0 ? min : null
+}
+
 export function minutosDesdeUsina({ usina, chegada, saida }) {
   const fim = HORA.test(saida ?? '') ? saida : HORA.test(chegada ?? '') ? chegada : null
   if (!HORA.test(usina ?? '') || !fim) return null

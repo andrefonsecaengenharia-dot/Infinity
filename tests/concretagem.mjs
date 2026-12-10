@@ -17,7 +17,7 @@ conferir('concretagem sem peça ou sem classe é recusada', [
   validarConcretagem({ data: '2026-12-08', classe: 'C30', pecas: [] }),
   validarConcretagem({ data: '2026-12-08', classe: 'x', pecas: ['a'] }),
   validarConcretagem({ data: '2026-12-08', classe: 'C30', pedidoM3: 0, pecas: ['a'] }),
-], [null, 'Escolha as peças da concretagem no 3D.', 'Informe a classe do concreto (ex.: C30).', 'Volume pedido inválido: use um número em m³, como 42,5.'])
+], [null, 'Escolha as peças da concretagem no 3D.', 'Classe do concreto inválida (ex.: C30).', 'Volume pedido inválido: use um número em m³, como 42,5.'])
 
 const cam = { nf: '1234', m3: 8, classe: 'C30', usina: '07:10', chegada: '07:50', saida: '08:30', slump: 10, abatimentos: [10] }
 conferir('caminhão válido e os erros de cada campo', [
@@ -247,5 +247,17 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('finalizar grava dia e hora; editar sem mandar mantém', [fin.finalizada, fin.horaFim, semMandar.finalizada], ['2026-12-11', '16:42', '2026-12-11'])
   conferir('início depois do término já salvo é recusado', (await dados.salvarConcretagemDoDia({ id: c.id, data: '2026-12-20', classe: 'C30', pecas: c.pecas })).erro, 'O término previsto não pode ser antes do início do serviço.')
 }
+{
+  const m = await import('../src/lib/concretagem.js')
+  conferir('classe vazia passa (opcional); escrita errada não', [m.validarConcretagem({ data: '2026-12-10', classe: '', pecas: ['x'] }), m.validarConcretagem({ data: '2026-12-10', classe: 'abc', pecas: ['x'] })], [null, 'Classe do concreto inválida (ex.: C30).'])
+  conferir('duração: mesmo dia, virando a noite, até agora e sem início', [
+    m.duracaoDaConcretagem({ data: '2026-12-10', horaInicio: '07:00', finalizada: '2026-12-10', horaFim: '11:35' }),
+    m.duracaoDaConcretagem({ data: '2026-12-10', horaInicio: '22:00', finalizada: '2026-12-11', horaFim: '01:30' }),
+    m.duracaoDaConcretagem({ data: '2026-12-10', horaInicio: '07:00' }, { dia: '2026-12-10', hora: '07:40' }),
+    m.duracaoDaConcretagem({ data: '2026-12-10', finalizada: '2026-12-10', horaFim: '11:00' }),
+  ], [275, 210, 40, null])
+  conferir('texto da duração', [m.textoMinutos(275), m.textoMinutos(40), m.textoMinutos(null)], ['4h35', '40 min', '—'])
+}
+
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

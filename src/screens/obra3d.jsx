@@ -148,7 +148,8 @@ export function Obra3D({ goto }) {
     apagarEtapa: async (id) => {
       const r = await apagarEtapaDoPlano(id); if (r.erro) return avisar(r.erro)
       const a = r.apagado ?? {}
-      avisar(`✓ Etapa apagada${a.concretagens ? ` com ${a.concretagens} ${a.concretagens === 1 ? 'concretagem' : 'concretagens'} (caminhões e CPs)` : ''}${a.equipes ? ` e ${a.equipes} ${a.equipes === 1 ? 'equipe planejada' : 'equipes planejadas'}` : ''}. Pode lançar de novo.`); recarregar()
+      const partes = [a.concretagens && `${a.concretagens} ${a.concretagens === 1 ? 'concretagem' : 'concretagens'} (caminhões e CPs)`, a.marcadas && `o acompanhamento de ${a.marcadas} ${a.marcadas === 1 ? 'peça' : 'peças'}`, a.equipes && `${a.equipes} ${a.equipes === 1 ? 'registro de equipe' : 'registros de equipe'}`].filter(Boolean)
+      avisar(`✓ Etapa apagada${partes.length ? ` com ${partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}` : partes[0]}` : ''}. Pode lançar de novo.`); recarregar()
     },
     apagarConcDia: async (id) => { const r = await apagarConcretagemDoDia(id); if (r.erro) return avisar(r.erro); avisar('Concretagem apagada'); recarregar() },
     salvarCamDia: async (concId, k, cps) => {
@@ -1824,7 +1825,7 @@ function EtapaDoPlano({ etapa, cor, guidsSel, volumeDe, classeDe, hoje, carga, c
         <b><i className="o3d-cor-etapa" style={{ background: cor }} />{etapa.nome}{etapa.data ? ` · ${formatarData(etapa.data)}` : ''}</b>
         <span>
           <button className="link" onClick={() => setModo('editar')}>Editar</button>
-          <button className="link" onClick={() => window.confirm(`Apagar a ${etapa.nome} e reiniciar tudo dela?\n\nSaem: a concretagem (com caminhões e corpos de prova) e a equipe planejada em aberto.\nFicam: as peças e os cortes, o término marcado no Acompanhamento e as medições já concluídas.\n\nNão dá para desfazer.`) && carga.apagarEtapa(etapa.id)}>Apagar</button>
+          <button className="link" onClick={() => window.confirm(`Apagar a ${etapa.nome} e reiniciar tudo dela?\n\nSaem: a concretagem (com caminhões e corpos de prova), todo o acompanhamento das peças dela (início, término, horas, m³, aço) e a equipe e a medição dessas peças.\nFicam: só as peças e os cortes.\n\nNão dá para desfazer.`) && carga.apagarEtapa(etapa.id)}>Apagar</button>
         </span>
       </div>
       <span className={`o3d-sit-etapa ${sit.tom}`}>{sit.texto}</span>

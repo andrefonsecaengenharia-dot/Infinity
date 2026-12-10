@@ -104,10 +104,15 @@ conferir('apagar a etapa', (await etapasDe()).length, 1)
   const f = (await dados.listarFuncionarios()).data.find((x) => x.ativo)
   await dados.registrarExecucao([laje.guid], [f.id], { servico: 'Concretagem', inicio: '2026-12-10' })
   await dados.registrarExecucao([viga.guid], [f.id], { servico: 'Concretagem', inicio: '2026-12-10' })
+  await dados.registrarExecucao([laje.guid], [f.id], { servico: 'Armação', inicio: '2026-12-08', fim: '2026-12-09', concluida: true })
+  await dados.marcarExecucaoPeca([laje.guid], { inicio: '2026-12-10', fim: '2026-12-10', horaInicio: '07:00', m3: 8 })
+  await dados.marcarExecucaoPeca([viga.guid], { inicio: '2026-12-10' })
   const ra = await dados.apagarEtapaDoPlano(er.id)
+  const marcas = (await dados.listarExecucaoObra()).data
+  conferir('apagar a etapa leva o acompanhamento das peças dela; o da outra peça fica', [marcas.some((x) => x.guid === laje.guid), marcas.some((x) => x.guid === viga.guid)], [false, true])
   const todas = (await dados.listarConcretagens()).data
   const regs = (await dados.listarExecucoes()).data
-  conferir('apagar a etapa leva a concretagem dela e a equipe em aberto; a de outra peça fica', [ra.apagado, todas.some((c) => c.id === cr.id || c.id === er.id), todas.some((c) => c.id === outra.id), regs.some((x) => x.guid === laje.guid), regs.some((x) => x.guid === viga.guid)], [{ concretagens: 1, equipes: 1 }, false, true, false, true])
+  conferir('apagar a etapa leva a concretagem dela e toda a equipe/medição das peças; a de outra peça fica', [ra.apagado, todas.some((c) => c.id === cr.id || c.id === er.id), todas.some((c) => c.id === outra.id), regs.some((x) => x.guid === laje.guid), regs.some((x) => x.guid === viga.guid)], [{ concretagens: 1, equipes: 2, marcadas: 1 }, false, true, false, true])
 }
 
 console.log(`${ok}/${tot} — plano de concretagem`)

@@ -1342,10 +1342,10 @@ export function tirarDaEtapa(id, guids) {
   return salvo('concretagens', copia(lista))
 }
 
-// Apagar a etapa reinicia tudo dela (pedido do dono, 10/12): some a etapa, a concretagem ligada a ela e as
-// concretagens só com peças dela (caminhões e CPs juntos) e a equipe planejada em aberto nessas peças, para
-// lançar de novo. Ficam os cortes, o término marcado no Acompanhamento e a medição já concluída (é pagamento).
-// Devolve { concretagens, equipes } = quantas de cada saíram.
+// Apagar a etapa reinicia tudo dela (pedido do dono, 10/12): o Acompanhamento é ligado ao plano, então some a
+// etapa, a concretagem ligada a ela e as concretagens só com peças dela (caminhões e CPs juntos), o que foi
+// marcado no Acompanhamento nessas peças (início, término, horas, m³, aço) e a equipe/medição delas, para
+// lançar de novo. Ficam só as peças e os cortes. Devolve { concretagens, equipes, marcadas } = quantas saíram.
 export async function apagarEtapaDoPlano(id) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
@@ -1364,10 +1364,18 @@ export async function apagarEtapaDoPlano(id) {
   let nEquipes = 0
   const regs = execucoes[obraAtualId]
   if (regs && !exigirMdo()) {
-    for (const [k, x] of Object.entries(regs)) if (daEtapa.has(x.guid) && !x.concluida) { delete regs[k]; nEquipes++ }
+    for (const [k, x] of Object.entries(regs)) if (daEtapa.has(x.guid)) { delete regs[k]; nEquipes++ }
     if (nEquipes) { const rm = await salvo('execucoes_mdo', copia(Object.values(regs))); if (rm.erro) return rm }
   }
-  return { ...r, apagado: { concretagens: nConc, equipes: nEquipes } }
+  const marcas = execucaoObra[obraAtualId]
+  const tirar = marcas ? Object.keys(marcas).filter((g) => daEtapa.has(g)) : []
+  if (tirar.length) {
+    for (const g of tirar) delete marcas[g]
+    // tirar o término muda o % das tarefas dessas peças no cronograma
+    const re = await depoisDeMarcar(salvo('execucao_obra', copia(Object.values(marcas))), tirar)
+    if (re.erro) return re
+  }
+  return { ...r, apagado: { concretagens: nConc, equipes: nEquipes, marcadas: tirar.length } }
 }
 
 // Apaga a concretagem do dia inteira (com os caminhões e corpos de prova).

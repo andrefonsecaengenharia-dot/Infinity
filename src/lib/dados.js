@@ -6,7 +6,7 @@ import { criarMock } from './mockData.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
-import { dividirModelo, guidDaPeca, guidValido, pctsDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
+import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
@@ -1565,24 +1565,40 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
     if (invalido) return falha(invalido)
   } else if (!atual) return ok(null)
   const daPeca = (g) => g === guid || guidDaPeca(g) === guid
-  const comRegistro = Object.values(execucoes[obra] ?? {}).some((x) => daPeca(x.guid)) || Object.keys(execucaoObra[obra] ?? {}).some(daPeca) || (concretagens[obra] ?? []).some((x) => daPeca(x.guid) || (ehConcretagemDoDia(x) && x.pecas.some(daPeca)))
-  if (comRegistro) return falha(atual ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.' : 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
+  const execs = Object.values(execucoes[obra] ?? {})
+  const listaConc = concretagens[obra] ?? []
+  const temRegistro = (g) => execs.some((x) => x.guid === g) || (execucaoObra[obra] ?? {})[g] != null || listaConc.some((x) => x.guid === g || (ehConcretagemDoDia(x) && (x.pecas.includes(g) || x.caminhoes?.some((cam) => cam.distribuicao?.some((d) => d.guid === g)))))
   const partesAntes = atual ? atual.map((_, i) => `${guid}~p${i + 1}`) : []
   const partesNovas = (pcts ?? []).map((_, i) => `${guid}~p${i + 1}`)
   const daObra = (pecasDoApp[obra] ??= {})
+  // Dividir de novo (pedido do dono, 10/12): a parte que não foi cortada continua a mesma, com o que já foi
+  // lançado nela (concretagem, caminhão, acompanhamento, medição); só a parte que tem lançamento não se corta.
+  const { origem, iguais } = atual && pcts ? origemDasPartes({ pcts: atual, corte: daObra[guid]?.corte ?? null }, { pcts, corte }) : { origem: null, iguais: {} }
+  if (!atual && temRegistro(guid)) return falha('Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
+  const presas = partesAntes.map((g, i) => (temRegistro(g) && !iguais[i + 1] ? i + 1 : null)).filter(Boolean)
+  if (presas.length) {
+    return falha(!pcts
+      ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de voltar a peça inteira.'
+      : `A parte ${presas.join(', ')} já tem execução, medição ou concreto lançado e não pode ser cortada. Corte as outras partes, na mesma direção do corte anterior.`)
+  }
+  // Parte antiga que ficou inteira → o nome novo dela (a numeração muda quando entra um corte antes).
+  const ren = Object.fromEntries(Object.entries(iguais).map(([a, n]) => [`${guid}~p${a}`, `${guid}~p${n}`]))
+  const novoNome = (g) => ren[g] ?? g
   const inteira = daObra[guid] ?? { parametros: {}, medidas: {} }
   const medidasBase = atual ? daObra[partesAntes[0]]?.medidasInteira ?? {} : inteira.medidas ?? {}
-  // Ligações: as das partes (ou da peça inteira) passam para a nova forma da peça.
+  const parametrosAntes = Object.fromEntries(partesAntes.map((g) => [g, daObra[g]?.parametros ?? {}]))
+  // Ligações: cada parte nova herda as da parte de onde veio; sem origem, a soma das partes (ou a da peça inteira).
+  // Parte sem ligação própria fica sem (vale o nome): [] desligaria do cronograma.
   const herdar = (mapa) => {
     if (!mapa) return false
-    // Dividir de novo: junta as ligações das partes; se nenhuma parte tinha ligação própria, fica sem (a ligação
-    // pelo nome continua valendo). Antes virava [] e [] desliga: a 2ª divisão tirava as partes do cronograma.
-    const comLigacao = atual ? partesAntes.filter((g) => mapa[g] != null) : []
-    const antes = atual ? (comLigacao.length ? [...new Set(comLigacao.flatMap((g) => mapa[g]))] : null) : mapa[guid]
+    const uniao = () => { const com = partesAntes.filter((g) => mapa[g] != null); return com.length ? [...new Set(com.flatMap((g) => mapa[g]))] : null }
+    const novas = pcts ? partesNovas.map((_, j) => (!atual ? mapa[guid] ?? null : origem?.[j] ? mapa[`${guid}~p${origem[j]}`] ?? null : uniao())) : null
+    const volta = pcts ? null : uniao()
+    const tinha = guid in mapa || partesAntes.some((g) => g in mapa)
     for (const g of partesAntes) delete mapa[g]
-    if (antes == null) return false
-    if (pcts) { for (const g of partesNovas) mapa[g] = [...antes]; delete mapa[guid] } else mapa[guid] = antes
-    return true
+    if (pcts) { delete mapa[guid]; partesNovas.forEach((g, j) => { if (novas[j] != null) mapa[g] = [...novas[j]] }) }
+    else if (volta != null) mapa[guid] = volta
+    return tinha || Boolean(pcts ? novas.some((x) => x != null) : volta != null)
   }
   const c = cronogramas[obra]
   const o = orcamentosModelo[obra]
@@ -1595,7 +1611,8 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
     else delete inteira.corte
     pcts.forEach((pct, i) => {
       const medidas = Object.fromEntries(Object.entries(medidasBase).map(([m, v]) => [m, Math.round(v * pct / 100 * 1e6) / 1e6]))
-      if (Object.keys(medidas).length) daObra[partesNovas[i]] = { parametros: {}, medidas, medidasInteira: medidasBase }
+      const parametros = origem?.[i] ? { ...parametrosAntes[`${guid}~p${origem[i]}`] } : {} // o que foi acrescentado na parte vai junto
+      if (Object.keys(medidas).length || Object.keys(parametros).length) daObra[partesNovas[i]] = { parametros, medidas, medidasInteira: medidasBase }
     })
     inteira.medidas = {}
   } else {
@@ -1610,13 +1627,40 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
   if (r.erro) return r
   if (mudouCrono) { const rc = await salvo('cronograma', copia(c), obra); if (rc.erro) return { ...rc, erro: `A divisão foi salva, mas as tarefas não passaram para as partes: ${rc.erro}` } }
   if (mudouOrc) { const ro = await salvo('orcamento_modelo', copia(o), obra); if (ro.erro) return { ...ro, erro: `A divisão foi salva, mas os itens do orçamento não passaram para as partes: ${ro.erro}` } }
-  // Plano de concretagem: onde estava a peça (ou uma parte dela) passam a estar as partes novas.
-  const listaConc = concretagens[obra] ?? []
+  // Lançamentos das partes que ficaram inteiras passam para o nome novo delas.
+  if (Object.keys(ren).length) {
+    const mdo = execucoes[obra] ?? {}
+    if (Object.values(mdo).some((x) => ren[x.guid])) {
+      execucoes[obra] = Object.fromEntries(Object.values(mdo).map((x) => { const g = novoNome(x.guid); return [`${g}|${x.servico}`, { ...x, guid: g }] }))
+      const rm = await salvo('execucoes_mdo', copia(Object.values(execucoes[obra])), obra)
+      if (rm.erro) return { ...rm, erro: `A divisão foi salva, mas as medições não passaram para as partes: ${rm.erro}` }
+    }
+    const ex = execucaoObra[obra] ?? {}
+    if (Object.keys(ex).some((g) => ren[g])) {
+      execucaoObra[obra] = Object.fromEntries(Object.values(ex).map((x) => { const g = novoNome(x.guid); return [g, { ...x, guid: g }] }))
+      const re = await salvo('execucao_obra', copia(Object.values(execucaoObra[obra])), obra)
+      if (re.erro) return { ...re, erro: `A divisão foi salva, mas o acompanhamento não passou para as partes: ${re.erro}` }
+    }
+  }
+  // Concretagens e plano de concretagem: a parte que ficou leva o nome novo; a cortada vira as partes que saíram dela.
+  const paraNovas = !atual ? { [guid]: partesNovas } : origem && !origem.includes(null) ? Object.fromEntries(partesAntes.map((g, i) => [g, partesNovas.filter((_, j) => origem[j] === i + 1)])) : null
+  let mudouConc = false
+  for (const x of listaConc) {
+    if (x.guid && ren[x.guid]) { x.guid = ren[x.guid]; mudouConc = true }
+    if (ehConcretagemDoDia(x)) {
+      if (x.pecas.some((g) => ren[g])) { x.pecas = x.pecas.map(novoNome); mudouConc = true }
+      for (const cam of x.caminhoes ?? []) if (cam.distribuicao?.some((d) => ren[d.guid])) { cam.distribuicao = cam.distribuicao.map((d) => ({ ...d, guid: novoNome(d.guid) })); mudouConc = true }
+    }
+  }
   const etapas = listaConc.filter(ehEtapaDoPlano)
   if (etapas.some((e) => e.pecas.some(daPeca))) {
-    trocarPecasDivididas(etapas, guid, partesNovas).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
+    if (paraNovas && pcts) for (const e of etapas) e.pecas = [...new Set(e.pecas.flatMap((g) => (daPeca(g) ? paraNovas[g] ?? [] : [g])))]
+    else trocarPecasDivididas(etapas, guid, partesNovas).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
+    mudouConc = true
+  }
+  if (mudouConc) {
     const rp = await salvo('concretagens', copia(listaConc), obra)
-    if (rp.erro) return { ...rp, erro: `A divisão foi salva, mas o plano de concretagem não passou para as partes: ${rp.erro}` }
+    if (rp.erro) return { ...rp, erro: `A divisão foi salva, mas as concretagens não passaram para as partes: ${rp.erro}` }
   }
   return r
 }

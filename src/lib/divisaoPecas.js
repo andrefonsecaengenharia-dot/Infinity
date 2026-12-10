@@ -94,6 +94,25 @@ function recortar(poli, valor, acima) {
 }
 const areaDoPoligono = (p) => (p.length < 3 ? 0 : Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1] }, 0)) / 2)
 
+// Dividir de novo: de que parte antiga veio cada parte nova. antes/depois = { pcts, corte }. Cada parte é
+// um pedaço [de, até] de 0 a 1 da peça (pela posição do corte; sem corte, pela % acumulada). Devolve, por
+// parte nova, o nº da parte antiga que a contém (null se não couber numa só, ex.: corte em outra direção)
+// e `iguais`: as partes antigas que ficaram inteiras { nº antigo: nº novo } (os lançamentos vão junto).
+export function origemDasPartes(antes, depois) {
+  const vazio = { origem: depois.pcts.map(() => null), iguais: {} }
+  if (Boolean(antes.corte) !== Boolean(depois.corte) || (antes.corte && antes.corte.eixo !== depois.corte.eixo)) return vazio
+  const pedacos = ({ pcts, corte }) => {
+    const pontos = corte ? [0, ...corte.em, 1] : pcts.reduce((a, p) => [...a, a.at(-1) + p / 100], [0])
+    return pontos.slice(1).map((b, i) => [pontos[i], b])
+  }
+  const a = pedacos(antes), d = pedacos(depois)
+  const eps = 1e-4
+  const origem = d.map(([u, v]) => { const i = a.findIndex(([x, y]) => u >= x - eps && v <= y + eps); return i >= 0 ? i + 1 : null })
+  const iguais = {}
+  a.forEach(([x, y], i) => { const j = d.findIndex(([u, v]) => Math.abs(u - x) < eps && Math.abs(v - y) < eps); if (j >= 0) iguais[i + 1] = j + 1 })
+  return { origem, iguais }
+}
+
 // Mais um corte na peça: no mesmo eixo, entra junto com os que já tem; em outro eixo, recomeça.
 export function cortarEm(atual, eixo, posicao) {
   const p = Math.round(posicao * 10000) / 10000

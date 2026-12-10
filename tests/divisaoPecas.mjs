@@ -1,6 +1,6 @@
 // Peça dividida em partes por porcentagem: volume e propriedades na proporção, 3D pela peça inteira.
 import { readFileSync } from 'node:fs'
-import { pctsPelaArea, cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
+import { origemDasPartes, pctsPelaArea, cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
 
 let ok = 0
 let tot = 0
@@ -87,7 +87,7 @@ conferir('as partes herdam os itens do orçamento da laje', [orc.pecas[`${laje.g
 conferir('uma parte não se divide de novo', (await dados.dividirPeca(`${laje.guid}~p1`, [50, 50])).erro, 'Peça inválida (uma parte não se divide de novo).')
 const func = (await dados.listarFuncionarios()).data[0]
 conferir('a parte recebe medição sozinha', (await dados.registrarExecucao([`${laje.guid}~p2`], [func.id], { servico: 'Concretagem', inicio: '2026-12-01', quantidades: { [`${laje.guid}~p2`]: 6 } })).erro, null)
-conferir('com medição numa parte, desfazer é recusado', (await dados.dividirPeca(laje.guid, null)).erro, 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de mudar a divisão.')
+conferir('com medição numa parte, desfazer é recusado', (await dados.dividirPeca(laje.guid, null)).erro, 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de voltar a peça inteira.')
 await dados.registrarExecucao([pilar.guid], [func.id], { servico: 'Concretagem', inicio: '2026-12-01' })
 conferir('peça com medição não se divide', (await dados.dividirPeca(pilar.guid, [50, 50])).erro, 'Esta peça já tem execução, medição ou concreto lançado. Divida antes de lançar (ou apague os registros).')
 const outra = base.elementos.find((e) => e.tipo === 'viga' && e.volume)
@@ -107,7 +107,32 @@ conferir('cortar 2 vezes: partes sem ligação própria continuam sem (vale o no
 const tarefa = (await dados.obterProject()).data.projeto.tarefas.find((t) => !t.resumo)
 await dados.ligarPecas([{ guid: `${quarta.guid}~p1`, uids: [tarefa.uid] }])
 await dados.cortarPeca(quarta.guid, { eixo: 'x', em: [0.3, 0.6, 0.8] })
-conferir('cortar de novo leva a ligação feita numa parte para todas as partes novas', await Promise.all([1, 4].map(async (n) => (await dados.obterProject()).data.pecas[`${quarta.guid}~p${n}`])), [[tarefa.uid], [tarefa.uid]])
+conferir('cortar de novo: a parte que ficou mantém a tarefa dela; a que saiu de outra parte, não', await Promise.all([1, 4].map(async (n) => (await dados.obterProject()).data.pecas[`${quarta.guid}~p${n}`])), [[tarefa.uid], undefined])
+
+// Cortar de novo com lançamento numa parte (pedido do dono, 10/12): a parte com lançamento fica a mesma
+// (só muda o número), as outras se cortam; cortar a própria parte com lançamento é recusado.
+conferir('de onde vem cada parte nova', [
+  origemDasPartes({ pcts: [30, 70], corte: { eixo: 'x', em: [0.3] } }, { pcts: [30, 20, 50], corte: { eixo: 'x', em: [0.3, 0.5] } }),
+  origemDasPartes({ pcts: [30, 70], corte: { eixo: 'x', em: [0.3] } }, { pcts: [10, 20, 70], corte: { eixo: 'x', em: [0.1, 0.3] } }),
+  origemDasPartes({ pcts: [30, 70], corte: { eixo: 'x', em: [0.3] } }, { pcts: [50, 50], corte: { eixo: 'z', em: [0.5] } }).iguais,
+  origemDasPartes({ pcts: [50, 50] }, { pcts: [50, 25, 25] }).iguais,
+], [{ origem: [1, 2, 2], iguais: { 1: 1 } }, { origem: [1, 1, 2], iguais: { 2: 3 } }, {}, { 1: 1 }])
+const quinta = base.elementos.filter((e) => e.tipo === 'laje' && e.volume)[1]
+await dados.cortarPeca(quinta.guid, { eixo: 'x', em: [0.5] })
+const p2 = `${quinta.guid}~p2`
+dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
+await dados.salvarConcretagemDoDia({ data: '2026-12-01', classe: 'C30', pecas: [p2] })
+await dados.marcarExecucaoPeca([p2], { inicio: '2026-12-01', fim: '2026-12-01', m3: 3 })
+await dados.registrarExecucao([p2], [func.id], { servico: 'Concretagem', inicio: '2026-12-01' })
+conferir('cortar a parte com lançamento é recusado', (await dados.cortarPeca(quinta.guid, { eixo: 'x', em: [0.5, 0.8] })).erro, 'A parte 2 já tem execução, medição ou concreto lançado e não pode ser cortada. Corte as outras partes, na mesma direção do corte anterior.')
+conferir('cortar a outra parte pode: a parte com lançamento vira a 3 e leva tudo', [
+  (await dados.cortarPeca(quinta.guid, { eixo: 'x', em: [0.2, 0.5] })).erro,
+  (await dados.listarConcretagens()).data.find((x) => x.data === '2026-12-01' && x.classe === 'C30' && x.pecas?.some((g) => g.startsWith(quinta.guid)))?.pecas,
+  (await dados.listarExecucaoObra()).data.find((x) => x.guid.startsWith(quinta.guid))?.guid,
+  (await dados.listarExecucoes()).data.find((x) => x.guid.startsWith(quinta.guid))?.guid,
+], [null, [`${quinta.guid}~p3`], `${quinta.guid}~p3`, `${quinta.guid}~p3`])
+conferir('a parte com lançamento continua com o mesmo volume', (await dados.obterModeloIfc()).data.elementos.find((e) => e.guid === `${quinta.guid}~p3`).volume, Math.round(quinta.volume * 0.5 * 1e6) / 1e6)
+conferir('cortar em outra direção com lançamento é recusado', Boolean((await dados.cortarPeca(quinta.guid, { eixo: 'z', em: [0.5] })).erro), true)
 conferir('corte inválido volta com o motivo', (await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.999] })).erro, 'Corte muito perto da ponta da peça ou de outro corte.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
 conferir('a equipe de campo não divide', (await dados.dividirPeca(outra.guid, [50, 50])).erro, 'Só o engenheiro edita os dados das peças.')

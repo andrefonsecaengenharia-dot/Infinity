@@ -69,7 +69,7 @@ await dados.salvarEtapaDoPlano({ id: e2.id, nome: 'Etapa 2', pecas: [`${laje.gui
 conferir('passar a parte 2 para a etapa 2 tira da etapa 1', (await etapasDe()).map((e) => e.pecas), [[`${laje.guid}~p1`], [viga.guid, `${laje.guid}~p2`]])
 conferir('% que não soma 100 é ignorada: vale a posição', [(await dados.cortarPeca(viga.guid, { eixo: 'x', em: [0.25] }, [10, 10])).erro, (await dados.obterDadosDasPecas()).data[viga.guid].partes], [null, [25, 75]])
 await dados.tirarDaEtapa(e2.id, [`${viga.guid}~p1`])
-conferir('tirar uma parte da etapa', (await etapasDe())[1].pecas, [`${laje.guid}~p2`, `${viga.guid}~p2`])
+conferir('tirar uma parte da etapa', (await etapasDe())[1].pecas, [`${viga.guid}~p2`, `${laje.guid}~p2`]) // as partes ficam no lugar da peça cortada
 conferir('a etapa não aparece como concretagem do dia', (await import('../src/lib/concretagem.js')).ehConcretagemDoDia((await etapasDe())[0]), false)
 
 const [ea] = await etapasDe()

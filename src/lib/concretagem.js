@@ -149,6 +149,15 @@ export function pecasComVariosCaminhoes(concs) {
   for (const conc of concs ?? []) for (const [g, l] of Object.entries(lancadoPorPeca(conc).porPeca)) n[g] = (n[g] ?? 0) + l.caminhoes.length
   return new Set(Object.keys(n).filter((g) => n[g] > 1))
 }
+// Lançamento concluído (pedido do dono, 10/12): o lançado na peça (somando as concretagens) chegou ao volume de
+// projeto, com a mesma folga de 3% do IFC. Sem volume de projeto não dá para saber: fica de fora.
+// No 3D a peça concluída fica na cor sólida de concreto.
+export const COR_CONCRETO = '#D2CEC4'
+export function pecasComLancamentoConcluido(concs, volumeDe = () => null) {
+  const lancado = {}
+  for (const conc of (concs ?? []).filter(ehConcretagemDoDia)) for (const [g, l] of Object.entries(lancadoPorPeca(conc).porPeca)) lancado[g] = r3x((lancado[g] ?? 0) + l.m3)
+  return new Set(Object.keys(lancado).filter((g) => { const p = volumeDe(g); return p > 0 && lancado[g] >= p * (1 - TOLERANCIA_IFC) }))
+}
 
 // O que foi informado na obra e diverge do IFC (pedido do dono, 08/12): volume digitado, volume lançado,
 // classe digitada, classe da concretagem e classe acrescentada no caminhão.

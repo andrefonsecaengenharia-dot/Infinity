@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -338,6 +338,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const volumeDoGuid = (g) => (porGuidEl[g] ? volumeDeProjeto(porGuidEl[g], medidasApp[g]) : null)
   const sitConcDia = useMemo(() => situacaoDasPecasConcretadas(concDia), [concDia])
   const variosCaminhoes = useMemo(() => pecasComVariosCaminhoes(concDia), [concDia]) // magenta no 3D (pedido do dono, 08/12)
+  // Lançamento concluído (pedido do dono, 10/12): lançado chegou ao projeto ou término marcado; no Plano e no Acompanhamento fica cor de concreto.
+  const lancConcluido = useMemo(() => pecasComLancamentoConcluido(concDia, volumeDoGuid), [concDia, data])
+  const concretoPronto = (id) => Boolean(porId[id]?.guid) && aceitaConcreto(porId[id]) && (lancConcluido.has(porId[id].guid) || Boolean(fimReal[id]))
   const concAberta = concDia.find((c) => c.id === concVista) ?? null
   const etapaDoGuid = useMemo(() => etapaDasPecas(etapasPlano), [etapasPlano])
   const corEtapa = Object.fromEntries(etapasPlano.map((e, i) => [e.id, CORES_ETAPAS[i % CORES_ETAPAS.length]]))
@@ -640,10 +643,11 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : etapaVista ? (!etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
+      : (aba === 'plano' || aba === 'acompanhamento') && concretoPronto(id) ? { cor: COR_CONCRETO, opacidade: 1 }
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
       : (aba === 'plano' || aba === 'qualidade') && variosCaminhoes.has(porId[id]?.guid) && (aba === 'plano' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
       : aba === 'plano' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.08 } // só o concreto conta no plano
-        : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#8A958F', opacidade: 1 })
+        : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#4F5C55', opacidade: 1 })
       : aba === 'qualidade' && concAberta ? (guidsDaConc.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 }
         : sitConcDia[porId[id].guid] ? { cor: COR_CONC_DIA[sitConcDia[porId[id].guid]], opacidade: 1 } // concretagem do dia: reprovado vermelho, aprovado verde, concretada azul
@@ -944,7 +948,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id }, `✓ ${etapa.nome}: concretagem aberta. Toque numa peça dela para lançar os caminhões.`)
               return r
             }}
-            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} irAcompanhamento={() => setAba('acompanhamento')}
+            verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} nProntas={data.modelo.elementos.filter((e) => concretoPronto(e.id)).length} irAcompanhamento={() => setAba('acompanhamento')}
             garantirConcretagem={garantirConcretagem}
             planejamento={(pecasPlan) => <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
               registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />} />
@@ -1657,7 +1661,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento }) {
+function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento }) {
   const [nova, setNova] = useState(false)
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
@@ -1691,7 +1695,8 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, eta
       <ul className="o3d-contagem" style={{ marginTop: 10 }}>
         <li>Concreto da obra · {concreto.length} peças<b>{m3t(r3(volTotal))}</b></li>
         <li>Já nas etapas · {(() => { const n = concreto.filter((e) => noPlano.has(e.guid)).length; return `${n} ${n === 1 ? 'peça' : 'peças'}` })()}<b>{m3t(r3(volPlano))}</b></li>
-        <li><i style={{ background: '#8A958F' }} />Fora do plano<b>{m3t(r3(volTotal - volPlano))}</b></li>
+        <li><i style={{ background: '#4F5C55' }} />Fora do plano<b>{m3t(r3(volTotal - volPlano))}</b></li>
+        <li><i style={{ background: COR_CONCRETO }} />Lançamento concluído (cor de concreto)<b>{nProntas} {nProntas === 1 ? 'peça' : 'peças'}</b></li>
         {nVarios > 0 && <li><i style={{ background: COR_VARIOS_CAMINHOES }} />Mais de um caminhão na peça<b>{nVarios} {nVarios === 1 ? 'peça' : 'peças'}</b></li>}
       </ul>
       {elemento && (

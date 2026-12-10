@@ -162,6 +162,10 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     { id: 'b', pecas: ['P1'], caminhoes: [{ id: '3', nf: '3', m3: 2 }] },
   ]
   conferir('magenta: só a peça com mais de um caminhão', [...m.pecasComVariosCaminhoes(concs)], ['L1'])
+  // L1 recebeu 12 de 12 (dois caminhões), V1 4 de 5 (falta), P1 2 de 2,05 (dentro dos 3%); sem volume de projeto fica de fora
+  const vol = { L1: 12, V1: 5, P1: 2.05 }
+  const comPlano = [...concs, { id: 'p', plano: true, pecas: ['V1'] }, { id: 'c', pecas: ['S1'], caminhoes: [{ id: '4', nf: '4', m3: 3 }] }]
+  conferir('lançamento concluído: lançado chegou ao projeto (folga de 3%)', [...m.pecasComLancamentoConcluido(comPlano, (g) => vol[g] ?? null)].sort(), ['L1', 'P1'])
 }
 {
   const m = await import('../src/lib/concretagem.js')

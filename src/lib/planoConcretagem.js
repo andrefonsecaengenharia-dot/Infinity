@@ -5,7 +5,7 @@ import { guidDaPeca } from './divisaoPecas.js'
 import { somarDias } from './datas.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
-export const CORES_ETAPAS = ['#F5A524', '#B36BFF', '#00D1FF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#2EE668', '#E8E8E8', '#A0522D']
+export const CORES_ETAPAS = ['#F5A524', '#B36BFF', '#00D1FF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#2EE668', '#7FFFD4', '#A0522D']
 export const ehEtapaDoPlano = (x) => x?.plano === true
 
 export function validarEtapa({ nome, data }) {

@@ -265,37 +265,64 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   let inicio = null
   // Seleção por retângulo: com uma função, arrastar desenha um retângulo (o 3D não gira) e, ao
   // soltar, devolve as peças visíveis cujo centro caiu dentro dele. modoRetangulo(null) volta ao normal.
+  // livre = true (laço, pedido do dono 10/12): o arrasto desenha uma linha à mão e vale o que ficar dentro dela.
   let aoRetangulo = null
+  let livre = false
+  let laco = []
   const quadro2d = document.createElement('div')
   quadro2d.className = 'o3d-retangulo'
   quadro2d.hidden = true
   pai.appendChild(quadro2d)
-  function modoRetangulo(fn) { aoRetangulo = fn; controles.enabled = !fn; quadro2d.hidden = true }
+  const laco2d = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  laco2d.setAttribute('class', 'o3d-laco')
+  const lacoLinha = document.createElementNS('http://www.w3.org/2000/svg', 'polygon')
+  laco2d.appendChild(lacoLinha)
+  laco2d.style.display = 'none'
+  pai.appendChild(laco2d)
+  function modoRetangulo(fn, aMao = false) { aoRetangulo = fn; livre = Boolean(fn && aMao); controles.enabled = !fn; quadro2d.hidden = true; laco2d.style.display = 'none' }
+  // Ponto dentro do polígono (raio para a direita, conta os cruzamentos).
+  function dentro(x, y, pol) {
+    let d = false
+    for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) {
+      const [xi, yi] = pol[i], [xj, yj] = pol[j]
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) d = !d
+    }
+    return d
+  }
   const centroTmp = new THREE.Vector3()
   function pecasNoRetangulo(x0, y0, x1, y1) {
     const r = desenho.domElement.getBoundingClientRect()
     const [a, b] = [Math.min(x0, x1) - r.left, Math.max(x0, x1) - r.left]
     const [c, d] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top]
+    const pol = livre ? laco.map(([x, y]) => [x - r.left, y - r.top]) : null
     const ids = []
     for (const [id, p] of pecas) {
       if (!p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02)) continue
       p.caixa.getCenter(centroTmp).project(camera)
       if (centroTmp.z > 1) continue // atrás da câmera
       const x = (centroTmp.x + 1) / 2 * r.width, y = (1 - centroTmp.y) / 2 * r.height
-      if (x >= a && x <= b && y >= c && y <= d) ids.push(id)
+      if (pol ? dentro(x, y, pol) : x >= a && x <= b && y >= c && y <= d) ids.push(id)
     }
     return ids
   }
   desenho.domElement.addEventListener('pointermove', (e) => {
     if (!aoRetangulo || !inicio) return
     const r = pai.getBoundingClientRect()
+    if (livre) {
+      const ult = laco[laco.length - 1]
+      if (!ult || Math.hypot(e.clientX - ult[0], e.clientY - ult[1]) > 3) laco.push([e.clientX, e.clientY])
+      lacoLinha.setAttribute('points', laco.map(([x, y]) => `${x - r.left},${y - r.top}`).join(' '))
+      laco2d.style.display = ''
+      return
+    }
     Object.assign(quadro2d.style, { left: `${Math.min(inicio[0], e.clientX) - r.left}px`, top: `${Math.min(inicio[1], e.clientY) - r.top}px`, width: `${Math.abs(e.clientX - inicio[0])}px`, height: `${Math.abs(e.clientY - inicio[1])}px` })
     quadro2d.hidden = false
   })
-  desenho.domElement.addEventListener('pointerdown', (e) => { inicio = [e.clientX, e.clientY] })
+  desenho.domElement.addEventListener('pointerdown', (e) => { inicio = [e.clientX, e.clientY]; laco = [[e.clientX, e.clientY]] })
   desenho.domElement.addEventListener('pointerup', (e) => {
-    if (aoRetangulo && inicio && Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) {
+    if (aoRetangulo && inicio && (livre ? laco.length > 3 : Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5)) { // o laço fecha perto de onde começou
       quadro2d.hidden = true
+      laco2d.style.display = 'none'
       const ids = pecasNoRetangulo(inicio[0], inicio[1], e.clientX, e.clientY)
       inicio = null
       return aoRetangulo(ids)

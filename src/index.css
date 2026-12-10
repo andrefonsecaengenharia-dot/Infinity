@@ -769,4 +769,6 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-dicas { margin: 0 0 6px 18px; font-size: 14px; display: grid; gap: 4px; }
 .o3d-cor-etapa { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .o3d-medidas { position: absolute; left: 12px; top: 12px; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, .6); color: var(--escuro); font-size: 14px; font-weight: 600; pointer-events: none; max-width: calc(100% - 24px); }
+.o3d-laco { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.o3d-laco polygon { fill: rgba(46, 230, 104, .12); stroke: var(--destaque); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .o3d-retangulo { position: absolute; border: 1.5px dashed var(--destaque); background: rgba(46, 230, 104, .12); pointer-events: none; }

@@ -275,7 +275,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [datasVistas, setDatasVistas] = useState([]) // datas de concretagem marcadas: o 3D mostra só essas peças, uma cor por data
   const [andaresRel, setAndaresRel] = useState([]) // andares marcados no recorte do relatório de concreto
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
-  const [retangulo, setRetangulo] = useState(false) // seleção por retângulo: arrastar no 3D seleciona o que ficar dentro
+  const [retangulo, setRetangulo] = useState('') // arrastar no 3D seleciona o que ficar dentro: 'ret' retângulo, 'livre' laço à mão (pedido do dono, 10/12)
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
   const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
@@ -757,7 +757,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     if (!viz.current || estado !== 'pronto') return
     const ligado = modoSel && retangulo
-    viz.current.modoRetangulo(ligado ? (ids) => setSelecionados((s) => new Set([...s, ...ids.filter((id) => porId[id]?.guid)])) : null)
+    viz.current.modoRetangulo(ligado ? (ids) => setSelecionados((s) => new Set([...s, ...ids.filter((id) => porId[id]?.guid)])) : null, retangulo === 'livre')
   }, [modoSel, retangulo, estado, data, porId])
   // A estrutura repetida da arquitetura (só desenho) sai do 3D, senão pisca em cima da do TQS.
   useEffect(() => {
@@ -811,8 +811,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               ligar={(uid) => carga.ligarPecasATarefa([...selecionados].map((id) => ({ guid: porId[id].guid, atuais: tarefasDaPeca(ligacoes, id) })), uid, nomeTarefa[uid] ?? '')}
               concluir={(fim) => carga.concluirPecas([...selecionados].map((id) => porId[id].guid), fim)}
               medir={aba === 'medicao' ? null : () => setAba('medicao')}
-              limpar={() => setSelecionados(new Set())} sair={() => { setModoSel(false); setRetangulo(false) }}
-              retangulo={retangulo} alternarRetangulo={() => setRetangulo(!retangulo)} />
+              limpar={() => setSelecionados(new Set())} sair={() => { setModoSel(false); setRetangulo('') }}
+              retangulo={retangulo} escolherModo={(m) => setRetangulo(retangulo === m ? '' : m)}
+              itens={[...selecionados].map((id) => porId[id]).filter(Boolean).map((e) => ({ id: e.id, rotulo: `${TIPOS[e.tipo]?.nome ?? e.tipo} · ${e.nome || 'sem nome'}`, andar: nomePav[e.pavimentoId] ?? '' }))}
+              tirar={(ids) => setSelecionados((s) => { const n = new Set(s); for (const id of ids) n.delete(id); return n })} />
           )}
           {itemFixo && (
             <div className="o3d-modo" role="status">
@@ -1548,16 +1550,17 @@ const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integraç�
 
 // Seleção de várias peças no 3D: quantas estão marcadas e o que fazer com elas de uma vez —
 // ligar a uma tarefa do cronograma, marcar concluídas (com a data) ou não concluídas.
-function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, medir, limpar, sair, retangulo, alternarRetangulo }) {
+function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, medir, limpar, sair, retangulo, escolherModo, itens, tirar }) {
   const [uid, setUid] = useState('')
   const [fim, setFim] = useState(hoje)
   const [erro, setErro] = useState(null)
   const vazio = n === 0
   return (
     <div className="o3d-modo o3d-selecao" role="status">
-      <span><b>{n} {n === 1 ? 'peça selecionada' : 'peças selecionadas'}</b> · {retangulo ? 'arraste no 3D um retângulo em volta das peças (o 3D não gira)' : 'toque nas peças do 3D para pôr ou tirar (em azul); Ctrl + clique também junta'}.</span>
+      <span><b>{n} {n === 1 ? 'peça selecionada' : 'peças selecionadas'}</b> · {retangulo === 'livre' ? 'clique e arraste no 3D contornando as peças que quiser (o 3D não gira)' : retangulo ? 'arraste no 3D um retângulo em volta das peças (o 3D não gira)' : 'toque nas peças do 3D para pôr ou tirar (em azul); Ctrl + clique também junta'}.</span>
       <span className="gv-barra" style={{ margin: 0 }}>
-        <button className="btn leve" aria-pressed={retangulo} onClick={alternarRetangulo}>{retangulo ? '✓ Por retângulo (voltar a girar)' : '▭ Selecionar por retângulo'}</button>
+        <button className="btn leve" aria-pressed={retangulo === 'livre'} onClick={() => escolherModo('livre')}>{retangulo === 'livre' ? '✓ Seleção livre (voltar a girar)' : '✎ Seleção livre'}</button>
+        <button className="btn leve" aria-pressed={retangulo === 'ret'} onClick={() => escolherModo('ret')}>{retangulo === 'ret' ? '✓ Por retângulo (voltar a girar)' : '▭ Por retângulo'}</button>
         {nomeAndar && <button className="btn leve" onClick={selecionarAndar}>Selecionar o {nomeAndar} inteiro</button>}
         {!vazio && <button className="link" onClick={limpar}>Limpar</button>}
         <button className="btn" onClick={sair}>Sair da seleção</button>
@@ -1577,7 +1580,34 @@ function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje
         <button className="btn leve" disabled={vazio || lendo} onClick={() => concluir(null)}>Não concluídas</button>
       </span>
       {medir && <span className="o3d-selecao-acao"><button className="btn leve" disabled={vazio} onClick={medir}>Lançar medição (aba Medição)</button></span>}
+      {itens.length > 0 && <ListaDaSelecao itens={itens} tirar={tirar} />}
       {erro && <p className="erro-campo" role="alert" style={{ width: '100%', margin: 0 }}>{erro}</p>}
+    </div>
+  )
+}
+
+// Os elementos selecionados (pedido do dono, 10/12): desmarcar tira da seleção; marcar vários e "Tirar os marcados".
+function ListaDaSelecao({ itens, tirar }) {
+  const [busca, setBusca] = useState('')
+  const [marcados, setMarcados] = useState(() => new Set())
+  const vistos = busca.trim() ? itens.filter((x) => semAcento(`${x.rotulo} ${x.andar}`).includes(semAcento(busca))) : itens
+  const ordem = [...vistos].sort((a, b) => a.andar.localeCompare(b.andar) || a.rotulo.localeCompare(b.rotulo))
+  const alternar = (id) => setMarcados((m) => { const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  return (
+    <div className="o3d-lista-sel" style={{ width: '100%' }}>
+      <span className="gv-barra" style={{ margin: 0 }}>
+        <b>Elementos selecionados · {itens.length}</b>
+        {itens.length > 8 && <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar" aria-label="Buscar nos selecionados" />}
+        <button className="btn leve" disabled={!marcados.size} onClick={() => { tirar([...marcados]); setMarcados(new Set()) }}>Tirar os marcados ({marcados.size})</button>
+      </span>
+      <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, maxHeight: 220, overflowY: 'auto' }}>
+        {ordem.map((x) => (
+          <li key={x.id} className="marcar-linha" style={{ justifyContent: 'space-between' }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={marcados.has(x.id)} onChange={() => alternar(x.id)} />{x.rotulo} <small className="sub">{x.andar}</small></label>
+            <button className="link" onClick={() => tirar([x.id])}>Tirar</button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -1810,7 +1840,7 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
           </>
         )
       })()}
-      {aberta && <ConcretagemEmMontagem key={aberta.id} conc={aberta} etapa={etapas.find((e) => e.concretagemId === aberta.id)} numero={aberta.numero} hoje={hoje} carga={carga}
+      {aberta && <ConcretagemEmMontagem key={`montagem-${aberta.id}`} conc={aberta} etapa={etapas.find((e) => e.concretagemId === aberta.id)} numero={aberta.numero} hoje={hoje} carga={carga}
         porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
         planejamento={planejamento} irAcompanhamento={irAcompanhamento} registrosDe={registrosDe}
         aoFinalizar={() => { const e = etapas.find((x) => x.concretagemId === aberta.id); carga.avisar(`✓ ${e?.nome ?? 'Etapa'} salva${e?.data ? ` em ${formatarData(e.data)}` : ''}. Para ver tudo, toque em "Abrir" na lista de etapas.`); setAbertaId(null); limparSel() }} />}
@@ -1865,7 +1895,7 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
       )}
       {janelaEtapa && (
         <Folha titulo={`${janelaEtapa.etapa.nome}${janelaEtapa.etapa.data ? ` · ${formatarData(janelaEtapa.etapa.data)}` : ''}`} aoFechar={fecharJanela}>
-          {janelaEtapa.conc && <ConcretagemEmMontagem key={janelaEtapa.conc.id} conc={janelaEtapa.conc} etapa={janelaEtapa.etapa} hoje={hoje} carga={carga}
+          {janelaEtapa.conc && <ConcretagemEmMontagem key={`janela-${janelaEtapa.conc.id}`} conc={janelaEtapa.conc} etapa={janelaEtapa.etapa} hoje={hoje} carga={carga}
             porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
             planejamento={planejamento} irAcompanhamento={irAcompanhamento} registrosDe={registrosDe} aoFinalizar={() => carga.avisar(`✓ ${janelaEtapa.etapa.nome} finalizada.`)} />}
           <div style={{ marginTop: 8 }}>

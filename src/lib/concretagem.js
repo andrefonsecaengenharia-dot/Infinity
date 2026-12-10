@@ -157,18 +157,26 @@ export function somarNoBloco(c, conc, guid, m3) {
   const atual = distribuicaoDoCaminhao(c, conc).find((d) => d.guid === guid)?.m3 ?? 0
   return r3x(atual + m3)
 }
-export function perdaDoCaminhao(c, conc) {
-  return c.descarregado ? saldoDoCaminhao(c, conc) : 0
-}
-// Caminhões que ainda têm concreto para lançar, de todas as concretagens do dia. → [{ concId, camId, nf, numero, data, m3, usado, saldo, pecas }]
-export function caminhoesComSaldo(concs) {
+// Acompanhamento pelo elemento (pedido do dono, 10/12): os caminhões que ainda têm concreto para sair
+// (de qualquer concretagem; o da concretagem do elemento primeiro) e os que já lançaram neste elemento.
+export function caminhoesParaLancar(concs, concIdPrimeiro = null) {
   const out = []
   for (const conc of concs) for (const c of conc.caminhoes ?? []) {
-    if (!(c.m3 > 0) || c.descarregado || (!c.distribuicao?.length && conc.pecas.length > 1)) continue
-    const usado = usadoNoCaminhao(c, conc)
-    if (c.m3 - usado > 0.0005) out.push({ concId: conc.id, camId: c.id, nf: c.nf, numero: c.numero || '', data: conc.data, m3: c.m3, usado, saldo: r3x(c.m3 - usado), pecas: distribuicaoDoCaminhao(c, conc).map((d) => d.guid) })
+    const saldo = saldoParaLancar(c, conc)
+    if (saldo > 0) out.push({ concId: conc.id, camId: c.id, nf: c.nf, numero: c.numero || '', data: conc.data, m3: c.m3, saldo })
   }
-  return out.sort((a, b) => b.data.localeCompare(a.data))
+  return out.sort((a, b) => (b.concId === concIdPrimeiro) - (a.concId === concIdPrimeiro) || b.data.localeCompare(a.data))
+}
+export function caminhoesNoElemento(concs, guid) {
+  const out = []
+  for (const conc of concs) for (const c of conc.caminhoes ?? []) {
+    const d = distribuicaoDoCaminhao(c, conc).find((x) => x.guid === guid)
+    if (d) out.push({ concId: conc.id, camId: c.id, nf: c.nf, numero: c.numero || '', m3: c.m3, noElemento: d.m3, saldo: saldoParaLancar(c, conc), descarregado: Boolean(c.descarregado) })
+  }
+  return out
+}
+export function perdaDoCaminhao(c, conc) {
+  return c.descarregado ? saldoDoCaminhao(c, conc) : 0
 }
 // Lançar m³ do caminhão numa peça: troca o que já havia dela neste caminhão e não passa do volume da nota.
 export function validarUsoDoCaminhao(c, conc, guid, m3) {

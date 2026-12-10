@@ -1,6 +1,6 @@
 // Concretagem do dia: várias peças, caminhões com nota, m³, classe, usina, lacre e placa, e o aceite pelo fck.
 import { readFileSync } from 'node:fs'
-import { caminhoesComSaldo, perdaDoCaminhao, validarUsoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, fckDaClasse, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, validarCaminhaoDoDia, validarConcretagem } from '../src/lib/concretagem.js'
+import { caminhoesParaLancar, perdaDoCaminhao, validarUsoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, fckDaClasse, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, validarCaminhaoDoDia, validarConcretagem } from '../src/lib/concretagem.js'
 
 let ok = 0
 let tot = 0
@@ -77,19 +77,19 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   const r1 = await dados.salvarCaminhaoDoDia(so.id, { nf: '5050', m3: 8, chegada: '07:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: guids[2], m3: 3 }] })
   const cam = r1.data.find((c) => c.id === so.id).caminhoes[0]
   const conc0 = r1.data.find((c) => c.id === so.id)
-  conferir('caminhão com 3 de 8 m³ lançados: saldo 5 e nada de perda enquanto não está descarregado', [caminhoesComSaldo([conc0]).map((x) => [x.nf, x.saldo]), perdaDoCaminhao(cam, conc0)], [[['5050', 5]], 0])
+  conferir('caminhão com 3 de 8 m³ lançados: saldo 5 e nada de perda enquanto não está descarregado', [caminhoesParaLancar([conc0]).map((x) => [x.nf, x.saldo]), perdaDoCaminhao(cam, conc0)], [[['5050', 5]], 0])
   conferir('não lança mais que o saldo do caminhão', (await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 6)).erro, 'O caminhão (NF 5050) só tem 5 m³ para lançar.')
   const r2 = await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 4.5)
   const conc2 = r2.data.find((c) => c.id === so.id)
   const cam2 = conc2.caminhoes[0]
-  conferir('a outra peça entra na concretagem e no caminhão; sobra 0,5 de saldo', [r2.erro, conc2.pecas.includes(guids[1]), cam2.distribuicao, perdaDoCaminhao(cam2, conc2), caminhoesComSaldo([conc2]).map((x) => x.saldo)], [null, true, [{ guid: guids[2], m3: 3 }, { guid: guids[1], m3: 4.5 }], 0, [0.5]])
+  conferir('a outra peça entra na concretagem e no caminhão; sobra 0,5 de saldo', [r2.erro, conc2.pecas.includes(guids[1]), cam2.distribuicao, perdaDoCaminhao(cam2, conc2), caminhoesParaLancar([conc2]).map((x) => x.saldo)], [null, true, [{ guid: guids[2], m3: 3 }, { guid: guids[1], m3: 4.5 }], 0, [0.5]])
   // Pedido do dono (10/12): marcar o caminhão descarregado faz o saldo virar perda e tira o caminhão da lista.
   const r3 = await dados.marcarCaminhaoDescarregado(so.id, cam.id)
   const conc3 = r3.data.find((c) => c.id === so.id)
-  conferir('descarregado: o saldo de 0,5 vira perda e o caminhão sai da lista', [r3.erro, perdaDoCaminhao(conc3.caminhoes[0], conc3), caminhoesComSaldo([conc3]).length, (await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 4.6)).erro], [null, 0.5, 0, 'O caminhão (NF 5050) já foi marcado como descarregado: desfaça a marca para lançar mais.'])
+  conferir('descarregado: o saldo de 0,5 vira perda e o caminhão sai da lista', [r3.erro, perdaDoCaminhao(conc3.caminhoes[0], conc3), caminhoesParaLancar([conc3]).length, (await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 4.6)).erro], [null, 0.5, 0, 'O caminhão (NF 5050) já foi marcado como descarregado: desfaça a marca para lançar mais.'])
   const r4 = await dados.marcarCaminhaoDescarregado(so.id, cam.id, false)
   const conc4 = r4.data.find((c) => c.id === so.id)
-  conferir('desfazer descarregado volta o saldo', [perdaDoCaminhao(conc4.caminhoes[0], conc4), caminhoesComSaldo([conc4]).map((x) => x.saldo)], [0, [0.5]])
+  conferir('desfazer descarregado volta o saldo', [perdaDoCaminhao(conc4.caminhoes[0], conc4), caminhoesParaLancar([conc4]).map((x) => x.saldo)], [0, [0.5]])
   conferir('corrigir o caminhão mantém a marca de descarregado', await (async () => { await dados.marcarCaminhaoDescarregado(so.id, cam.id); const k = (await dados.salvarCaminhaoDoDia(so.id, { ...conc4.caminhoes[0], descarregado: undefined })).data.find((c) => c.id === so.id).caminhoes[0]; await dados.marcarCaminhaoDescarregado(so.id, cam.id, false); return k.descarregado })(), true)
   conferir('caminhão que não existe', (await dados.marcarCaminhaoDescarregado(so.id, 'nao-existe')).erro, 'Caminhão não encontrado.')
   conferir('lançar de novo na mesma peça troca o valor (não soma)', perdaDoCaminhao((await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 5)).data.find((c) => c.id === so.id).caminhoes[0], conc2), 0)
@@ -267,6 +267,11 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const cam = { id: 'k', nf: '1', m3: 8, distribuicao: [{ guid: 'A', m3: 3 }] }
   conferir('lançar nos blocos: saldo sem nada lançado = nota; com 3 lançados = 5; descarregado = 0',
     [m.saldoParaLancar({ id: 'n', nf: '2', m3: 8 }, conc2), m.saldoParaLancar(cam, conc2), m.saldoParaLancar({ ...cam, descarregado: true }, conc2)], [8, 5, 0])
+  const concsE = [{ id: 'c1', data: '2026-12-10', pecas: ['A', 'B'], caminhoes: [cam, { id: 'z', nf: '9', m3: 2, distribuicao: [{ guid: 'B', m3: 2 }] }, { id: 'n', nf: '5', m3: 8 }] }]
+  conferir('caminhões para lançar: com saldo (também sem nada lançado); o que zerou sai',
+    m.caminhoesParaLancar(concsE).map((x) => [x.nf, x.saldo]), [['1', 5], ['5', 8]])
+  conferir('caminhões no elemento: os que já lançaram nele, com o m³ e o que resta',
+    m.caminhoesNoElemento(concsE, 'A').map((x) => [x.nf, x.noElemento, x.saldo]), [['1', 3, 5]])
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }
 

@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -287,6 +287,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Camadas do IFC (pedido do dono, 10/12): cada tipo de peça preenchido, em grade ou escondido. tipo → 'grade' | 'oculta'
   const [camadas, setCamadas] = useState({})
   const [verCamadas, setVerCamadas] = useState(false)
+  const [novoCamGuid, setNovoCamGuid] = useState(null) // Acompanhamento: formulário de caminhão novo aberto neste elemento
   const [caminhando, setCaminhando] = useState('') // andar dentro do modelo (pedido do dono, 10/12): '' | 'esperando' (clique no piso) | 'andando'
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
   const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
@@ -953,18 +954,22 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               // Caminhões da concretagem da peça tocada (pedido do dono, 08/12): nº, data e horários vêm do Plano de concretagem.
               const etapa = etapasPlano.find((e) => e.pecas.includes(elemento.guid))
               const conc = concDia.find((c) => c.id === etapa?.concretagemId) ?? concDia.find((c) => c.pecas.includes(elemento.guid))
-              const usar = <UsarCaminhao key={`u-${elemento.guid}`} caminhoes={caminhoesComSaldo(concDia)} guid={elemento.guid} falta={Math.max(0, (volumeDoGuid(elemento.guid) ?? 0) - concDia.reduce((s, c) => s + (lancadoPorPeca(c).porPeca[elemento.guid]?.m3 ?? 0), 0))} carga={carga} />
+              const usar = (c) => <ConcretoNoElemento key={`c-${elemento.guid}`} guid={elemento.guid} concs={concDia} concDoElemento={c} projeto={volumeDoGuid(elemento.guid)} carga={carga} novoCaminhao={c ? () => setNovoCamGuid(elemento.guid) : null} />
               // Sem concretagem: o 1º caminhão já abre a concretagem de hoje com esta peça (pedido do dono, 09/12).
               if (!conc) return <>
-                {usar}
+                {usar(null)}
                 <p className="sub" style={{ margin: '8px 0 0' }}>Esta peça ainda não tem concretagem: ao salvar o 1º caminhão, abre a de hoje. Para nº, data e horários, use o <button className="link" onClick={() => setAba('plano')}>Plano de concretagem</button>.</p>
                 <FormCaminhaoDoDia key={elemento.guid} conc={{ id: null, data: hoje, classe: classeDoGuid(elemento.guid), pecas: [elemento.guid], caminhoes: [] }} titulo="Caminhão 1 (novo)" carga={carga}
                   fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe, { data: hoje })} nomeDe={() => nomeDaPeca(elemento, nomePav)} volumeDe={volumeDoGuid} />
               </>
               return <>
-                <p className="sub" style={{ margin: '8px 0 0' }}>Lançado nesta peça: <b>{m3t(Math.round(concDia.reduce((s, c) => s + (lancadoPorPeca(c).porPeca[elemento.guid]?.m3 ?? 0), 0) * 1000) / 1000)}</b> de {m3t(volumeDoGuid(elemento.guid))} de projeto</p>
-                {usar}
-                <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+                {usar(conc)}
+                {novoCamGuid === elemento.guid && <FormCaminhaoDoDia key={`novo-${conc.id}`} conc={conc} titulo={`Caminhão ${conc.caminhoes.length + 1} (novo)`} carga={carga}
+                  fechar={() => setNovoCamGuid(null)} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />}
+                <details style={{ marginTop: 8 }}>
+                  <summary>Ver a concretagem toda (caminhões, corpos de prova, volume lançado)</summary>
+                  <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+                </details>
               </>
             })()}
             {elemento?.guid && <FinalizarPeca key={elemento.guid} elemento={elemento} registros={mdoPorGuid[elemento.guid] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} concluida={situacaoExec(elemento) === 'concluido'} />}
@@ -2724,36 +2729,83 @@ function AvisoSaldo({ saldo, nf, depois = false }) {
   return <p className="sub" role="status" style={{ margin: '6px 0 0' }}>{depois ? 'Depois deste lançamento o' : 'O'} caminhão NF {nf} fica com <b>{m3t(saldo)}</b> para lançar.</p>
 }
 
-function UsarCaminhao({ caminhoes, guid, falta, carga }) {
-  const deOutras = caminhoes.filter((c) => !c.pecas.includes(guid))
-  const [id, setId] = useState(deOutras[0]?.camId ?? '')
-  const cam = deOutras.find((c) => c.camId === id) ?? deOutras[0]
+// Concreto no elemento (pedido do dono, 10/12): toca o elemento, escolhe o caminhão de onde sai o concreto e digita os
+// m³; o caminhão desenhado mostra o que sai e o que resta. Vai-se lançando em vários elementos até ele zerar (alerta).
+// O mesmo elemento recebe de outro caminhão: "+ Adicionar caminhão".
+function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoCaminhao }) {
+  const noElemento = caminhoesNoElemento(concs, guid)
+  const disponiveis = caminhoesParaLancar(concs, concDoElemento?.id ?? null)
+  const lancado = Math.round(noElemento.reduce((s, c) => s + c.noElemento, 0) * 1000) / 1000
+  const falta = projeto != null ? Math.max(0, Math.round((projeto - lancado) * 1000) / 1000) : null
+  const [abrir, setAbrir] = useState(!noElemento.length)
+  const [camId, setCamId] = useState('')
   const [m3, setM3] = useState('')
   const [erro, setErro] = useState(null)
-  if (!deOutras.length) return null
+  const [zerou, setZerou] = useState(null)
+  const [salvando, setSalvando] = useState(false)
+  const cam = disponiveis.find((c) => c.camId === camId) ?? disponiveis[0]
   const sugerido = cam ? Math.round(Math.min(cam.saldo, falta || cam.saldo) * 1000) / 1000 : 0
   const digitado = m3.trim() ? lerNumero(m3) : sugerido
   const fica = cam && digitado > 0 ? Math.round((cam.saldo - digitado) * 1000) / 1000 : null
   async function lancar() {
-    const v = digitado
-    if (!(v > 0)) return setErro('Informe os m³ lançados nesta peça.')
-    const r = await carga.usarCaminhao(cam.concId, cam.camId, guid, v)
+    if (!cam) return
+    if (!(digitado > 0)) return setErro('Digite os m³ lançados neste elemento.')
+    if (digitado > cam.saldo + 0.0005) return setErro(`O caminhão NF ${cam.nf} só tem ${m3t(cam.saldo)}.`)
+    const conc = concs.find((c) => c.id === cam.concId)
+    const k = conc.caminhoes.find((c) => c.id === cam.camId)
+    setSalvando(true)
+    const r = await carga.usarCaminhao(cam.concId, cam.camId, guid, somarNoBloco(k, conc, guid, digitado))
+    setSalvando(false)
     if (r.erro) return setErro(r.erro)
-    setErro(null); setM3('')
+    setErro(null); setM3(''); setAbrir(false)
+    if (fica != null && fica <= 0.0005) setZerou(cam.nf)
   }
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
-      <b>Usar caminhão já lançado</b>
-      <p className="sub" style={{ margin: '2px 0 6px' }}>O mesmo caminhão em várias peças: lance aqui a parte desta peça. O que sobrar fica de saldo até você marcar o caminhão como descarregado; aí vira perda.</p>
-      <div className="o3d-datas">
-        <label className="gv-campo">Caminhão<select value={cam?.camId ?? ''} onChange={(e) => { setId(e.target.value); setM3('') }}>
-          {deOutras.map((c) => <option key={c.camId} value={c.camId}>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''} · {formatarData(c.data)} · resta {m3t(c.saldo)} de {m3t(c.m3)}</option>)}
-        </select></label>
-        <label className="gv-campo">Volume nesta peça (m³)<input inputMode="decimal" value={m3} placeholder={String(sugerido).replace('.', ',')} onChange={(e) => setM3(e.target.value)} /></label>
-      </div>
-      {fica != null && <AvisoSaldo saldo={fica} nf={cam.nf} depois />}
-      {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn" style={{ marginTop: 6 }} onClick={lancar}>Lançar nesta peça</button>
+      <b>Concreto neste elemento</b>
+      <p className="sub" style={{ margin: '2px 0 4px' }}>Lançado <b>{m3t(lancado)}</b>{projeto != null ? <> de {m3t(projeto)} de projeto{falta > 0 ? <> · falta <b>{m3t(falta)}</b></> : ' · ✓ completo'}</> : ''}</p>
+      {projeto > 0 && <span className="o3d-cam-barra" aria-hidden="true"><i style={{ width: `${Math.min(100, (lancado / projeto) * 100)}%` }} /></span>}
+      {zerou && (
+        <p role="alert" style={{ margin: '8px 0 0', padding: '8px 10px', border: '1px solid var(--laranja, #FF8A1F)', borderRadius: 6, color: 'var(--laranja, #FF8A1F)' }}>
+          <b>⚠ O caminhão NF {zerou} zerou:</b> todo o concreto dele foi lançado. O próximo elemento vem de outro caminhão. <button className="link" onClick={() => setZerou(null)}>Ok</button>
+        </p>
+      )}
+      {noElemento.map((c) => (
+        <div key={c.camId} className="o3d-cam-resumo" style={{ cursor: 'default' }}>
+          <DesenhoCaminhao resta={c.m3 > 0 && !c.descarregado ? c.saldo / c.m3 : 0} />
+          <span>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''}: <b>{m3t(c.noElemento)}</b> neste elemento<br />
+            <small className="sub">{c.descarregado ? 'descarregado' : c.saldo > 0 ? `resta ${m3t(c.saldo)} no caminhão` : '✓ caminhão zerado'}</small></span>
+        </div>
+      ))}
+      {abrir ? (
+        disponiveis.length ? (
+          <div style={{ marginTop: 8 }}>
+            <div className="o3d-datas">
+              <label className="gv-campo">Caminhão de onde sai<select value={cam?.camId ?? ''} onChange={(e) => { setCamId(e.target.value); setM3('') }}>
+                {disponiveis.map((c) => <option key={c.camId} value={c.camId}>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''} · resta {m3t(c.saldo)} de {m3t(c.m3)}</option>)}
+              </select></label>
+              <label className="gv-campo">m³ lançados neste elemento<input inputMode="decimal" value={m3} placeholder={String(sugerido).replace('.', ',')} onChange={(e) => setM3(e.target.value)} /></label>
+            </div>
+            {cam && (
+              <div className="o3d-cam-resumo" style={{ cursor: 'default' }}>
+                <DesenhoCaminhao resta={cam.m3 > 0 ? Math.max(0, fica ?? cam.saldo) / cam.m3 : 0} />
+                <span>Sai do caminhão NF {cam.nf}: <b>{m3t(digitado > 0 ? digitado : 0)}</b><br /><small className="sub">fica com {m3t(Math.max(0, fica ?? cam.saldo))} de {m3t(cam.m3)}</small></span>
+              </div>
+            )}
+            {fica != null && <AvisoSaldo saldo={fica} nf={cam.nf} depois />}
+            {erro && <p className="erro-campo" role="alert">{erro}</p>}
+            <span className="gv-barra" style={{ margin: '6px 0 0' }}>
+              <button className="btn" disabled={salvando} onClick={lancar}>{salvando ? 'Lançando…' : 'Lançar neste elemento'}</button>
+              {noElemento.length > 0 && <button className="link" onClick={() => { setAbrir(false); setErro(null) }}>Cancelar</button>}
+            </span>
+          </div>
+        ) : <p className="sub" style={{ margin: '8px 0 0' }}>Nenhum caminhão com concreto para lançar. {novoCaminhao && <button className="link" onClick={novoCaminhao}>+ Novo caminhão</button>}</p>
+      ) : (
+        <span className="gv-barra" style={{ margin: '8px 0 0' }}>
+          <button className="btn leve" onClick={() => { setAbrir(true); setCamId(''); setM3('') }}>+ Adicionar caminhão neste elemento</button>
+          {novoCaminhao && <button className="link" onClick={novoCaminhao}>+ Novo caminhão</button>}
+        </span>
+      )}
     </div>
   )
 }

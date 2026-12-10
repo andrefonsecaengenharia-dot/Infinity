@@ -118,14 +118,15 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.depthWrite = !transparente; p.mat.needsUpdate = true }
       p.mat.opacity = transparente ? OPACIDADE_VIDRO : 1
       p.mat.color.copy(corDoTexto(sel ? corSelecao : p.estilo ? p.estilo.cor : p.corBase))
+      p.mat.wireframe = Boolean(p.linha)
       for (const m of p.malhas) m.visible = p.visivel && opacidade > 0.02
       return
     }
     for (const parte of p.partes) {
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
       const cor = sel ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
-      const noSolido = p.visivel && !p.cortada && opacidade >= SOLIDO_A_PARTIR
-      const noVidro = p.visivel && !p.cortada && !noSolido && opacidade > 0.02
+      const noSolido = p.visivel && !p.cortada && !p.linha && opacidade >= SOLIDO_A_PARTIR
+      const noVidro = p.visivel && !p.cortada && !p.linha && !noSolido && opacidade > 0.02
       solido.setVisibleAt(parte.iS, noSolido)
       vidro.setVisibleAt(parte.iV, noVidro)
       if (noSolido) solido.setColorAt(parte.iS, cor)
@@ -134,17 +135,17 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     corNasGrades(id)
   }
 
-  // ── Grades (pedido do dono, 10/12): o 3D só com as arestas das peças, cada uma na sua cor ──
+  // ── Grades (pedido do dono, 10/12): a peça só com as arestas, na sua cor; por peça (camadas) ──
   // Montadas na 1ª vez que se pedem: uma linha só para o modelo todo; cada pedaço guarda a faixa dele.
   let grades = null
-  let emGrades = false
+  let emLinhaDe = () => false // id → a peça fica em grade?
   function corNasGrades(id) {
     const p = pecas.get(id)
     if (!grades || !p?.partes) return
     const c = grades.cor.array
     for (const parte of p.partes) {
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
-      const alfa = !p.visivel || p.cortada || opacidade <= 0.02 ? 0 : opacidade < SOLIDO_A_PARTIR ? 0.3 : 1
+      const alfa = !p.linha || !p.visivel || p.cortada || opacidade <= 0.02 ? 0 : opacidade < SOLIDO_A_PARTIR ? 0.3 : 1
       const cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
       for (let i = parte.grade[0] * 4; i < parte.grade[1] * 4; i += 4) { c[i] = cor.r; c[i + 1] = cor.g; c[i + 2] = cor.b; c[i + 3] = alfa }
     }
@@ -179,17 +180,29 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     grades = { linhas, cor }
     for (const id of pecas.keys()) corNasGrades(id)
   }
-  // As faces escondidas continuam respondendo ao toque (o raio não olha o visible).
-  function aparencia(emLinhas) {
-    solido.visible = vidro.visible = !emLinhas
-    if (grades) grades.linhas.visible = emLinhas
-    for (const m of malhasCortadas) m.material.wireframe = emLinhas
-  }
-  function modoGrades(sim) {
-    emGrades = Boolean(sim)
-    if (emGrades && !grades) montarGrades()
-    aparencia(emGrades)
+  // modoGrades(true/false) vale para todas; modoGrades(id => boolean) escolhe peça por peça.
+  function modoGrades(qual) {
+    emLinhaDe = typeof qual === 'function' ? qual : () => Boolean(qual)
+    const mudou = []
+    for (const [id, p] of pecas) { const v = Boolean(emLinhaDe(id)); if (Boolean(p.linha) !== v) { p.linha = v; mudou.push(id) } }
+    if (!grades && [...pecas.values()].some((p) => p.linha && p.partes)) montarGrades()
+    for (const id of mudou) aplicar(id)
     desenhar()
+  }
+  // A peça em grade tem as faces escondidas: para o toque achá-la, elas voltam só durante o raio.
+  function comFacesDasGrades(fazer) {
+    const ligadas = []
+    for (const p of pecas.values()) {
+      if (!p.linha || !p.partes || !p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02)) continue
+      for (const parte of p.partes) { solido.setVisibleAt(parte.iS, true); ligadas.push(parte.iS) }
+    }
+    try { return fazer() } finally { for (const i of ligadas) solido.setVisibleAt(i, false) }
+  }
+  // A foto do relatório sai sempre preenchida.
+  function semGrades(fazer) {
+    const ids = [...pecas.keys()].filter((id) => pecas.get(id).linha)
+    for (const id of ids) { pecas.get(id).linha = false; aplicar(id) }
+    try { return fazer() } finally { for (const id of ids) { pecas.get(id).linha = true; aplicar(id) } }
   }
   for (const id of pecas.keys()) aplicar(id)
 
@@ -301,7 +314,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       return
     }
     // As malhas das partes cortadas: o raio não sabe do recorte, então só vale o ponto do lado de dentro dos planos.
-    const acerto = raio.intersectObjects([solido, vidro, ...malhasCortadas], false)
+    const acerto = comFacesDasGrades(() => raio.intersectObjects([solido, vidro, ...malhasCortadas], false))
       .find((h) => !h.object.userData.id || (h.object.visible && h.object.material.clippingPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4)))
     const id = !acerto ? null : acerto.object.userData.id ?? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null
     aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null, { somar: e.ctrlKey || e.metaKey || e.shiftKey })
@@ -331,7 +344,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           ...(g[k][0] > 1e-6 ? [new THREE.Plane(vetorDo(k, 1), -real(k, g[k][0]))] : []),
           ...(g[k][1] < 1 - 1e-6 ? [new THREE.Plane(vetorDo(k, -1), real(k, g[k][1]))] : []),
         ])
-        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: emGrades })
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: Boolean(emLinhaDe(idParte)) })
         const malhas = inteira.partes.map((pedaco) => {
           const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
           m.matrixAutoUpdate = false
@@ -343,7 +356,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
         })
         const caixaParte = inteira.caixa.clone()
         for (const k of ['x', 'y', 'z']) { caixaParte.min[k] = real(k, g[k][0]); caixaParte.max[k] = real(k, g[k][1]) }
-        pecas.set(idParte, { malhas, mat, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length] })
+        pecas.set(idParte, { malhas, mat, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length], linha: Boolean(emLinhaDe(idParte)) })
         aplicar(idParte)
       })
     }
@@ -535,9 +548,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     camera.lookAt(centro)
     const fundo = cena.background
     cena.background = new THREE.Color('#F4F6F5') // fundo claro: o relatório é impresso em papel branco
-    if (emGrades) aparencia(false) // a foto do relatório sai sempre sólida
-    desenho.render(cena, camera)
-    if (emGrades) aparencia(true)
+    semGrades(() => desenho.render(cena, camera))
     const imagem = desenho.domElement.toDataURL('image/jpeg', 0.85)
     cena.background = fundo
     camera.position.copy(antes.pos); camera.near = antes.near; camera.far = antes.far

@@ -534,6 +534,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-topo .link { min-height: 40px; }
 .o3d .o3d-barra { flex-wrap: nowrap; margin-bottom: 8px; gap: 8px; }
 .o3d-ferramentas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.o3d-camadas { display: grid; gap: 6px; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo-2, #0d1411); }
+.o3d-camada { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.o3d-camada .segmentado { margin-top: 0; }
+.o3d-camada .segmentado button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.o3d-camada .segmentado button[aria-checked="true"] { background: var(--acao); color: var(--acao-texto); }
 .o3d-ferr { min-height: 40px; padding: 0 12px; border: 1px solid var(--linha); border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--tinta-2); background: transparent; white-space: nowrap; }
 .o3d-ferr:hover { border-color: var(--borda-neon); color: var(--tinta); }
 .o3d-ferr[aria-pressed="true"] { border-color: var(--destaque); color: var(--destaque); background: rgba(46, 230, 104, .08); }

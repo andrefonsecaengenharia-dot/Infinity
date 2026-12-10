@@ -168,6 +168,14 @@ export function Obra3D({ goto }) {
     },
     apagarConcreto: async (id, rompId) => { const r = await apagarRegistroConcreto(id, rompId); if (r.erro) return avisar(r.erro); avisar(rompId ? 'Rompimento apagado' : 'Caminhão apagado'); recarregar() },
     // Várias peças concluídas (com o término) ou "não concluídas" (tira o término), cada uma com o início que já tinha.
+    // Finalizar a concretagem marca as peças dela executadas (início = dia da concretagem): Execução %, Cronograma e Gantt atualizam.
+    marcarConcretagem: async (guids, inicio, fim) => {
+      if (!guids.length) return { erro: null }
+      const r = await marcarExecucaoPeca(guids, { inicio, fim, manterInicio: true })
+      if (r.erro) avisar(r.erro)
+      recarregar()
+      return r
+    },
     concluirPecas: async (guids, fim) => { const r = await marcarExecucaoPeca(guids, { fim, manterInicio: true }); if (r.erro) avisar(r.erro); else { avisar(fim ? `${guids.length} ${guids.length === 1 ? 'peça concluída' : 'peças concluídas'} em ${formatarData(fim)}` : `${guids.length} ${guids.length === 1 ? 'peça marcada' : 'peças marcadas'} como não concluída${guids.length === 1 ? '' : 's'}`); recarregar() } return r },
     // Concluir a tarefa: todas as peças dela ganham o término (andamento) e a tarefa vai a 100%.
     concluirTarefa: async (tarefa, guids, { inicio, fim }) => {
@@ -276,7 +284,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
   const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
   const [tocandoAtiv, setTocandoAtiv] = useState(false)
-  const [emGrades, setEmGrades] = useState(false) // 3D sólido ou só as arestas (pedido do dono, 10/12)
+  // Camadas do IFC (pedido do dono, 10/12): cada tipo de peça preenchido, em grade ou escondido. tipo → 'grade' | 'oculta'
+  const [camadas, setCamadas] = useState({})
+  const [verCamadas, setVerCamadas] = useState(false)
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
   const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
@@ -570,7 +580,6 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; vizBase.current?.destruir(); vizBase.current = null; viz.current = null }
   }, [])
-  useEffect(() => { vizBase.current?.modoGrades(emGrades) }, [emGrades, estado])
   // Peça dividida em partes (divisaoPecas.js): o 3D conhece a peça inteira; o envoltório traduz.
   useEffect(() => {
     if (!vizBase.current) return
@@ -578,6 +587,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     viz.current = envolverDesenho(vizBase.current, data.modelo.elementos)
     viz.current.selecionar(sel?.id ?? null) // as partes foram refeitas: a seleção volta a acender
   }, [data.modelo, estado])
+  const tipoDaPeca = (id) => (porId[id] ?? porId[String(id).split('~')[0]])?.tipo ?? ''
+  const chaveCamadas = JSON.stringify(camadas)
+  useEffect(() => { vizBase.current?.modoGrades((id) => camadas[tipoDaPeca(id)] === 'grade') }, [chaveCamadas, estado, data.modelo])
   // Ferramenta de corte (trim): o plano segue o mouse na peça; o toque corta ali.
   useEffect(() => {
     if (!vizBase.current) return
@@ -668,7 +680,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       // mais de um caminhão (magenta) ganha da cor de concreto (pedido do dono, 10/12)
       : (aba === 'plano' || aba === 'qualidade' || aba === 'acompanhamento') && variosCaminhoes.has(porId[id]?.guid) && (aba !== 'qualidade' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
       : (aba === 'plano' || aba === 'acompanhamento') && concretoPronto(id) ? { cor: COR_CONCRETO, opacidade: 1 }
-      : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
+      // Acompanhamento segue o Plano (pedido do dono, 10/12): marcada feita verde, começada laranja; senão, a cor da etapa; o resto apagado
+      : aba === 'acompanhamento' ? (!porId[id]?.guid ? null
+        : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : inicioReal[id] ? { cor: CORES_4D.andamento, opacidade: 1 } // só o que foi registrado
+        : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#4F5C55', opacidade: 1 })
       : aba === 'plano' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.08 } // só o concreto conta no plano
         : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#4F5C55', opacidade: 1 })
       : aba === 'qualidade' && concAberta ? (guidsDaConc.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
@@ -749,8 +764,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     const soDesenho = new Set(data.modelo.soDesenho ?? [])
     const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
     viz.current?.definirVisiveis((id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId))
-      && (!dataDaPeca || Boolean(dataDaPeca[porId[id]?.guid])))
-  }, [estado, data, arquivosEscondidos, andar, modoAndar, chaveDatas])
+      && (!dataDaPeca || Boolean(dataDaPeca[porId[id]?.guid])) && camadas[tipoDaPeca(id)] !== 'oculta')
+  }, [estado, data, arquivosEscondidos, andar, modoAndar, chaveDatas, chaveCamadas])
   // Trocar de andar (ou as datas de concretagem) enquadra o que ficou visível.
   useEffect(() => { viz.current?.enquadrar() }, [estado, andar, modoAndar, chaveDatas])
   useEffect(() => {
@@ -782,11 +797,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 <option value="ate">Até este andar</option>
               </select>
             )}
-            <button className="o3d-ferr" aria-pressed={emGrades} onClick={() => setEmGrades(!emGrades)} title="Trocar entre peças sólidas e só as arestas">{emGrades ? 'Ver sólido' : 'Ver em grades'}</button>
+            <button className="o3d-ferr" aria-pressed={verCamadas} aria-expanded={verCamadas} onClick={() => setVerCamadas(!verCamadas)} title="Escolher as camadas do IFC: preenchida, em grade ou escondida">Camadas{Object.keys(camadas).length ? ` · ${Object.keys(camadas).length}` : ''}</button>
             <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
         </div>
+        {verCamadas && <PainelCamadas elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} />}
         <div ref={faixaRef}>
           {modoSel && (
             <BarraSelecao n={selecionados.size} nomeAndar={andar ? nomePav[andar] : null}
@@ -1358,6 +1374,37 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 // Alvenaria, Esquadrias…) vira a tarefa "Etapa · Andar" com as peças dela, ou entra numa tarefa
 // que já existe no cronograma. Padrão (pedido do dono, 07/12): uma peça por vez — a tarefa fica
 // escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
+// Camadas do IFC (pedido do dono, 10/12): por tipo de peça, Preenchida, Grade (só as arestas) ou Oculta.
+// Peça em grade continua respondendo ao toque. camadas: tipo → 'grade' | 'oculta' (sem chave = preenchida).
+const MODOS_CAMADA = [['', 'Preenchida'], ['grade', 'Grade'], ['oculta', 'Oculta']]
+function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
+  const conta = {}
+  for (const e of elementos) conta[e.tipo ?? ''] = (conta[e.tipo ?? ''] ?? 0) + 1
+  if (semTipo) conta[''] = (conta[''] ?? 0) + semTipo
+  const tipos = Object.keys(conta).sort((a, b) => (a === '') - (b === '') || (TIPOS[a]?.nome ?? a).localeCompare(TIPOS[b]?.nome ?? b))
+  const por = (tipo, modo) => { const n = { ...camadas }; if (modo) n[tipo] = modo; else delete n[tipo]; mudar(n) }
+  const todas = (modo) => mudar(modo ? Object.fromEntries(tipos.map((t) => [t, modo])) : {})
+  const linha = (rotulo, atual, escolher, chave) => (
+    <div key={chave} className="o3d-camada">
+      <span>{rotulo}</span>
+      <div className="segmentado" role="radiogroup" aria-label={`Camada ${chave}`}>
+        {MODOS_CAMADA.map(([m, nome]) => <button key={m} role="radio" aria-checked={atual === m} onClick={() => escolher(m)}>{nome}</button>)}
+      </div>
+    </div>
+  )
+  const igual = tipos.every((t) => (camadas[t] ?? '') === (camadas[tipos[0]] ?? '')) ? camadas[tipos[0]] ?? '' : null
+  return (
+    <div className="o3d-camadas" role="dialog" aria-label="Camadas do IFC">
+      <div className="o3d-camada" style={{ borderBottom: '1px solid var(--linha)', paddingBottom: 6 }}>
+        <b>Camadas do IFC</b>
+        <button className="link" onClick={fechar}>Fechar</button>
+      </div>
+      {linha(<b>Todas</b>, igual, todas, 'todas')}
+      {tipos.map((t) => linha(<>{t ? TIPOS[t]?.nome ?? t : 'Sem tipo (instalações e outros)'} <small className="sub">{conta[t]}</small></>, camadas[t] ?? '', (m) => por(t, m), t || 'sem tipo'))}
+    </div>
+  )
+}
+
 // Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
 // 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
 // existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
@@ -1670,9 +1717,8 @@ function AjudaMpp({ arquivo, aoFechar }) {
 }
 
 const FANTASMA_ACOMP = { cor: '#55625B', opacidade: 0.4 }
-// Acompanhamento no 3D com as cores do 4D: não começou e vinculada ao cronograma em amarelo.
+// Cores da situação da peça (ficha da peça).
 const COR_ACOMP = { concluido: CORES_4D.concluida, andamento: CORES_4D.andamento, atrasado: CORES_4D.atrasada, pendente: CORES_4D.vinculada }
-const corDaSituacao = (s, vinculada) => (s === 'pendente' && !vinculada ? FANTASMA_ACOMP : { cor: COR_ACOMP[s], opacidade: 1 })
 const corDaMedicao = (s) => (s === 'concluida' ? { cor: CORES_4D.concluida, opacidade: 1 } : s === 'execucao' ? { cor: CORES_4D.andamento, opacidade: 1 } : FANTASMA_ACOMP)
 
 // A peça tocada, no topo das abas do painel (ou o convite para tocar numa).
@@ -2305,7 +2351,7 @@ function RelogioDaConcretagem({ conc, carga, aoFinalizar }) {
     if (duracaoDaConcretagem({ ...conc, finalizada: fimDia, horaFim: fimHora }) == null) return setErro('O término não pode ser antes do início da concretagem.')
     if (!window.confirm(`Salvar o término da concretagem nº ${conc.numero || '—'} em ${formatarData(fimDia)} às ${fimHora}?`)) return
     const r = await gravar({ finalizada: fimDia, horaFim: fimHora })
-    if (!r?.erro) aoFinalizar?.()
+    if (!r?.erro) { await carga.marcarConcretagem(conc.pecas, conc.data, fimDia); aoFinalizar?.() }
   }
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
@@ -2315,7 +2361,7 @@ function RelogioDaConcretagem({ conc, carga, aoFinalizar }) {
           <p style={{ margin: '6px 0 0' }}><b style={{ color: 'var(--ok)' }}>✓ Finalizada em {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}</b></p>
           <p style={{ margin: '4px 0 0', fontSize: '1.4em' }}>Tempo da concretagem: <b>{textoMinutos(decorrido)}</b></p>
           <small className="sub" style={{ margin: 0 }}>De {formatarData(conc.data)}{conc.horaInicio ? ` às ${conc.horaInicio}` : ''} até {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}.</small>{' '}
-          <button className="link" onClick={() => gravar({ finalizada: null, horaFim: null })}>Desfazer</button>
+          <button className="link" onClick={async () => { const r = await gravar({ finalizada: null, horaFim: null }); if (!r?.erro) await carga.marcarConcretagem(conc.pecas, conc.data, null) }}>Desfazer</button>
         </>
         : <>
           <p role="timer" aria-live="off" style={{ margin: '6px 0 0', fontSize: '2em', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{hora}</p>
@@ -2323,7 +2369,7 @@ function RelogioDaConcretagem({ conc, carga, aoFinalizar }) {
             {conc.horaInicio ? `Início: ${formatarData(conc.data)} às ${conc.horaInicio}${decorrido != null ? ` · em andamento há ${textoMinutos(decorrido)}` : ''}` : 'Sem hora de início: informe no passo 1 ou toque em "Começar agora".'}
           </small>
           <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
-            {!conc.horaInicio && <button className="btn leve" onClick={() => gravar({ data: dia, horaInicio: hora.slice(0, 5) })}>Começar agora</button>}
+            {!conc.horaInicio && <button className="btn leve" onClick={async () => { const r = await gravar({ data: dia, horaInicio: hora.slice(0, 5) }); if (!r?.erro) await carga.marcarConcretagem(conc.pecas, dia, null) }}>Começar agora</button>}
           </div>
           {/* lançamento retroativo (pedido do dono, 10/12): dia e hora do término; vazio = agora */}
           <div className="o3d-datas" style={{ marginTop: 8 }}>
@@ -2999,8 +3045,9 @@ function ResumoDaObra({ pct, contagem }) {
       <div className="o3d-barra-pct" role="img" aria-label={`${pct.pct}% executado`}><span style={{ width: `${Math.min(100, pct.pct)}%` }} /></div>
       <p className="sub" style={{ margin: '6px 0 0' }}>{pct.base === 'custo' ? `${formatarReais(pct.valorFeito)} de ${formatarReais(pct.valorTotal)} do orçamento` : `${pct.feitas} de ${pct.total} peças (monte o orçamento para pesar pelo custo)`}</p>
       <ul className="o3d-contagem">
-        {['concluido', 'andamento', 'atrasado', 'pendente'].map((s) => <li key={s}><i style={{ background: COR_ACOMP[s] }} />{s === 'pendente' ? 'Não começou (amarelo se vinculada ao cronograma)' : NOME_SITUACAO[s]}<b>{contagem[s]}</b></li>)}
+        {['concluido', 'andamento', 'atrasado', 'pendente'].map((s) => <li key={s}><i style={{ background: COR_ACOMP[s] }} />{NOME_SITUACAO[s]}<b>{contagem[s]}</b></li>)}
       </ul>
+      <p className="sub" style={{ margin: '4px 0 0' }}>No 3D: verde com término marcado, laranja começada, cada etapa do Plano de concretagem na cor dela e o resto cinza.</p>
     </div>
   )
 }

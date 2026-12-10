@@ -643,9 +643,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : etapaVista ? (!etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
+      // mais de um caminhão (magenta) ganha da cor de concreto (pedido do dono, 10/12)
+      : (aba === 'plano' || aba === 'qualidade' || aba === 'acompanhamento') && variosCaminhoes.has(porId[id]?.guid) && (aba !== 'qualidade' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
       : (aba === 'plano' || aba === 'acompanhamento') && concretoPronto(id) ? { cor: COR_CONCRETO, opacidade: 1 }
       : aba === 'acompanhamento' ? (porId[id]?.guid ? corDaSituacao(situacaoExec(porId[id]), ligadas.has(id)) : null)
-      : (aba === 'plano' || aba === 'qualidade') && variosCaminhoes.has(porId[id]?.guid) && (aba === 'plano' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
       : aba === 'plano' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.08 } // só o concreto conta no plano
         : etapaDoGuid[porId[id].guid] ? { cor: corEtapa[etapaDoGuid[porId[id].guid]], opacidade: 1 } : { cor: '#4F5C55', opacidade: 1 })
       : aba === 'qualidade' && concAberta ? (guidsDaConc.has(porId[id]?.guid) ? { cor: COR_SELECIONADA, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })

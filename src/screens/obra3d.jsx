@@ -876,11 +876,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'integracao' && (
           <>
-          {elemento?.guid && projeto && (
-            <LigarPecaATarefa key={elemento.guid} elemento={elemento} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} nomePavimento={nomePav[elemento.pavimentoId]} carga={carga} />
-          )}
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
+          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -1039,7 +1036,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <EtapaNoAndar key={andar} andar={andar} nomeAndar={nomePav[andar]} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
+        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1295,43 +1292,6 @@ function ImportarPlanilha({ modelo, carga, aoFechar }) {
 
 // Integração começando pela peça: toca no elemento, escolhe a tarefa do cronograma e liga
 // (também as peças iguais do andar). A ligação vale em todas as abas.
-function LigarPecaATarefa({ elemento, modelo, projeto, ligacoes, nomeTarefa, nomePavimento, carga }) {
-  const atuais = tarefasDaPeca(ligacoes, elemento.id)
-  const iguais = modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId)
-  const tarefas = projeto.tarefas.filter((x) => !x.resumo && !x.marco && x.inicio)
-  const [filtro, setFiltro] = useState('')
-  const [uid, setUid] = useState('')
-  const [todas, setTodas] = useState(false)
-  const [erro, setErro] = useState(null)
-  const [salvando, setSalvando] = useState(false)
-  const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || x.uid === uid) : tarefas
-  async function ligar() {
-    if (!uid) return setErro('Escolha a tarefa do cronograma.')
-    setErro(null)
-    setSalvando(true)
-    const alvo = todas ? iguais : [elemento]
-    await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uid, nomeTarefa[uid] ?? '')
-    setSalvando(false)
-  }
-  return (
-    <div className="o3d-prazo">
-      <p className="rotulo" style={{ margin: '14px 0 6px' }}>Ligar esta peça ao cronograma</p>
-      <p className="sub" style={{ margin: '0 0 8px' }}><b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'}</b>{nomePavimento ? ` · ${nomePavimento}` : ''} — {atuais.length ? <>já ligada a <b>{atuais.map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></> : 'ainda sem tarefa'}</p>
-      {tarefas.length > 8 && <label className="gv-campo">Buscar tarefa<input type="search" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="parte do nome" /></label>}
-      <label className="gv-campo">Tarefa do cronograma
-        <select value={uid} onChange={(e) => setUid(e.target.value)} aria-invalid={Boolean(erro)}>
-          <option value="">Escolha a tarefa…</option>
-          {visiveis.map((x) => <option key={x.uid} value={x.uid}>{nomeTarefa[x.uid] ?? x.nome} ({formatarData(x.inicio)} a {formatarData(x.fim)}){atuais.includes(x.uid) ? ' ✓' : ''}</option>)}
-        </select>
-      </label>
-      {iguais.length > 1 && <label className="marcar-linha"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />Ligar também as {iguais.length} peças iguais do {nomePavimento ?? 'andar'}</label>}
-      {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando} onClick={ligar}>{salvando ? 'Ligando…' : 'Ligar à tarefa'}</button>
-      {atuais.length > 0 && <button className="link" style={{ marginTop: 6 }} onClick={() => carga.ligarPeca(elemento.guid, [])}>Tirar esta peça de todas as tarefas</button>}
-    </div>
-  )
-}
-
 // A peça tocada no cronograma: situação na data, datas previstas e reais, e quanto ela
 // representa de cada tarefa (pelo custo; sem orçamento, pela quantidade de peças).
 function PecaNoCronograma({ p, data }) {
@@ -1393,90 +1353,102 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 // Alvenaria, Esquadrias…) vira a tarefa "Etapa · Andar" com as peças dela, ou entra numa tarefa
 // que já existe no cronograma. Padrão (pedido do dono, 07/12): uma peça por vez — a tarefa fica
 // escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
-function EtapaNoAndar({ andar, nomeAndar, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
+// Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
+// 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
+// existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
+function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
+  const andar = elemento?.pavimentoId ?? andarDaBarra
+  const nomeAndar = nomePav[andar] ?? 'andar'
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
+  const iguais = elemento ? modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId) : []
+  const tarefas = (projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)
+  const [quais, setQuais] = useState(elemento ? 'peca' : 'etapa')
   const [etapa, setEtapa] = useState((etapas.find((x) => x.id !== 'todas') ?? etapas[0])?.id ?? '')
-  const [todas, setTodas] = useState(false)
-  const [modo, setModo] = useState('nova')
+  const [modo, setModo] = useState(tarefas.length ? 'existente' : 'nova')
+  const [uid, setUid] = useState('')
+  const [filtro, setFiltro] = useState('')
   const [inicio, setInicio] = useState(hoje)
   const [fim, setFim] = useState(somarDias(hoje, 13))
-  const [uid, setUid] = useState('')
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const [confirmarDesligar, setConfirmarDesligar] = useState(false)
-  // A etapa escolhida acende as peças dela no 3D (verde destaque; o resto apagado); some ao sair.
-  const idsDaEtapa = andar && etapa ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa).map((e) => e.id).join(',') : ''
-  useEffect(() => {
-    mostrarEtapa(idsDaEtapa ? new Set(idsDaEtapa.split(',')) : null)
+  const alvo = quais === 'peca' ? (elemento ? [elemento] : []) : quais === 'iguais' ? iguais : quais === 'etapa' ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa) : []
+  const idsAlvo = alvo.map((e) => e.id).join(',')
+  useEffect(() => { // as peças escolhidas acendem no 3D: azul ligada, vermelho ainda não
+    mostrarEtapa(idsAlvo ? new Set(idsAlvo.split(',')) : null)
     return () => mostrarEtapa(null)
-  }, [idsDaEtapa, mostrarEtapa])
-  if (!andar) return <p className="sub" style={{ marginTop: 14 }}>Para montar o cronograma por andar, escolha o <b>Andar</b> em cima do 3D.</p>
-  if (!etapas.length) return <p className="sub" style={{ marginTop: 14 }}>O {nomeAndar} não tem peças que o app reconheça.</p>
-  const pecas = pecasDaEtapaNoAndar(modelo.elementos, andar, etapa)
-  const tarefas = (projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)
-  const integradas = pecas.filter((e) => e.guid && tarefasDaPeca(ligacoes, e.id).length > 0)
-  async function desligar() {
-    setSalvando(true)
-    await carga.desligarPecas(integradas.map((e) => e.guid))
-    setSalvando(false)
-    setConfirmarDesligar(false)
-  }
-  async function salvar() {
+  }, [idsAlvo, mostrarEtapa])
+  if (!elemento && !andar) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D ou escolha o <b>Andar</b> em cima do 3D.</p>
+  const integradas = alvo.filter((e) => tarefasDaPeca(ligacoes, e.id).length > 0)
+  const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
+  const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || x.uid === uid) : tarefas
+  async function ligar() {
     setErro(null)
+    if (modo === 'existente' && !uid) return setErro('Escolha a tarefa do cronograma.')
+    if (modo === 'nova') { const e = validarExecucaoPeca({ inicio, fim }); if (e) return setErro(e === 'Escolha a data de início.' ? e : 'O término não pode ser antes do início.') }
+    if (quais !== 'escolher' && !alvo.length) return setErro('Nenhuma peça para ligar.')
+    setSalvando(true)
     if (modo === 'existente') {
-      if (!uid) return setErro('Escolha a tarefa do cronograma.')
-      if (!todas) return escolherPecas(uid)
-      setSalvando(true)
-      await carga.ligarPecasATarefa(pecas.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uid, nomeTarefa[uid] ?? '')
+      if (quais === 'escolher') escolherPecas(uid)
+      else await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uid, nomeTarefa[uid] ?? '')
     } else {
-      const e = validarExecucaoPeca({ inicio, fim })
-      if (e) return setErro(e === 'Escolha a data de início.' ? e : 'O término não pode ser antes do início.')
-      setSalvando(true)
-      const r = await carga.agendar(todas ? pecas.map((x) => x.guid) : [], { grupo: nomeAndar, nome: nomeDaEtapa(etapa, nomeAndar), inicio, fim })
-      if (!todas && r?.data?.uid) escolherPecas(r.data.uid)
+      const r = await carga.agendar(quais === 'escolher' ? [] : alvo.map((x) => x.guid), { grupo: nomeAndar, nome: nomeNovo, inicio, fim })
+      if (quais === 'escolher' && r?.data?.uid) escolherPecas(r.data.uid)
     }
     setSalvando(false)
   }
+  const opc = (id, rotulo, mostrar = true) => mostrar && <label key={id} className="marcar-linha"><input type="radio" name="quais-pecas" checked={quais === id} onChange={() => { setQuais(id); setConfirmarDesligar(false) }} />{rotulo}</label>
   return (
     <div className="o3d-prazo" style={{ marginTop: 14 }}>
-      <p className="rotulo" style={{ margin: '10px 0 6px' }}>Etapa no {nomeAndar}</p>
-      <label className="gv-campo">Etapa
-        <select value={etapa} onChange={(e) => { setEtapa(e.target.value); setTodas(e.target.value === 'todas') }}>
-          {[...etapas].sort((a, b) => (b.id === 'todas') - (a.id === 'todas')).map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
-        </select>
-      </label>
-      <p className="sub" style={{ margin: '6px 0 0' }}>No 3D, {pecas.length === 1 ? 'a peça' : `as ${pecas.length} peças`} desta etapa no {nomeAndar}: azul já integrada ao cronograma, vermelho ainda não.</p>
-      <div className="segmentado o3d-modo-etapa" role="tablist" aria-label="Como ligar a etapa">
-        <button role="tab" aria-selected={modo === 'nova'} onClick={() => setModo('nova')}>Nova tarefa</button>
+      <p className="rotulo" style={{ margin: '10px 0 6px' }}>Ligar ao cronograma</p>
+      {elemento && <p className="sub" style={{ margin: '0 0 6px' }}><b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'}</b> · {nomeAndar} — {tarefasDaPeca(ligacoes, elemento.id).length ? <>ligada a <b>{tarefasDaPeca(ligacoes, elemento.id).map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></> : 'ainda sem tarefa'}</p>}
+      <p className="sub" style={{ margin: '4px 0 2px' }}><b>1 · Quais peças</b></p>
+      {opc('peca', 'Só esta peça', !!elemento)}
+      {opc('iguais', `As ${iguais.length} peças iguais do ${nomeAndar}`, iguais.length > 1)}
+      {opc('etapa', `Uma etapa do ${nomeAndar}`, etapas.length > 0)}
+      {quais === 'etapa' && (
+        <label className="gv-campo" style={{ marginLeft: 26 }}>Etapa
+          <select value={etapa} onChange={(e) => setEtapa(e.target.value)}>
+            {[...etapas].sort((a, b) => (b.id === 'todas') - (a.id === 'todas')).map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
+          </select>
+        </label>
+      )}
+      {opc('escolher', 'Escolher no 3D, uma a uma (depois de escolher a tarefa)')}
+      {quais !== 'escolher' && <p className="sub" style={{ margin: '4px 0 0' }}>{alvo.length} {alvo.length === 1 ? 'peça' : 'peças'} · no 3D, azul já ligada ao cronograma, vermelho ainda não ({integradas.length} {integradas.length === 1 ? 'ligada' : 'ligadas'}).</p>}
+      <p className="sub" style={{ margin: '10px 0 2px' }}><b>2 · Tarefa</b></p>
+      <div className="segmentado o3d-modo-etapa" role="tablist" aria-label="Tarefa">
         <button role="tab" aria-selected={modo === 'existente'} disabled={!tarefas.length} onClick={() => setModo('existente')}>Tarefa que já existe</button>
+        <button role="tab" aria-selected={modo === 'nova'} onClick={() => setModo('nova')}>Nova tarefa</button>
       </div>
-      {modo === 'nova' ? (
+      {modo === 'existente' ? (
         <>
-          <p className="sub" style={{ margin: '8px 0 0' }}>Tarefa <b>{nomeDaEtapa(etapa, nomeAndar)}</b> no grupo <b>{nomeAndar}</b> (se já existir, as datas mudam).</p>
+          {tarefas.length > 8 && <label className="gv-campo" style={{ marginTop: 8 }}>Buscar tarefa<input type="search" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="parte do nome" /></label>}
+          <label className="gv-campo" style={{ marginTop: 8 }}>Tarefa do cronograma
+            <select value={uid} onChange={(e) => setUid(e.target.value)} aria-invalid={Boolean(erro)}>
+              <option value="">Escolha a tarefa…</option>
+              {visiveis.map((x) => <option key={x.uid} value={x.uid}>{nomeTarefa[x.uid] ?? x.nome} ({formatarData(x.inicio)} a {formatarData(x.fim)})</option>)}
+            </select>
+          </label>
+        </>
+      ) : (
+        <>
+          <p className="sub" style={{ margin: '8px 0 0' }}>Tarefa <b>{nomeNovo}</b> no grupo <b>{nomeAndar}</b> (se já existir, as datas mudam).</p>
           <div className="o3d-datas">
             <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
             <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
           </div>
         </>
-      ) : (
-        <label className="gv-campo" style={{ marginTop: 8 }}>Tarefa do cronograma
-          <select value={uid} onChange={(e) => setUid(e.target.value)}>
-            <option value="">Escolha a tarefa…</option>
-            {tarefas.map((x) => <option key={x.uid} value={x.uid}>{nomeTarefa[x.uid] ?? x.nome} ({formatarData(x.inicio)} a {formatarData(x.fim)})</option>)}
-          </select>
-        </label>
       )}
-      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />Ligar de uma vez todas as {pecas.length} {pecas.length === 1 ? 'peça' : 'peças'} da etapa</label>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando || !pecas.length} onClick={salvar}>{salvando ? 'Salvando…' : todas ? `Ligar as ${pecas.length} ${pecas.length === 1 ? 'peça' : 'peças'} ao cronograma` : modo === 'nova' ? 'Criar a tarefa e escolher as peças no 3D' : 'Escolher as peças no 3D'}</button>
-      {integradas.length > 0 && (confirmarDesligar ? (
+      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando} onClick={ligar}>{salvando ? 'Salvando…' : quais === 'escolher' ? 'Escolher as peças no 3D' : `Ligar ${alvo.length === 1 ? 'a peça' : `as ${alvo.length} peças`} ${modo === 'nova' ? 'à tarefa nova' : 'à tarefa'}`}</button>
+      {quais !== 'escolher' && integradas.length > 0 && (confirmarDesligar ? (
         <div className="o3d-desligar" role="alert">
-          <p className="sub" style={{ margin: 0 }}>Desligar {integradas.length === 1 ? 'a peça integrada' : `as ${integradas.length} peças integradas`} {etapa === 'todas' ? `do ${nomeAndar}` : 'desta etapa'} de todas as tarefas do cronograma? As tarefas continuam no cronograma; o que foi marcado nas peças (execução, medição) também fica.</p>
-          <button className="btn perigo largo" disabled={salvando} onClick={desligar}>{salvando ? 'Desligando…' : `Sim, desligar ${integradas.length} ${integradas.length === 1 ? 'peça' : 'peças'}`}</button>
+          <p className="sub" style={{ margin: 0 }}>Desligar {integradas.length === 1 ? 'a peça ligada' : `as ${integradas.length} peças ligadas`} de todas as tarefas do cronograma? As tarefas continuam; o que foi marcado nas peças (execução, medição) também fica.</p>
+          <button className="btn perigo largo" disabled={salvando} onClick={async () => { setSalvando(true); await carga.desligarPecas(integradas.map((e) => e.guid)); setSalvando(false); setConfirmarDesligar(false) }}>{salvando ? 'Desligando…' : `Sim, desligar ${integradas.length} ${integradas.length === 1 ? 'peça' : 'peças'}`}</button>
           <button className="link" onClick={() => setConfirmarDesligar(false)}>Cancelar</button>
         </div>
       ) : (
-        <button className="btn leve largo" style={{ marginTop: 8 }} disabled={salvando} onClick={() => setConfirmarDesligar(true)}>Desligar do cronograma ({integradas.length} {integradas.length === 1 ? 'peça integrada' : 'peças integradas'} {etapa === 'todas' ? `no ${nomeAndar}` : 'nesta etapa'})</button>
+        <button className="btn leve largo" style={{ marginTop: 8 }} disabled={salvando} onClick={() => setConfirmarDesligar(true)}>Desligar do cronograma ({integradas.length} {integradas.length === 1 ? 'peça ligada' : 'peças ligadas'})</button>
       ))}
     </div>
   )

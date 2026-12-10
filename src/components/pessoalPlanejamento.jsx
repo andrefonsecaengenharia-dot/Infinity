@@ -83,6 +83,9 @@ export function AbaPlanejamento({ inicioFixo = null, pecas, funcionarios, volume
       {inicioFixo
         ? <p className="sub" style={{ margin: '6px 0 0' }}>Início do serviço: <b>{inicioFixo.split('-').reverse().join('/')}</b> (o da concretagem)</p>
         : <label className="gv-campo" style={{ maxWidth: 200, marginTop: 6 }}>Início previsto<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>}
+      {/* marcar todos os colaboradores de uma vez (pedido do dono, 10/12) */}
+      <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={funcionarios.length > 0 && funcionarios.every((f) => marcados.has(f.id))}
+        onChange={(e) => setMarcados(new Set(e.target.checked ? funcionarios.map((f) => f.id) : []))} /><b>Todos os colaboradores ({funcionarios.length})</b></label>
       {porFuncao(funcionarios).map((g) => (
         <fieldset key={g.funcao} className="mdo-funcao">
           <legend>{g.funcao}</legend>

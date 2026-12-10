@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
   usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
@@ -262,6 +262,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [andar, setAndar] = useState('') // vista por andar: '' = prédio inteiro
   const [modoSel, setModoSel] = useState(false) // seleção de várias peças: cada toque põe ou tira
   const [concAcomp, setConcAcomp] = useState(null) // concretagem escolhida pela etapa no Acompanhamento (pedido do dono, 10/12)
+  const fecharAcomp = useCallback(() => setConcAcomp(null), [])
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
   const [datasVistas, setDatasVistas] = useState([]) // datas de concretagem marcadas: o 3D mostra só essas peças, uma cor por data
   const [andaresRel, setAndaresRel] = useState([]) // andares marcados no recorte do relatório de concreto
@@ -892,9 +893,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             {(() => {
               const comConc = etapasPlano.map((e) => ({ e, c: concDia.find((c) => c.id === e.concretagemId) })).filter((x) => x.c)
               const vista = concDia.find((c) => c.id === concAcomp)
-              if (vista) return <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} fechar={() => setConcAcomp(null)} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
               return (
                 <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+                  {/* tocar abre uma janela com os dados para preencher (caminhões, CPs, volume lançado) */}
+                  {vista && <Folha titulo={`Acompanhamento · concretagem nº ${vista.numero || '—'}`} aoFechar={fecharAcomp}>
+                    <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+                  </Folha>}
                   <b>Etapas de concretagem · {comConc.length}</b>
                   {comConc.length
                     ? <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, display: 'grid', gap: 6 }}>
@@ -1687,6 +1691,8 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
   const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
   const [criando, setCriando] = useState(false)
   const aberta = concDia.find((c) => c.id === abertaId) ?? null
+  const [janela, setJanela] = useState(null) // etapa aberta na janela
+  const fecharJanela = useCallback(() => setJanela(null), [])
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
   const volTotal = concreto.reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0)
@@ -1700,6 +1706,7 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
     return { etapa, conc, aceite, cpsVencidos: conc ? cpsVencidos(conc, hoje) : 0, sit: situacaoDaEtapa(etapa, conc, aceite) }
   })
   const avisos = avisosDoPlano(proc, hoje)
+  const janelaEtapa = proc.find((p) => p.etapa.id === janela) ?? null
   const porFase = Object.fromEntries([...FASES, { id: 'fim' }].map((f) => [f.id, proc.filter((p) => p.sit.fase === f.id).length]))
   return (
     <div style={{ marginTop: 12 }}>
@@ -1800,12 +1807,30 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
       {elemento && divisao && <div className="o3d-caminhao" style={{ marginTop: 8 }}><b>Cortar a peça (juntas de concretagem)</b>{divisao}</div>}
       {/* aviso de cortar, relatório e "Selecionar peças no 3D" saíram do Plano (pedido do dono, 10/12); o relatório segue no Controle tecnológico */}
       <div style={{ marginTop: 16 }} />
-      {proc.map(({ etapa: e, conc, aceite, cpsVencidos: venc, sit }) => <EtapaDoPlano key={e.id} etapa={e} cor={cores[e.id]} guidsSel={guidsSel} volumeDe={volumeDe} classeDe={classeDe} hoje={hoje} carga={carga}
-        concretagem={conc} aceite={aceite} vencidos={venc} sit={sit} abrirConcretagem={abrirConcretagem} verConcretagem={verConcretagem}
-        abrir={conc ? () => { setCriando(false); setAbertaId(conc.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } : null} />)}
-      {nova
+      {/* Etapas (pedido do dono, 10/12): só a lista enxuta, e fora da montagem; tocar abre uma janela com tudo dela */}
+      {!aberta && !criando && proc.length > 0 && (
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
+          {proc.map(({ etapa: e, conc, sit }) => (
+            <li key={e.id}><button className="btn leve" style={{ width: '100%', textAlign: 'left' }} onClick={() => setJanela(e.id)}>
+              <i className="o3d-cor-etapa" style={{ background: cores[e.id] }} />{e.nome}{e.data ? ` · ${formatarData(e.data)}` : ''}{conc ? ` · concretagem nº ${conc.numero || '—'}${conc.finalizada ? ` · ${textoMinutos(duracaoDaConcretagem(conc))}` : ' · em andamento'}` : ''} · {sit.texto}
+            </button></li>
+          ))}
+        </ul>
+      )}
+      {janelaEtapa && (
+        <Folha titulo={`${janelaEtapa.etapa.nome}${janelaEtapa.etapa.data ? ` · ${formatarData(janelaEtapa.etapa.data)}` : ''}`} aoFechar={fecharJanela}>
+          {janelaEtapa.conc && <ConcretagemEmMontagem key={janelaEtapa.conc.id} conc={janelaEtapa.conc} etapa={janelaEtapa.etapa} hoje={hoje} carga={carga}
+            porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
+            planejamento={planejamento} irAcompanhamento={irAcompanhamento} registrosDe={registrosDe} aoFinalizar={() => carga.avisar(`✓ ${janelaEtapa.etapa.nome} finalizada.`)} />}
+          <div style={{ marginTop: 8 }}>
+            <EtapaDoPlano etapa={janelaEtapa.etapa} cor={cores[janelaEtapa.etapa.id]} guidsSel={guidsSel} volumeDe={volumeDe} classeDe={classeDe} hoje={hoje} carga={carga}
+              concretagem={janelaEtapa.conc} aceite={janelaEtapa.aceite} vencidos={janelaEtapa.cpsVencidos} sit={janelaEtapa.sit} abrirConcretagem={abrirConcretagem} verConcretagem={verConcretagem} abrir={null} />
+          </div>
+        </Folha>
+      )}
+      {!aberta && !criando && (nova
         ? <FormEtapa inicial={{ nome: proximoNome(etapas), data: '' }} guidsSel={guidsSel} carga={carga} fechar={() => setNova(false)} />
-        : <button className="btn" style={{ marginTop: 10 }} onClick={() => setNova(true)}>+ Nova etapa{guidsSel.length ? ` com ${guidsSel.length} ${guidsSel.length === 1 ? 'peça' : 'peças'}` : ''}</button>}
+        : <button className="btn" style={{ marginTop: 10 }} onClick={() => setNova(true)}>+ Nova etapa{guidsSel.length ? ` com ${guidsSel.length} ${guidsSel.length === 1 ? 'peça' : 'peças'}` : ''}</button>)}
     </div>
   )
 }

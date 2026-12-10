@@ -1,5 +1,6 @@
 // Peça dividida em partes por porcentagem: volume e propriedades na proporção, 3D pela peça inteira.
 import { readFileSync } from 'node:fs'
+import { lerIfc } from '../src/lib/ifc.js'
 import { origemDasPartes, pctsPelaArea, cortarEm, cortesDoModelo, dividirModelo, envolverDesenho, pctsDoCorte, validarCorte, guidValido, idNoDesenho, lerPartes, parteDoToque, partesIguais, partesNoDesenho, validarDivisao } from '../src/lib/divisaoPecas.js'
 
 let ok = 0
@@ -10,7 +11,7 @@ function conferir(descricao, real, esperado) {
   else console.log(`  ✗ ${descricao}\n     esperado: ${JSON.stringify(esperado)}\n     veio:     ${JSON.stringify(real)}`)
 }
 
-conferir('divisões válidas e inválidas', [validarDivisao([50, 50]), validarDivisao([30, 70]), validarDivisao([33.33, 33.33, 33.34]), Boolean(validarDivisao([100])), Boolean(validarDivisao([50, 40])), Boolean(validarDivisao([0, 100])), Boolean(validarDivisao(Array(10).fill(10)))], [null, null, null, true, true, true, true])
+conferir('divisões válidas e inválidas', [validarDivisao([50, 50]), validarDivisao([30, 70]), validarDivisao([33.33, 33.33, 33.34]), Boolean(validarDivisao([100])), Boolean(validarDivisao([50, 40])), Boolean(validarDivisao([0, 100])), Boolean(validarDivisao(Array(100).fill(1))), validarDivisao(Array(20).fill(5))], [null, null, null, true, true, true, true, null])
 
 conferir('lê as porcentagens digitadas', [lerPartes('30 / 70'), lerPartes('33,3; 66,7'), lerPartes('50% 50%'), lerPartes('a/b').every(Number.isNaN)], [[30, 70], [33.3, 66.7], [50, 50], true])
 conferir('partes iguais somam 100', [partesIguais(2), partesIguais(3), validarDivisao(partesIguais(7))], [[50, 50], [33.33, 33.33, 33.34], null])
@@ -67,6 +68,33 @@ const chamadasC = {}
 const vc = envolverDesenho({ ...falso, pintar: (f) => { chamadasC.pintar = ['#10~p1', '#10~p2', '#11'].map(f) }, selecionar: (id) => { chamadasC.sel = id } }, dc.elementos)
 vc.pintar((id) => id); vc.selecionar('#10~p1')
 conferir('parte cortada vai direto ao 3D, com a sua pintura', [chamadasC.pintar, chamadasC.sel, vc.partes], [['#10~p1', '#10~p2', '#11'], '#10~p1', {}])
+
+// Quantas partes precisar (pedido do dono, 10/12): até 99, e a parte 12 tem GlobalId válido.
+conferir('20 partes iguais e a parte 12 vale', [validarDivisao(partesIguais(20)), guidValido(`${G}~p12`), guidValido(`${G}~p100`), dividirModelo(modelo, { [G]: partesIguais(12) }).elementos.filter((e) => e.parte).length], [null, true, false, 12])
+
+// Volume e área também nas propriedades (Pset) que o Revit exporta, com a unidade lida do IFC.
+const ifcPset = `ISO-10303-21;
+HEADER;ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Obra teste',$,$,$,$,$,$);
+#10=IFCSLAB('0000000000000000000010',$,'L1',$,$,$,$,$,$);
+#40=IFCPROPERTYSINGLEVALUE('Volume',$,IFCVOLUMEMEASURE(12.),$);
+#41=IFCPROPERTYSINGLEVALUE('Área',$,IFCAREAMEASURE(100.),$);
+#42=IFCPROPERTYSINGLEVALUE('Espessura',$,IFCLENGTHMEASURE(0.12),$);
+#43=IFCPROPERTYSINGLEVALUE('fck',$,IFCPRESSUREMEASURE(30.),$);
+#44=IFCPROPERTYSINGLEVALUE('Marca',$,IFCLABEL('L1'),$);
+#45=IFCPROPERTYSET('0000000000000000000045',$,'Dimensões',$,(#40,#41,#42,#43,#44));
+#46=IFCRELDEFINESBYPROPERTIES('0000000000000000000046',$,$,$,(#10),#45);
+ENDSEC;
+END-ISO-10303-21;`
+const mp = lerIfc(ifcPset)
+const pset = (m, id) => Object.fromEntries(m.parametros[id].conjuntos.find((c) => c.nome === 'Dimensões').itens.map((q) => [q.nome, [q.valor, q.unidade]]))
+conferir('Pset lido com a unidade de cada medida', pset(mp, '#10'), { Volume: [12, 'm³'], Área: [100, 'm²'], Espessura: [0.12, 'm'], fck: [30, null], Marca: ['L1', null] })
+conferir('sem Qto, o volume e a área da peça saem do Pset', [mp.elementos[0].volume, mp.elementos[0].area], [12, 100])
+const mpd = dividirModelo(mp, { '0000000000000000000010': [30, 70] })
+conferir('dividida: volume e área do Pset na proporção; espessura, fck e marca iguais', [pset(mpd, '#10~p1'), pset(mpd, '#10~p2').Volume, mpd.elementos.map((e) => [e.volume, e.area])], [{ Volume: [3.6, 'm³'], Área: [30, 'm²'], Espessura: [0.12, 'm'], fck: [30, null], Marca: ['L1', null] }, [8.4, 'm³'], [[3.6, 30], [8.4, 70]]])
+const semUnidade = dividirModelo({ ...modelo, parametros: { '#10': { ...modelo.parametros['#10'], conjuntos: [{ nome: 'Outro', origem: 'propriedades', itens: [{ nome: 'Volume', valor: 10, unidade: null }, { nome: 'Area', valor: 50, unidade: null }, { nome: 'Altura', valor: 3, unidade: null }] }] } } }, { [G]: [40, 60] })
+conferir('propriedade sem unidade: divide pelo nome (volume, área), o resto fica', semUnidade.parametros['#10~p1'].conjuntos[0].itens.map((q) => q.valor), [4, 20, 3])
 
 // Volume pela área cortada: laje em L (quadrado 10×10 sem o canto 5×5 de cima à direita), em planta x × z.
 const quad = (x0, z0, x1, z1) => [x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z0, x1, 0, z1, x0, 0, z1]

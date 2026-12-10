@@ -8,8 +8,8 @@
 // Puras: sem React, sem banco.
 
 const SEP = '~p'
-const GUID = /^[0-9A-Za-z_$]{22}(~p[1-9])?$/
-export const MAX_PARTES = 9
+const GUID = /^[0-9A-Za-z_$]{22}(~p[1-9]\d?)?$/
+export const MAX_PARTES = 99 // pedido do dono (10/12): quantas partes precisar
 
 export const guidValido = (g) => GUID.test(String(g))
 // O id da peça no desenho 3D (a parte "#123~p2" é desenhada pela peça "#123").
@@ -40,7 +40,11 @@ export function partesIguais(n) {
 
 // O que se divide com a peça: volume, área, peso e o comprimento ao longo dela. Espessura, altura,
 // largura e perímetro ficam como estão (metade de uma laje tem a mesma espessura).
-const SE_DIVIDE = (q) => q.unidade === 'm³' || q.unidade === 'm²' || q.unidade === 'kg' || (q.unidade === 'm' && /^(net|gross)?length$|^comprimento/i.test(q.nome))
+// Vale para as quantidades (Qto) e para as propriedades (Pset, ex.: "Volume" e "Área" que o Revit põe em
+// Dimensões): pela unidade lida do IFC ou, sem unidade, pelo nome.
+const SE_DIVIDE = (q) => typeof q.valor === 'number' && (q.unidade === 'm³' || q.unidade === 'm²' || q.unidade === 'kg' ||
+  (q.unidade === 'm' && /^(net|gross)?length$|^comprimento/i.test(q.nome)) ||
+  (!q.unidade && /^(net|gross)?\s*(volume|area|área)$|^(volume|área|area) (líquid|brut)|^(peso|massa|weight|mass)$/i.test(String(q.nome).trim())))
 // Corte (trim): cada parte é uma caixa { x: [de, até], y: [...], z: [...] } de 0 a 1 dentro da caixa da
 // peça no desenho (y = altura). Cortar divide só a caixa onde se clicou, em qualquer direção: dá para
 // recortar a laje em retângulos (pedido do dono, 10/12). O corte antigo { eixo, em } (cortes paralelos
@@ -196,7 +200,7 @@ export function dividirModelo(modelo, divisoes) {
         parametros[id] = {
           ...ficha,
           atributos: [...ficha.atributos.map((a) => (a.nome === 'GlobalId' ? { ...a, valor: `${e.guid}${SEP}${n}` } : a)), { nome: 'Parte', valor: `${n} de ${pcts.length} (${String(pct).replace('.', ',')}% da peça ${e.guid})` }],
-          conjuntos: ficha.conjuntos.map((c) => (c.origem === 'quantidades' ? { ...c, itens: c.itens.map((q) => (SE_DIVIDE(q) ? { ...q, valor: proporcao(q.valor, f) } : q)) } : c)),
+          conjuntos: ficha.conjuntos.map((c) => ({ ...c, itens: c.itens.map((q) => (SE_DIVIDE(q) ? { ...q, valor: proporcao(q.valor, f) } : q)) })),
         }
       }
       return {

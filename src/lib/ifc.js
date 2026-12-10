@@ -52,7 +52,13 @@ export function lerArgumentos(texto) {
     if (c === '#') { const m = /^#\d+/.exec(texto.slice(i)); i += m[0].length; return m[0] }
     if (c === '.') { const fim = texto.indexOf('.', i + 1); const s = texto.slice(i + 1, fim); i = fim + 1; return s }
     const m = /^[A-Z0-9_]+(?=\s*\()/i.exec(texto.slice(i)) // valor tipado: IFCLABEL('x')
-    if (m) { i += m[0].length; pular(); return lista()[0] ?? null }
+    if (m) {
+      i += m[0].length; pular()
+      const v = lista()[0] ?? null
+      // Medida de volume/área/comprimento/massa numa propriedade: guarda o tipo para converter e dividir.
+      const tipo = MEDIDA_TIPADA[m[0].toUpperCase()]
+      return tipo && typeof v === 'number' ? { medida: tipo, v } : v
+    }
     const n = /^[^,)]+/.exec(texto.slice(i))
     i += n[0].length
     const num = Number(n[0].trim())
@@ -74,6 +80,15 @@ export function lerArgumentos(texto) {
   }
   return lista()
 }
+
+// Valor tipado de propriedade (IFCVOLUMEMEASURE(12.5)) que vira { medida, v }: o lerIfc converte para
+// m³/m²/m/kg e mostra a unidade; o resto dos valores tipados continua só o valor.
+const MEDIDA_TIPADA = {
+  IFCVOLUMEMEASURE: { unidade: 'm³', fator: 'VOLUMEUNIT' }, IFCAREAMEASURE: { unidade: 'm²', fator: 'AREAUNIT' },
+  IFCLENGTHMEASURE: { unidade: 'm', fator: 'LENGTHUNIT' }, IFCPOSITIVELENGTHMEASURE: { unidade: 'm', fator: 'LENGTHUNIT' },
+  IFCMASSMEASURE: { unidade: 'kg', fator: 'MASSUNIT' },
+}
+const semMedida = (x) => (x && typeof x === 'object' && 'medida' in x ? x.v : x)
 
 // Todas as quantidades que o IFC pode trazer: a unidade para mostrar na tela, a medida que
 // o orçamento usa (volume, área, comprimento) e a unidade do arquivo que converte o valor.
@@ -132,7 +147,8 @@ export function lerIfc(conteudo) {
     if (u.classe === 'IFCCONVERSIONBASEDUNIT') { // pé, polegada: o fator vem escrito no arquivo
       const medida = ent.get(a[3])
       if (!medida) return null
-      const [valor, base] = args(medida)
+      const [tipado, base] = args(medida)
+      const valor = semMedida(tipado)
       return typeof valor === 'number' ? valor * (fatorDe(base) ?? 1) : null
     }
     return null
@@ -195,11 +211,15 @@ export function lerIfc(conteudo) {
     if (def.classe === 'IFCPROPERTYSET') {
       const itens = (args(def)[4] ?? []).map((p) => ent.get(p)).filter(Boolean).map((p) => {
         const a = args(p)
-        if (p.classe === 'IFCPROPERTYSINGLEVALUE') return { nome: a[0] ?? '', valor: a[2] ?? null, unidade: null }
+        if (p.classe === 'IFCPROPERTYSINGLEVALUE') {
+          const x = a[2] ?? null
+          if (x && typeof x === 'object' && 'medida' in x) return { nome: a[0] ?? '', valor: Math.round(x.v * unidade[x.medida.fator] * 1e6) / 1e6, unidade: x.medida.unidade }
+          return { nome: a[0] ?? '', valor: x, unidade: null }
+        }
         if (p.classe === 'IFCPROPERTYENUMERATEDVALUE') return { nome: a[0] ?? '', valor: (a[2] ?? []).join(', '), unidade: null }
         return null // listas, tabelas e referências: ficam de fora por enquanto
       }).filter(Boolean)
-      return { nome: (args(def)[2] ?? 'Propriedades') + sufixo, origem: 'propriedades', itens }
+      return { nome: (args(def)[2] ?? 'Propriedades') + sufixo, origem: 'propriedades', doTipo: sufixo !== '', itens }
     }
     return null
   }
@@ -239,6 +259,11 @@ export function lerIfc(conteudo) {
   for (const el of elementos.values()) {
     const itens = (parametros[el.id]?.conjuntos ?? []).filter((c) => c.origem === 'quantidades' && !c.doTipo).flatMap((c) => c.itens)
     for (const medida of Object.keys(PRIORIDADE)) el[medida] = escolherQuantidade(itens, medida)
+    // Sem Qto (Revit sem "exportar quantidades"): o "Volume" e a "Área" das propriedades da peça, já em m³/m².
+    const props = (parametros[el.id]?.conjuntos ?? []).filter((c) => c.origem === 'propriedades' && !c.doTipo).flatMap((c) => c.itens)
+    const daProp = (unidade, nome) => props.find((q) => q.unidade === unidade && typeof q.valor === 'number' && nome.test(String(q.nome).trim()))?.valor ?? null
+    el.volume ??= daProp('m³', /^volume$/i)
+    el.area ??= daProp('m²', /^(área|area)$/i)
   }
 
   // Material de cada peça (ou do tipo dela): o nome e as propriedades do material (IFC4
@@ -247,7 +272,7 @@ export function lerIfc(conteudo) {
   for (const e of ent.values()) {
     if (e.classe !== 'IFCMATERIALPROPERTIES') continue
     const [, , props, material] = args(e)
-    const itens = (props ?? []).map((p) => ent.get(p)).filter((p) => p?.classe === 'IFCPROPERTYSINGLEVALUE').map((p) => ({ nome: args(p)[0] ?? '', valor: args(p)[2] ?? null }))
+    const itens = (props ?? []).map((p) => ent.get(p)).filter((p) => p?.classe === 'IFCPROPERTYSINGLEVALUE').map((p) => ({ nome: args(p)[0] ?? '', valor: semMedida(args(p)[2]) ?? null }))
     ;(propsDoMaterial[material] ??= []).push(...itens)
   }
   const materiaisDe = (ref, visto = new Set()) => {

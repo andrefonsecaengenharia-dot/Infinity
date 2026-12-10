@@ -969,6 +969,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               return r
             }}
             verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} nVarios={variosCaminhoes.size} nProntas={data.modelo.elementos.filter((e) => concretoPronto(e.id)).length} irAcompanhamento={() => setAba('acompanhamento')}
+            registrosDe={(g) => mdoPorGuid[g] ?? []}
             garantirConcretagem={garantirConcretagem} criarDoPlano={criarConcretagemDoPlano} limparSel={() => { setSelecionados(new Set()); setModoSel(false) }}
             planejamento={(pecasPlan, inicioFixo = null) => <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} inicioFixo={inicioFixo} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
               registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />} />
@@ -1681,7 +1682,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel }) {
+function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel, registrosDe }) {
   const [nova, setNova] = useState(false)
   const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
   const [criando, setCriando] = useState(false)
@@ -1758,7 +1759,7 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
       })()}
       {aberta && <ConcretagemEmMontagem key={aberta.id} conc={aberta} etapa={etapas.find((e) => e.concretagemId === aberta.id)} numero={aberta.numero} hoje={hoje} carga={carga}
         porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
-        planejamento={planejamento} irAcompanhamento={irAcompanhamento}
+        planejamento={planejamento} irAcompanhamento={irAcompanhamento} registrosDe={registrosDe}
         aoFinalizar={() => { const e = etapas.find((x) => x.concretagemId === aberta.id); carga.avisar(`✓ ${e?.nome ?? 'Etapa'} salva${e?.data ? ` em ${formatarData(e.data)}` : ''}. Para ver tudo, toque em "Abrir" na lista de etapas.`); setAbertaId(null); limparSel() }} />}
       {!aberta && !criando && elemento && (
         <div className="o3d-caminhao" style={{ marginTop: 12 }}>
@@ -2188,11 +2189,15 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
 
 // Concretagem do Plano em montagem (pedido do dono, 10/12): 1 dados, 2 elementos (seleciona no 3D e confirma),
 // 3 equipe de cada elemento, 4 término. Os caminhões vão no Acompanhamento.
-function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, classeDe, nomePav, guidsSel, modoSel, selecionar, limparSel, planejamento, irAcompanhamento, aoFinalizar }) {
+function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, classeDe, nomePav, guidsSel, modoSel, selecionar, limparSel, planejamento, irAcompanhamento, aoFinalizar, registrosDe }) {
   const [erro, setErro] = useState(null)
   const [fora, setFora] = useState([]) // blocos desmarcados na alocação de equipe (começa com todos)
   const els = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean)
   const escolhidos = els.filter((e) => !fora.includes(e.guid))
+  // equipe já alocada em cada bloco (pedido do dono, 10/12): mostra para não alocar duas vezes
+  const equipeNoBloco = (g) => registrosDe(g).filter((r) => r.equipe?.length).map((r) => `${r.servico ?? 'serviço'} (${r.equipe.length})`)
+  const comEquipe = els.filter((e) => equipeNoBloco(e.guid).length)
+  const marcadosComEquipe = escolhidos.filter((e) => equipeNoBloco(e.guid).length)
   const novos = guidsSel.filter((g) => !conc.pecas.includes(g))
   const vol = els.length ? Math.round(els.reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0) * 1000) / 1000 : null
   async function mudar(m, msg) {
@@ -2235,8 +2240,11 @@ function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, 
             <div style={{ marginTop: 6 }}>
               <label className="marcar-linha"><input type="checkbox" checked={escolhidos.length === els.length} onChange={(ev) => setFora(ev.target.checked ? [] : els.map((e) => e.guid))} /><b>Todos os blocos ({els.length})</b></label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
-                {els.map((e) => <label key={e.guid} className="marcar-linha"><input type="checkbox" checked={!fora.includes(e.guid)} onChange={() => setFora(fora.includes(e.guid) ? fora.filter((g) => g !== e.guid) : [...fora, e.guid])} />{nomeDaPeca(e, nomePav)}</label>)}
+                {els.map((e) => { const eq = equipeNoBloco(e.guid); return <label key={e.guid} className="marcar-linha"><input type="checkbox" checked={!fora.includes(e.guid)} onChange={() => setFora(fora.includes(e.guid) ? fora.filter((g) => g !== e.guid) : [...fora, e.guid])} />{nomeDaPeca(e, nomePav)}{eq.length ? <small style={{ color: 'var(--ok)' }}>✓ equipe: {eq.join(' · ')}</small> : <small>sem equipe</small>}</label> })}
               </div>
+              <p className="sub" role="status" style={{ margin: '4px 0 0' }}><b style={comEquipe.length === els.length ? { color: 'var(--ok)' } : undefined}>{comEquipe.length} de {els.length} {els.length === 1 ? 'bloco' : 'blocos'} com equipe alocada</b>
+                {comEquipe.length > 0 && comEquipe.length < els.length && <> · <button className="link" onClick={() => setFora(comEquipe.map((e) => e.guid))}>marcar só os sem equipe</button></>}</p>
+              {marcadosComEquipe.length > 0 && <p className="erro-campo" role="alert" style={{ margin: '4px 0 0' }}>⚠ {marcadosComEquipe.length} dos blocos marcados já {marcadosComEquipe.length === 1 ? 'tem' : 'têm'} equipe: salvar de novo troca a equipe do mesmo serviço (não duplica).</p>}
             </div>
             {escolhidos.length ? planejamento(escolhidos, conc.data) : <small className="sub" style={{ margin: 0 }}>Marque pelo menos um bloco.</small>}
           </>}

@@ -2648,11 +2648,48 @@ function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe }) {
   )
 }
 
+// Desenho do caminhão betoneira (pedido do dono, 10/12): o balão mostra o concreto que ainda resta (fração 0 a 1).
+function DesenhoCaminhao({ resta, cor = 'var(--destaque)' }) {
+  const f = Math.max(0, Math.min(1, resta))
+  return (
+    <svg viewBox="0 0 120 64" width="96" height="51" aria-hidden="true" style={{ flex: 'none' }}>
+      <defs><clipPath id="balao"><ellipse cx="50" cy="28" rx="34" ry="17" transform="rotate(-12 50 28)" /></clipPath></defs>
+      <rect x="8" y="44" width="104" height="5" rx="2" fill="var(--tinta-2)" />
+      <path d="M86 20 h16 l9 13 v13 h-25 z" fill="var(--linha)" stroke="var(--tinta-2)" strokeWidth="1.5" />
+      <path d="M90 23 h10 l6 9 h-16 z" fill="var(--fundo, #08110d)" />
+      <ellipse cx="50" cy="28" rx="34" ry="17" transform="rotate(-12 50 28)" fill="var(--fundo, #08110d)" />
+      <rect x="10" y={45 - 34 * f} width="80" height={34 * f + 2} fill={cor} opacity="0.85" clipPath="url(#balao)" />
+      <ellipse cx="50" cy="28" rx="34" ry="17" transform="rotate(-12 50 28)" fill="none" stroke="var(--tinta-2)" strokeWidth="2" />
+      <path d="M26 22 l46 -8 M24 31 l50 -9" stroke="var(--tinta-2)" strokeWidth="1" opacity="0.5" clipPath="url(#balao)" />
+      <path d="M16 36 l-8 6" stroke="var(--tinta-2)" strokeWidth="3" strokeLinecap="round" />
+      {[24, 44, 98].map((x) => <g key={x}><circle cx={x} cy="52" r="7" fill="var(--fundo, #08110d)" stroke="var(--tinta-2)" strokeWidth="2" /><circle cx={x} cy="52" r="2.5" fill="var(--tinta-2)" /></g>)}
+    </svg>
+  )
+}
+
 function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar, nomeDe, volumeDe }) {
   const ac = aceiteDoCaminhao(k, fck)
   const alertas = alertasDoCaminhao(k, conc.classe)
+  const [aberto, setAberto] = useState(false)
+  const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
+  const resta = k.m3 > 0 ? Math.max(0, Math.round((k.m3 - lancado) * 1000) / 1000) : 0
   return (
     <div className="o3d-caminhao">
+      <button className="o3d-cam-resumo" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
+        <DesenhoCaminhao resta={k.m3 > 0 && !k.descarregado ? resta / k.m3 : 0} />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf}</b><br />
+          <span>Lançado <b>{m3t(lancado)}</b> de {m3t(k.m3)}</span>
+          {' · '}{k.descarregado ? <span>✓ descarregado{perdaDoCaminhao(k, conc) > 0 ? <span style={{ color: 'var(--atrasada, #e5484d)' }}> · perda {m3t(perdaDoCaminhao(k, conc))}</span> : ''}</span>
+            : resta === 0 ? <span style={{ color: 'var(--ok)' }}>✓ zerou</span>
+            : <span>resta <b style={{ color: 'var(--destaque)' }}>{m3t(resta)}</b> para lançar</span>}
+          <span className="o3d-cam-barra" aria-hidden="true"><i style={{ width: `${k.m3 > 0 ? Math.min(100, (lancado / k.m3) * 100) : 0}%` }} /></span>
+        </span>
+        <small className="sub">{aberto ? '▲ fechar' : '▼ informações'}</small>
+      </button>
+      {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
+      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} />
+      {aberto && <>
       <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
         <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs
           {k.descarregado
@@ -2671,10 +2708,9 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar, nomeDe, volumeDe 
         {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe ?? '—'}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
         {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>{k.abatimentos?.length ? <> · abatimento <b>{k.abatimentos.map(fmtNum).join(' / ')} cm</b></> : null}
       </small>
-      {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
-      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} />
       <span className={`o3d-aceite ${ac.situacao}`}>{NOME_ACEITE[ac.situacao]}{ac.mpa != null ? ` · ${fmtNum(ac.mpa)} MPa aos ${ac.idade} dias (fck ${fck})` : ''}</span>
       <TabelaCP caminhao={{ ...k, data: conc.data }} hoje={hoje} carga={carga} />
+      </>}
     </div>
   )
 }

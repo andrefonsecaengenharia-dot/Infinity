@@ -97,6 +97,17 @@ const terceira = base.elementos.filter((e) => e.tipo === 'viga' && e.volume)[1]
 conferir('corte com o mouse: % pela posição e o corte guardado', [(await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.25] })).erro, (await dados.obterDadosDasPecas()).data[terceira.guid].partes, (await dados.obterDadosDasPecas()).data[terceira.guid].corte], [null, [25, 75], { eixo: 'x', em: [0.25] }])
 conferir('o modelo traz o corte nas partes', cortesDoModelo((await dados.obterModeloIfc()).data.elementos).find((c) => c.id === terceira.id)?.partes.length, 2)
 conferir('dividir de novo só por % tira o corte', [(await dados.dividirPeca(terceira.guid, [50, 50])).erro, (await dados.obterDadosDasPecas()).data[terceira.guid].corte], [null, undefined])
+// Dividir de novo não pode desligar as partes do cronograma (antes a 2ª divisão gravava [] em todas).
+await dados.importarProject(readFileSync(new URL('../public/exemplo-cronograma.xml', import.meta.url), 'utf8'), 'exemplo-cronograma.xml')
+const quarta = base.elementos.filter((e) => e.tipo === 'viga' && e.volume)[2]
+await dados.cortarPeca(quarta.guid, { eixo: 'x', em: [0.3] })
+await dados.cortarPeca(quarta.guid, { eixo: 'x', em: [0.3, 0.6] })
+const ligPartes = (await dados.obterProject()).data.pecas
+conferir('cortar 2 vezes: partes sem ligação própria continuam sem (vale o nome), nunca []', [1, 2, 3].map((n) => ligPartes[`${quarta.guid}~p${n}`]), [undefined, undefined, undefined])
+const tarefa = (await dados.obterProject()).data.projeto.tarefas.find((t) => !t.resumo)
+await dados.ligarPecas([{ guid: `${quarta.guid}~p1`, uids: [tarefa.uid] }])
+await dados.cortarPeca(quarta.guid, { eixo: 'x', em: [0.3, 0.6, 0.8] })
+conferir('cortar de novo leva a ligação feita numa parte para todas as partes novas', await Promise.all([1, 4].map(async (n) => (await dados.obterProject()).data.pecas[`${quarta.guid}~p${n}`])), [[tarefa.uid], [tarefa.uid]])
 conferir('corte inválido volta com o motivo', (await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.999] })).erro, 'Corte muito perto da ponta da peça ou de outro corte.')
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
 conferir('a equipe de campo não divide', (await dados.dividirPeca(outra.guid, [50, 50])).erro, 'Só o engenheiro edita os dados das peças.')

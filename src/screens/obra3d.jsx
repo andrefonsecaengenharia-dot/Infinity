@@ -555,9 +555,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (!vizBase.current) return
     if (!cortando) { vizBase.current.modoCortar(null); return }
     const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em }) => {
+      // Um corte por vez: sai do modo de corte já no clique (outro clique enquanto salva cortava por cima do anterior).
+      vizBase.current?.modoCortar(null); setCortando(null)
       const corte = cortarEm(data.pecasApp?.[cortando.guid]?.corte ?? null, e, em)
       const r = await carga.cortar(cortando.guid, corte, vizBase.current?.pctsDoCorte(cortando.id, corte.eixo, corte.em) ?? null)
-      if (!r.erro) { setCortando(null); setSel({ id: `${cortando.id}~p1`, info: sel?.info ?? null }) }
+      if (!r.erro) setSel({ id: `${cortando.id}~p1`, info: sel?.info ?? null })
     })
     if (eixo && eixo !== cortando.eixo) setCortando({ ...cortando, eixo })
   }, [cortando, estado, data])

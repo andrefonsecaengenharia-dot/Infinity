@@ -1575,7 +1575,10 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
   // Ligações: as das partes (ou da peça inteira) passam para a nova forma da peça.
   const herdar = (mapa) => {
     if (!mapa) return false
-    const antes = atual ? [...new Set(partesAntes.flatMap((g) => mapa[g] ?? []))] : mapa[guid]
+    // Dividir de novo: junta as ligações das partes; se nenhuma parte tinha ligação própria, fica sem (a ligação
+    // pelo nome continua valendo). Antes virava [] e [] desliga: a 2ª divisão tirava as partes do cronograma.
+    const comLigacao = atual ? partesAntes.filter((g) => mapa[g] != null) : []
+    const antes = atual ? (comLigacao.length ? [...new Set(comLigacao.flatMap((g) => mapa[g]))] : null) : mapa[guid]
     for (const g of partesAntes) delete mapa[g]
     if (antes == null) return false
     if (pcts) { for (const g of partesNovas) mapa[g] = [...antes]; delete mapa[guid] } else mapa[guid] = antes

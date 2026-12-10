@@ -91,8 +91,9 @@ export function Obra3D({ goto }) {
     ajustar: async (uid, ajuste) => { const r = await ajustarLigacao(uid, ajuste); if (r.erro) return avisar(r.erro); recarregar() },
     ligarPeca: async (guid, uids, aviso) => { const r = await ligarPeca(guid, uids); if (r.erro) return avisar(r.erro); if (aviso) avisar(aviso); recarregar() },
     // Várias peças numa tarefa de uma vez (Integração começando pela peça): um recarregamento só.
-    ligarPecasATarefa: async (pecasAtuais, uid, nome) => {
-      const r = await ligarPecas(pecasAtuais.map(({ guid, atuais }) => ({ guid, uids: [...new Set([...atuais, uid])] })))
+    ligarPecasATarefa: async (pecasAtuais, uid, nome) => { // uid: uma tarefa ou várias (lista)
+      const novos = [uid].flat()
+      const r = await ligarPecas(pecasAtuais.map(({ guid, atuais }) => ({ guid, uids: [...new Set([...atuais, ...novos])] })))
       if (r.erro) { avisar(r.erro); recarregar(); return r }
       avisar(`✓ ${pecasAtuais.length} ${pecasAtuais.length === 1 ? 'peça integrada' : 'peças integradas'} ao cronograma em "${nome}": no 3D ficam azuis`)
       recarregar()
@@ -1365,7 +1366,7 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
   const [quais, setQuais] = useState(elemento ? 'peca' : 'etapa')
   const [etapa, setEtapa] = useState((etapas.find((x) => x.id !== 'todas') ?? etapas[0])?.id ?? '')
   const [modo, setModo] = useState(tarefas.length ? 'existente' : 'nova')
-  const [uid, setUid] = useState('')
+  const [uids, setUids] = useState([]) // várias tarefas de uma vez (pedido do dono, 10/12)
   const [filtro, setFiltro] = useState('')
   const [inicio, setInicio] = useState(hoje)
   const [fim, setFim] = useState(somarDias(hoje, 13))
@@ -1381,16 +1382,19 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
   if (!elemento && !andar) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D ou escolha o <b>Andar</b> em cima do 3D.</p>
   const integradas = alvo.filter((e) => tarefasDaPeca(ligacoes, e.id).length > 0)
   const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
-  const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || x.uid === uid) : tarefas
+  const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || uids.includes(x.uid)) : tarefas
+  const jaEmTodas = new Set(alvo.length ? tarefasDaPeca(ligacoes, alvo[0].id).filter((u) => alvo.every((e) => tarefasDaPeca(ligacoes, e.id).includes(u))) : [])
+  const nomes = uids.map((u) => nomeTarefa[u] ?? u).join(', ')
   async function ligar() {
     setErro(null)
-    if (modo === 'existente' && !uid) return setErro('Escolha a tarefa do cronograma.')
+    if (modo === 'existente' && !uids.length) return setErro('Marque pelo menos uma tarefa do cronograma.')
+    if (modo === 'existente' && quais === 'escolher' && uids.length > 1) return setErro('Para escolher as peças no 3D, marque uma tarefa só.')
     if (modo === 'nova') { const e = validarExecucaoPeca({ inicio, fim }); if (e) return setErro(e === 'Escolha a data de início.' ? e : 'O término não pode ser antes do início.') }
     if (quais !== 'escolher' && !alvo.length) return setErro('Nenhuma peça para ligar.')
     setSalvando(true)
     if (modo === 'existente') {
-      if (quais === 'escolher') escolherPecas(uid)
-      else await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uid, nomeTarefa[uid] ?? '')
+      if (quais === 'escolher') escolherPecas(uids[0])
+      else { const r = await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uids, nomes); if (!r?.erro) setUids([]) }
     } else {
       const r = await carga.agendar(quais === 'escolher' ? [] : alvo.map((x) => x.guid), { grupo: nomeAndar, nome: nomeNovo, inicio, fim })
       if (quais === 'escolher' && r?.data?.uid) escolherPecas(r.data.uid)
@@ -1423,12 +1427,15 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
       {modo === 'existente' ? (
         <>
           {tarefas.length > 8 && <label className="gv-campo" style={{ marginTop: 8 }}>Buscar tarefa<input type="search" value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="parte do nome" /></label>}
-          <label className="gv-campo" style={{ marginTop: 8 }}>Tarefa do cronograma
-            <select value={uid} onChange={(e) => setUid(e.target.value)} aria-invalid={Boolean(erro)}>
-              <option value="">Escolha a tarefa…</option>
-              {visiveis.map((x) => <option key={x.uid} value={x.uid}>{nomeTarefa[x.uid] ?? x.nome} ({formatarData(x.inicio)} a {formatarData(x.fim)})</option>)}
-            </select>
-          </label>
+          <p className="sub" style={{ margin: '8px 0 2px' }}>Marque uma ou várias tarefas{uids.length ? ` · ${uids.length} ${uids.length === 1 ? 'marcada' : 'marcadas'}` : ''}:</p>
+          <div role="group" aria-label="Tarefas do cronograma" style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid var(--borda, #2a3a32)', borderRadius: 8, padding: '4px 8px' }}>
+            {visiveis.map((x) => {
+              const ja = jaEmTodas.has(x.uid)
+              return <label key={x.uid} className="marcar-linha"><input type="checkbox" disabled={ja} checked={ja || uids.includes(x.uid)} onChange={() => setUids(uids.includes(x.uid) ? uids.filter((u) => u !== x.uid) : [...uids, x.uid])} />
+                {nomeTarefa[x.uid] ?? x.nome} <small>{formatarData(x.inicio)} a {formatarData(x.fim)}{ja ? ' · já ligada' : ''}</small></label>
+            })}
+            {!visiveis.length && <small className="sub">Nenhuma tarefa com esse nome.</small>}
+          </div>
         </>
       ) : (
         <>
@@ -1440,7 +1447,7 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
         </>
       )}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando} onClick={ligar}>{salvando ? 'Salvando…' : quais === 'escolher' ? 'Escolher as peças no 3D' : `Ligar ${alvo.length === 1 ? 'a peça' : `as ${alvo.length} peças`} ${modo === 'nova' ? 'à tarefa nova' : 'à tarefa'}`}</button>
+      <button className="btn largo" style={{ marginTop: 8 }} disabled={salvando} onClick={ligar}>{salvando ? 'Salvando…' : quais === 'escolher' ? 'Escolher as peças no 3D' : `Ligar ${alvo.length === 1 ? 'a peça' : `as ${alvo.length} peças`} ${modo === 'nova' ? 'à tarefa nova' : uids.length > 1 ? `às ${uids.length} tarefas` : 'à tarefa'}`}</button>
       {quais !== 'escolher' && integradas.length > 0 && (confirmarDesligar ? (
         <div className="o3d-desligar" role="alert">
           <p className="sub" style={{ margin: 0 }}>Desligar {integradas.length === 1 ? 'a peça ligada' : `as ${integradas.length} peças ligadas`} de todas as tarefas do cronograma? As tarefas continuam; o que foi marcado nas peças (execução, medição) também fica.</p>

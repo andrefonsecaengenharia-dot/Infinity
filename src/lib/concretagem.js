@@ -48,7 +48,9 @@ export function caminhoesDoPedido({ solicitado = null, projeto = null, carga = n
   const v = solicitado > 0 ? solicitado : projeto
   if (!(v > 0) || !(carga > 0)) return null
   const n = Math.ceil(Math.round((v / carga) * 1000) / 1000)
-  return { volume: v, peloSolicitado: solicitado > 0, caminhoes: n, ultimo: r3x(v - (n - 1) * carga) } // ultimo: m³ do último caminhão
+  const ultimo = r3x(v - (n - 1) * carga) // o último leva o volume quebrado (pedido do dono, 10/12)
+  const cargas = [...Array(n - 1).fill(carga), ultimo] // m³ de cada caminhão, na ordem de chegada
+  return { volume: v, peloSolicitado: solicitado > 0, caminhoes: n, ultimo, cargas, cheios: cargas.filter((c) => c === carga).length }
 }
 
 // Nº da próxima concretagem da obra: o maior nº já usado + 1 (nº com texto, como "12A", conta pelo número).

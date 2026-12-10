@@ -166,7 +166,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const vol = { L1: 12, V1: 5, P1: 2.05 }
   const comPlano = [...concs, { id: 'p', plano: true, pecas: ['V1'] }, { id: 'c', pecas: ['S1'], caminhoes: [{ id: '4', nf: '4', m3: 3 }] }]
   conferir('zerou: caminhão com todo o volume em peças; com saldo ou sem peça, não', [m.caminhaoZerou(concs[0].caminhoes[0], concs[0]), m.caminhaoZerou({ id: 'x', nf: 'x', m3: 8, distribuicao: [{ guid: 'L1', m3: 5 }] }, concs[0]), m.caminhaoZerou({ id: 'y', nf: 'y', m3: 8 }, { pecas: ['A', 'B'] })], [true, false, false])
-  conferir('nº de caminhões: solicitado ÷ carga, para cima; sem solicitado, o projeto; sem carga, nada', [m.caminhoesDoPedido({ solicitado: 42.5, projeto: 40, carga: 8 }), m.caminhoesDoPedido({ projeto: 16, carga: 8 }), m.caminhoesDoPedido({ projeto: 16 })], [{ volume: 42.5, peloSolicitado: true, caminhoes: 6, ultimo: 2.5 }, { volume: 16, peloSolicitado: false, caminhoes: 2, ultimo: 8 }, null])
+  conferir('nº de caminhões: solicitado ÷ carga, para cima; sem solicitado, o projeto; sem carga, nada', [m.caminhoesDoPedido({ solicitado: 42.5, projeto: 40, carga: 8 }), m.caminhoesDoPedido({ projeto: 16, carga: 8 }), m.caminhoesDoPedido({ projeto: 16 })], [{ volume: 42.5, peloSolicitado: true, caminhoes: 6, ultimo: 2.5, cargas: [8, 8, 8, 8, 8, 2.5], cheios: 5 }, { volume: 16, peloSolicitado: false, caminhoes: 2, ultimo: 8, cargas: [8, 8], cheios: 2 }, null])
   conferir('término previsto antes do início e carga de caminhão absurda são recusados', [m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], terminoPrevisto: '2026-12-09' }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], cargaCaminhao: 50 }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], terminoPrevisto: '2026-12-12', cargaCaminhao: 8 })], ['O término previsto não pode ser antes do início do serviço.', 'Carga de cada caminhão: um número em m³, maior que 0 e até 20 (ex.: 8).', null])
   conferir('saldo enquanto digita: resta, zera e passa; sem nada digitado, nada', [m.saldoDaDigitacao(8, [{ guid: 'a', m3: 3 }, { guid: 'b', m3: 2.5 }]), m.saldoDaDigitacao(8, [{ guid: 'a', m3: 5.4 }, { guid: 'b', m3: 2.6 }]).zerou, m.saldoDaDigitacao(8, [{ guid: 'a', m3: 9 }]).saldo, m.saldoDaDigitacao(8, [])], [{ soma: 5.5, saldo: 2.5, zerou: false }, true, -1, null])
   conferir('fck solicitado fora de 0–150 MPa é recusado', [m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], fckSolicitado: 0 }), m.validarConcretagem({ data: '2026-12-10', classe: 'C30', pecas: ['x'], fckSolicitado: 35 })], ['fck solicitado: um número em MPa, maior que 0 e até 150 (ex.: 30).', null])
@@ -257,6 +257,12 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     m.duracaoDaConcretagem({ data: '2026-12-10', finalizada: '2026-12-10', horaFim: '11:00' }),
   ], [275, 210, 40, null])
   conferir('texto da duração', [m.textoMinutos(275), m.textoMinutos(40), m.textoMinutos(null)], ['4h35', '40 min', '—'])
+}
+
+{
+  const m = await import('../src/lib/concretagem.js')
+  const p = m.caminhoesDoPedido({ solicitado: 25, carga: 8.5 })
+  conferir('25 m³ em caminhões de 8,5: dois cheios e o último quebrado com 8', [p.caminhoes, p.cargas, p.cheios], [3, [8.5, 8.5, 8], 2])
 }
 
 console.log(`${ok}/${tot} — concretagem do dia`)

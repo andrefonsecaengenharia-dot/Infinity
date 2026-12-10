@@ -2171,7 +2171,7 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
         <label className="gv-campo">Carga de cada caminhão (m³)<input inputMode="decimal" value={c.cargaCam} onChange={campo('cargaCam')} placeholder="8" /></label>
       </div>
       <p className="sub" role="status" style={{ margin: '4px 0 0' }}>
-        {nCam ? <><b>{nCam.caminhoes} {nCam.caminhoes === 1 ? 'caminhão' : 'caminhões'}</b> para {m3t(nCam.volume)} ({nCam.peloSolicitado ? 'solicitado' : 'projeto'}){nCam.caminhoes > 1 && nCam.ultimo !== cargaCaminhao ? ` · o último com ${m3t(nCam.ultimo)}` : ''}</>
+        {nCam ? <><b>{nCam.caminhoes} {nCam.caminhoes === 1 ? 'caminhão' : 'caminhões'}</b> para {m3t(nCam.volume)} ({nCam.peloSolicitado ? 'solicitado' : 'projeto'}): {nCam.cheios === nCam.caminhoes ? `todos cheios com ${m3t(cargaCaminhao)}` : nCam.caminhoes === 1 ? `um caminhão com ${m3t(nCam.ultimo)}` : `${nCam.cheios ? `${nCam.cheios} ${nCam.cheios === 1 ? 'cheio' : 'cheios'} com ${m3t(cargaCaminhao)} e ` : ''}o último com ${m3t(nCam.ultimo)} (quebrado)`}<br /><small>{nCam.cargas.map((c, k) => `${k + 1}º ${String(c).replace('.', ',')} m³`).join(' · ')}</small></>
           : 'Informe a carga de cada caminhão para saber quantos caminhões vêm.'}
       </p>
       {conc && lancado !== undefined && <small className="sub" style={{ margin: 0 }}>{conc.caminhoes.length} {conc.caminhoes.length === 1 ? 'caminhão' : 'caminhões'} · lançado nesta peça {m3t(lancado)} de {m3t(projeto)} de projeto</small>}

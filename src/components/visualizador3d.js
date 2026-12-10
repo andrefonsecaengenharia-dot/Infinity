@@ -139,14 +139,22 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   // Montadas na 1ª vez que se pedem: uma linha só para o modelo todo; cada pedaço guarda a faixa dele.
   let grades = null
   let emLinhaDe = () => false // id → a peça fica em grade?
+  // Visual técnico (pedido do dono, 10/12): peça neutra (sem pintura ou pintada de cinza/apagada) vira traço
+  // claro e suave; apagada (transparente) também; peça com cor de destaque (azul, verde, vermelho…) fica cheia.
+  const LINHA_NEUTRA = new THREE.Color('#C8D6CF')
+  const hslTmp = {}
   function corNasGrades(id) {
     const p = pecas.get(id)
     if (!grades || !p?.partes) return
     const c = grades.cor.array
     for (const parte of p.partes) {
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
-      const alfa = !p.linha || !p.visivel || p.cortada || opacidade <= 0.02 ? 0 : opacidade < SOLIDO_A_PARTIR ? 0.3 : 1
-      const cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
+      let cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
+      const neutra = id !== selecionado && (!p.estilo || opacidade < SOLIDO_A_PARTIR || cor.getHSL(hslTmp).s < 0.2) // apagada é contexto
+      if (neutra) cor = LINHA_NEUTRA
+      const alfa = !p.linha || !p.visivel || p.cortada || opacidade <= 0.02 ? 0
+        : neutra ? (opacidade < 0.2 ? 0.16 : 0.3)
+        : 1
       for (let i = parte.grade[0] * 4; i < parte.grade[1] * 4; i += 4) { c[i] = cor.r; c[i + 1] = cor.g; c[i + 2] = cor.b; c[i + 3] = alfa }
     }
     grades.cor.needsUpdate = true
@@ -173,7 +181,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     const cor = new THREE.BufferAttribute(new Float32Array(total * 4), 4)
     g.setAttribute('color', cor)
-    const linhas = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true }))
+    const linhas = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }))
     linhas.frustumCulled = false
     linhas.raycast = () => {} // o toque continua achando a peça pelas faces (escondidas, mas no lugar)
     cena.add(linhas)

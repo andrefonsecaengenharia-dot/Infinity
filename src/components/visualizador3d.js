@@ -259,6 +259,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   // ids: enquadra só essas peças (a simulação enquadra o prédio, não o terreno todo).
   function enquadrar(ids) {
+    if (caminhar) return desenhar() // caminhando, a câmera é o boneco
     const lista = ids ? ids.filter((id) => pecas.has(id)) : visiveis()
     const caixa = caixaDe(lista.length ? lista : visiveis())
     if (caixa.isEmpty()) return desenhar()
@@ -295,7 +296,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   let aoLaco = null
   let gesto = null // o que o arrasto atual faz: 'ret', 'laco' ou nada (gira)
   function modoLaco(fn) { aoLaco = fn; controles.mouseButtons = fn ? BOTOES_LACO : BOTOES_GIRAR }
-  function modoRetangulo(fn, aMao = false) { aoRetangulo = fn; livre = Boolean(fn && aMao); controles.enabled = !fn; quadro2d.hidden = true; laco2d.style.display = 'none' }
+  function modoRetangulo(fn, aMao = false) { aoRetangulo = fn; livre = Boolean(fn && aMao); controles.enabled = !fn && !caminhar; quadro2d.hidden = true; laco2d.style.display = 'none' }
   // Ponto dentro do polígono (raio para a direita, conta os cruzamentos).
   function dentro(x, y, pol) {
     let d = false
@@ -322,6 +323,13 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     return ids
   }
   desenho.domElement.addEventListener('pointermove', (e) => {
+    if (olhar) { // caminhando: arrastar olha em volta
+      caminhar.yaw -= (e.clientX - olhar[0]) * 0.004
+      caminhar.pitch = Math.max(-1.45, Math.min(1.45, caminhar.pitch - (e.clientY - olhar[1]) * 0.004))
+      olhar = [e.clientX, e.clientY]
+      camera.quaternion.setFromEuler(new THREE.Euler(caminhar.pitch, caminhar.yaw, 0, 'YXZ'))
+      return desenhar()
+    }
     if (!gesto || !inicio) return
     const r = pai.getBoundingClientRect()
     if (gesto === 'laco') {
@@ -336,11 +344,13 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   })
   desenho.domElement.addEventListener('pointerdown', (e) => {
     inicio = [e.clientX, e.clientY]; laco = [[e.clientX, e.clientY]]
-    gesto = aoRetangulo ? (livre ? 'laco' : 'ret') : aoLaco && e.pointerType === 'mouse' && e.button === 0 && !corte && !aoTocarChao ? 'laco' : null
+    olhar = caminhar && !caminhar.esperando ? [e.clientX, e.clientY] : null
+    gesto = caminhar ? null : aoRetangulo ? (livre ? 'laco' : 'ret') : aoLaco && e.pointerType === 'mouse' && e.button === 0 && !corte && !aoTocarChao ? 'laco' : null
   })
   desenho.domElement.addEventListener('pointerup', (e) => {
     const g = gesto
     gesto = null
+    olhar = null
     quadro2d.hidden = true
     laco2d.style.display = 'none'
     if (g && inicio && (g === 'laco' ? laco.length > 3 : Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5)) { // o laço fecha perto de onde começou
@@ -356,6 +366,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z })
       return
     }
+    if (caminhar?.esperando) { // o boneco começa onde se clicou (no piso)
+      const acerto = comFacesDasGrades(() => raio.intersectObjects([solido], false))[0]
+      const ponto = acerto?.point ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
+      if (ponto) comecarACaminhar(ponto)
+      return
+    }
     if (corte) { // ferramenta de corte: o toque corta a peça ali
       const pos = posicaoNoCorte()
       if (pos != null) corte.aoCortar({ eixo: corte.eixo, em: pos.em, ponto: pos.ponto })
@@ -367,6 +383,99 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const id = !acerto ? null : acerto.object.userData.id ?? (acerto.object === solido ? idDaInstancia.s : idDaInstancia.v)[acerto.batchId] ?? null
     aoSelecionar(id, id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null, { somar: e.ctrlKey || e.metaKey || e.shiftKey })
   })
+
+  // ── Caminhar (pedido do dono, 10/12): andar dentro do modelo na altura dos olhos ──
+  // modoCaminhar(true, aoMudar) espera um clique no piso; depois W/A/S/D ou setas andam, arrastar olha,
+  // Shift corre, Q/E (ou PageUp/PageDown) sobem e descem. O boneco segue o piso (degrau até 0,5 m) e
+  // não atravessa parede (portas e vidros passam). modoCaminhar(false) volta à câmera de antes.
+  const OLHOS = 1.6
+  let caminhar = null
+  let olhar = null
+  const teclas = new Set()
+  const MAPA_TECLAS = { KeyW: 'frente', ArrowUp: 'frente', KeyS: 'tras', ArrowDown: 'tras', KeyA: 'esq', ArrowLeft: 'esq', KeyD: 'dir', ArrowRight: 'dir', KeyE: 'sobe', PageUp: 'sobe', KeyQ: 'desce', PageDown: 'desce' }
+  const raioPasso = new THREE.Raycaster()
+  const baixo = new THREE.Vector3(0, -1, 0)
+  function bloqueia(h) { const p = pecas.get(idDaInstancia.s[h.batchId]); return p && !/DOOR|WINDOW|OPENING|SPACE/i.test(p.classe) }
+  function acertoEm(origem, dir, longe) {
+    raioPasso.set(origem, dir); raioPasso.far = longe
+    return raioPasso.intersectObject(solido, false)
+  }
+  function andarUmQuadro(agora) {
+    if (!caminhar || caminhar.esperando) return
+    const dt = Math.min(0.05, (agora - (caminhar.ultimo ?? agora)) / 1000)
+    caminhar.ultimo = agora
+    if (!teclas.size) { caminhar.ultimo = null; caminhar.quadro = 0; return }
+    const vel = (teclas.has('corre') ? 4 : 1.5) * dt
+    const frente = new THREE.Vector3(-Math.sin(caminhar.yaw), 0, -Math.cos(caminhar.yaw))
+    const lado = new THREE.Vector3(-frente.z, 0, frente.x)
+    const mov = new THREE.Vector3()
+    if (teclas.has('frente')) mov.add(frente)
+    if (teclas.has('tras')) mov.sub(frente)
+    if (teclas.has('dir')) mov.add(lado)
+    if (teclas.has('esq')) mov.sub(lado)
+    const pos = camera.position
+    if (mov.lengthSq()) {
+      mov.normalize()
+      const cintura = pos.clone(); cintura.y -= OLHOS * 0.55
+      if (!acertoEm(cintura, mov, vel + 0.3).some(bloqueia)) pos.addScaledVector(mov, vel)
+    }
+    const subir = (teclas.has('sobe') ? 1 : 0) - (teclas.has('desce') ? 1 : 0)
+    if (subir) pos.y += subir * 2 * dt
+    else { // segue o piso: o que estiver abaixo dos pés (até 0,5 m acima deles, um degrau)
+      const joelho = pos.clone(); joelho.y -= OLHOS - 0.5
+      const piso = acertoEm(joelho, baixo, 6)[0]
+      if (piso) pos.y = piso.point.y + OLHOS
+    }
+    desenhar()
+    caminhar.quadro = requestAnimationFrame(andarUmQuadro)
+  }
+  function tecla(nome, apertada) {
+    if (!caminhar || caminhar.esperando || !nome) return
+    if (apertada) teclas.add(nome); else teclas.delete(nome)
+    if (teclas.size && !caminhar.quadro) caminhar.quadro = requestAnimationFrame(andarUmQuadro)
+  }
+  const ehCampo = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+  function aoTeclar(e) {
+    if (!caminhar || ehCampo(document.activeElement)) return
+    if (e.key === 'Escape' && e.type === 'keydown') return caminhar.sair?.()
+    const nome = e.code === 'ShiftLeft' || e.code === 'ShiftRight' ? 'corre' : MAPA_TECLAS[e.code]
+    if (!nome) return
+    e.preventDefault()
+    tecla(nome, e.type === 'keydown')
+  }
+  function comecarACaminhar(ponto) {
+    caminhar.esperando = false
+    const dir = new THREE.Vector3(); camera.getWorldDirection(dir)
+    caminhar.yaw = Math.atan2(-dir.x, -dir.z)
+    caminhar.pitch = 0
+    camera.position.set(ponto.x, ponto.y + OLHOS, ponto.z)
+    camera.near = 0.05; camera.far = Math.max(camera.far, 500)
+    camera.updateProjectionMatrix()
+    camera.quaternion.setFromEuler(new THREE.Euler(0, caminhar.yaw, 0, 'YXZ'))
+    caminhar.aoMudar?.('andando')
+    desenhar()
+  }
+  function modoCaminhar(ligar, aoMudar, sair) {
+    if (ligar && !caminhar) {
+      caminhar = { esperando: true, aoMudar, sair, antes: { pos: camera.position.clone(), alvo: controles.target.clone(), near: camera.near, far: camera.far } }
+      controles.enabled = false
+      window.addEventListener('keydown', aoTeclar)
+      window.addEventListener('keyup', aoTeclar)
+      aoMudar?.('esperando')
+    } else if (!ligar && caminhar) {
+      cancelAnimationFrame(caminhar.quadro)
+      const a = caminhar.antes
+      caminhar = null
+      teclas.clear()
+      window.removeEventListener('keydown', aoTeclar)
+      window.removeEventListener('keyup', aoTeclar)
+      camera.position.copy(a.pos); camera.near = a.near; camera.far = a.far
+      camera.updateProjectionMatrix()
+      controles.enabled = !aoRetangulo
+      controles.target.copy(a.alvo); controles.update()
+      desenhar()
+    }
+  }
 
   // ── Corte (trim): a peça é desenhada recortada em partes, cada uma com a sua cor ──
   // lista: [{ id (peça inteira), eixo: 'x'|'y'|'z', em: [posições 0 a 1], partes: [ids das partes] }]
@@ -655,9 +764,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     pctsDoCorte,
     modoRetangulo,
     modoLaco,
+    modoCaminhar,
+    teclaCaminhar: tecla,
     modoGrades,
     destruir() {
       destruido = true
+      modoCaminhar(false)
       cancelAnimationFrame(quadro)
       observador.disconnect()
       controles.dispose()

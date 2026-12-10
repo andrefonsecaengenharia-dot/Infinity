@@ -287,6 +287,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Camadas do IFC (pedido do dono, 10/12): cada tipo de peça preenchido, em grade ou escondido. tipo → 'grade' | 'oculta'
   const [camadas, setCamadas] = useState({})
   const [verCamadas, setVerCamadas] = useState(false)
+  const [caminhando, setCaminhando] = useState('') // andar dentro do modelo (pedido do dono, 10/12): '' | 'esperando' (clique no piso) | 'andando'
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
   const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
@@ -759,6 +760,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     const ligado = modoSel && retangulo
     viz.current.modoRetangulo(ligado ? (ids) => setSelecionados((s) => new Set([...s, ...ids.filter((id) => porId[id]?.guid)])) : null, retangulo === 'livre')
   }, [modoSel, retangulo, estado, data, porId])
+  useEffect(() => {
+    if (estado !== 'pronto') return
+    vizBase.current?.modoCaminhar(Boolean(caminhando), setCaminhando, () => setCaminhando(''))
+  }, [Boolean(caminhando), estado])
   // Seleção livre direto no mouse (pedido do dono, 10/12): arrastar com o botão esquerdo contorna e seleciona.
   useEffect(() => {
     if (!viz.current || estado !== 'pronto') return
@@ -808,6 +813,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               </select>
             )}
             <button className="o3d-ferr" aria-pressed={verCamadas} aria-expanded={verCamadas} onClick={() => setVerCamadas(!verCamadas)} title="Escolher as camadas do IFC: preenchida, em grade ou escondida">Camadas{Object.keys(camadas).length ? ` · ${Object.keys(camadas).length}` : ''}</button>
+            <button className="o3d-ferr" aria-pressed={Boolean(caminhando)} onClick={() => setCaminhando(caminhando ? '' : 'esperando')} title="Andar dentro do modelo na altura dos olhos">{caminhando ? '✕ Sair do caminhar' : '🚶 Caminhar'}</button>
             <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
@@ -848,7 +854,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         <div className="visor-3d" ref={area}>
           {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
           {estado === 'pronto' && aba === 'simulacao' && instanteSim && <p className="o3d-data-sim" aria-hidden="true">{simModo === 'real' ? 'Executado' : 'Planejado'} · {rotuloDoInstante(instanteSim.t, instanteSim.hora)}</p>}
-          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · aperte a rodinha e arraste para girar · botão direito move</p>}
+          {caminhando === 'esperando' && <p className="o3d-dica o3d-dica-forte">Clique no piso onde o boneco começa a andar</p>}
+          {caminhando === 'andando' && <CaminharNaTela tecla={(nome, apertada) => vizBase.current?.teclaCaminhar(nome, apertada)} />}
+          {estado === 'pronto' && !caminhando && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · aperte a rodinha e arraste para girar · botão direito move</p>}
           {estado === 'pronto' && aba !== 'simulacao' && (infoSel ?? infoPeca) && <p className="o3d-medidas" role="status">{infoSel ?? infoPeca}</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
@@ -1388,6 +1396,23 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
 // escolhida e cada toque no 3D põe ou tira a peça; "todas as peças da etapa" só marcando.
 // Camadas do IFC (pedido do dono, 10/12): por tipo de peça, Preenchida, Grade (só as arestas) ou Oculta.
 // Peça em grade continua respondendo ao toque. camadas: tipo → 'grade' | 'oculta' (sem chave = preenchida).
+// Caminhar (pedido do dono, 10/12): as setas da tela fazem o mesmo que o teclado (para o celular).
+function CaminharNaTela({ tecla }) {
+  const seta = (nome, rotulo, titulo) => (
+    <button type="button" aria-label={titulo} onPointerDown={(e) => { e.preventDefault(); tecla(nome, true) }} onPointerUp={() => tecla(nome, false)} onPointerLeave={() => tecla(nome, false)}>{rotulo}</button>
+  )
+  return (
+    <>
+      <div className="o3d-setas" role="group" aria-label="Andar">
+        <span />{seta('frente', '▲', 'Andar para a frente')}{seta('sobe', '⇡', 'Subir')}
+        {seta('esq', '◀', 'Andar para a esquerda')}{seta('tras', '▼', 'Andar para trás')}{seta('dir', '▶', 'Andar para a direita')}
+        <span /><span />{seta('desce', '⇣', 'Descer')}
+      </div>
+      <p className="o3d-dica">W A S D ou setas andam · arraste para olhar · Shift corre · Q / E descem e sobem · Esc sai</p>
+    </>
+  )
+}
+
 const MODOS_CAMADA = [['', 'Preenchida'], ['grade', 'Grade'], ['oculta', 'Oculta']]
 function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
   const conta = {}

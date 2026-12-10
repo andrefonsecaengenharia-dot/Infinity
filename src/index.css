@@ -545,6 +545,10 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d .o3d-andar .campo-select { min-height: 40px; font-size: 14px; border-width: 1px; border-color: var(--linha); }
 .o3d > div > .o3d-barra .campo-select { min-height: 40px; font-size: 14px; border-width: 1px; border-color: var(--linha); }
 .o3d .visor-3d { height: calc(100vh - 170px); box-shadow: none; border-color: var(--linha); }
+.o3d-dica-forte { color: var(--destaque); background: rgba(0, 0, 0, .7); font-weight: 600; }
+.o3d-setas { position: absolute; right: 14px; bottom: 52px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
+.o3d-setas button { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--linha); background: rgba(0, 0, 0, .55); color: var(--tinta); font-size: 18px; touch-action: none; user-select: none; }
+.o3d-setas button:active { border-color: var(--destaque); color: var(--destaque); }
 .o3d-dica { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: var(--tinta-2); font-size: 13px; pointer-events: none; white-space: nowrap; }
 .o3d-sel { min-height: 40px; font-size: 14px; }
 .o3d-sel .link { min-height: 36px; }

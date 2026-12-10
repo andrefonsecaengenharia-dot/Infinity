@@ -224,9 +224,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const controles = new OrbitControls(camera, desenho.domElement)
   controles.enableDamping = false
   // Mouse (pedido do dono, 10/12): o botão esquerdo arrastado faz a seleção livre (modoLaco); gira com o
-  // direito e arrasta a vista com o do meio. Sem modoLaco, o esquerdo gira como antes. No toque, um dedo gira.
+  // botão da rodinha apertado (pedido do dono, 10/12) e arrasta a vista com o direito; girar a rodinha aproxima.
+  // Sem modoLaco, o esquerdo gira como antes. No toque, um dedo gira.
   const BOTOES_GIRAR = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
-  const BOTOES_LACO = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+  const BOTOES_LACO = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }
 
   let pendente = false
   let destruido = false // depois de destruir, um quadro já agendado não pode desenhar (os blocos já foram liberados)

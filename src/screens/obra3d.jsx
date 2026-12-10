@@ -848,7 +848,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         <div className="visor-3d" ref={area}>
           {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
           {estado === 'pronto' && aba === 'simulacao' && instanteSim && <p className="o3d-data-sim" aria-hidden="true">{simModo === 'real' ? 'Executado' : 'Planejado'} · {rotuloDoInstante(instanteSim.t, instanteSim.hora)}</p>}
-          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · botão direito gira · o do meio move</p>}
+          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · aperte a rodinha e arraste para girar · botão direito move</p>}
           {estado === 'pronto' && aba !== 'simulacao' && (infoSel ?? infoPeca) && <p className="o3d-medidas" role="status">{infoSel ?? infoPeca}</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>

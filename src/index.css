@@ -546,6 +546,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d > div > .o3d-barra .campo-select { min-height: 40px; font-size: 14px; border-width: 1px; border-color: var(--linha); }
 .o3d .visor-3d { height: calc(100vh - 170px); box-shadow: none; border-color: var(--linha); }
 .o3d-dica-forte { color: var(--destaque); background: rgba(0, 0, 0, .7); font-weight: 600; }
+.o3d-lancar { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--destaque); border-radius: 6px; }
 .o3d-cam-resumo { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 0; text-align: left; background: none; border: 0; color: var(--tinta); cursor: pointer; }
 .o3d-cam-resumo:hover svg ellipse { stroke: var(--destaque); }
 .o3d-cam-barra { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: var(--linha); overflow: hidden; }

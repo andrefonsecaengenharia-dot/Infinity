@@ -934,7 +934,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 <div className="o3d-caminhao" style={{ marginTop: 8 }}>
                   {/* tocar abre uma janela com os dados para preencher (caminhões, CPs, volume lançado) */}
                   {vista && <Folha titulo={`Acompanhamento · concretagem nº ${vista.numero || '—'}`} aoFechar={fecharAcomp}>
-                    <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+                    <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} />
                   </Folha>}
                   <b>Etapas de concretagem · {comConc.length}</b>
                   {comConc.length
@@ -968,7 +968,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                   fechar={() => setNovoCamGuid(null)} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />}
                 <details style={{ marginTop: 8 }}>
                   <summary>Ver a concretagem toda (caminhões, corpos de prova, volume lançado)</summary>
-                  <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} />
+                  <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} />
                 </details>
               </>
             })()}
@@ -2544,7 +2544,7 @@ function FormConcretagem({ inicial = null, guidsSel, selecionar, modoSel, porGui
   )
 }
 
-function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio }) {
+function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio, guidAtual }) {
   const [editando, setEditando] = useState(conc.caminhoes.length === 0 ? 'novo' : null) // 'novo' | 'dados' | id do caminhão
   const [proximo, setProximo] = useState(0)
   const r = resumoDaConcretagem(conc, volumeDe)
@@ -2595,7 +2595,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
       {vista === 'caminhoes' && <>
       {lista.map((k, i) => editando === k.id
         ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
-        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} />)}
+        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />)}
       {editando === 'novo'
         ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditando('novo')}>+ Caminhão</button>}
@@ -2607,11 +2607,12 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
 
 // Lançar nos blocos (pedido do dono, 10/12): depois de criar o caminhão, o volume dele vai sendo lançado bloco a
 // bloco até esgotar; o mesmo bloco pode receber de vários caminhões (cada bloco mostra quanto já tem e quanto falta).
-function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe }) {
+// Desde 10/12 (pedido do dono) fica sempre à vista no cartão: volume lançado + Lançar, no elemento tocado no 3D.
+function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe, guidAtual }) {
   const saldo = saldoParaLancar(k, conc)
   const linhas = volumesPorElemento(conc, volumeDe).linhas
   const ordem = [...linhas].sort((a, b) => ((b.falta ?? 0) > 0) - ((a.falta ?? 0) > 0)) // os que ainda faltam primeiro
-  const [guid, setGuid] = useState(() => (ordem.find((l) => (l.falta ?? 1) > 0) ?? ordem[0])?.guid ?? '')
+  const [guid, setGuid] = useState(() => (linhas.some((l) => l.guid === guidAtual) ? guidAtual : (ordem.find((l) => (l.falta ?? 1) > 0) ?? ordem[0])?.guid ?? ''))
   const [m3, setM3] = useState('')
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
@@ -2622,32 +2623,31 @@ function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe }) {
   const digitado = m3.trim() ? lerNumero(m3) : sugerido
   async function lancar() {
     if (!guid) return setErro('Escolha o bloco.')
-    if (!(digitado > 0)) return setErro('Informe os m³ lançados neste bloco.')
+    if (!(digitado > 0)) return setErro('Informe o volume lançado.')
     if (digitado > saldo + 0.0005) return setErro(`O caminhão só tem ${m3t(saldo)} para lançar.`)
     setSalvando(true)
     const r = await carga.usarCaminhao(conc.id, k.id, guid, somarNoBloco(k, conc, guid, digitado))
     setSalvando(false)
     if (r.erro) return setErro(r.erro)
     setErro(null); setM3('')
-    const prox = ordem.find((l) => l.guid !== guid && (l.falta ?? 1) > 0)
+    const prox = guid !== guidAtual && ordem.find((l) => l.guid !== guid && (l.falta ?? 1) > 0)
     if (prox) setGuid(prox.guid)
   }
   return (
     <div style={{ margin: '6px 0' }}>
       {doCaminhao.length > 0 && <small className="sub" style={{ display: 'block' }}>Nos blocos: {doCaminhao.map((d) => `${nomeDe(d.guid)} ${m3t(d.m3)}`).join(' · ')}</small>}
       {saldo > 0 && (
-        <details open={!doCaminhao.length}>
-          <summary><b>Lançar nos blocos</b> · resta {m3t(saldo)} deste caminhão</summary>
-          <div className="o3d-datas" style={{ marginTop: 6 }}>
-            <label className="gv-campo">Bloco<select value={guid} onChange={(e) => { setGuid(e.target.value); setM3('') }}>
+        <div className="o3d-lancar">
+          <div className="o3d-datas">
+            <label className="gv-campo">Volume lançado (m³)<input inputMode="decimal" value={m3} placeholder={String(sugerido).replace('.', ',')} onChange={(e) => setM3(e.target.value)} /></label>
+            <label className="gv-campo">No elemento<select value={guid} onChange={(e) => { setGuid(e.target.value); setM3('') }}>
               {ordem.map((l) => <option key={l.guid} value={l.guid}>{nomeDe(l.guid)} · tem {m3t(l.lancado)}{l.projeto != null ? ` de ${m3t(l.projeto)}${l.falta > 0 ? ` (falta ${m3t(l.falta)})` : ' ✓'}` : ''}</option>)}
             </select></label>
-            <label className="gv-campo">m³ deste caminhão<input inputMode="decimal" value={m3} placeholder={String(sugerido).replace('.', ',')} onChange={(e) => setM3(e.target.value)} /></label>
+            <button className="btn" style={{ alignSelf: 'end' }} disabled={salvando} onClick={lancar}>{salvando ? 'Lançando…' : 'Lançar'}</button>
           </div>
           {digitado > 0 && <AvisoSaldo saldo={Math.round((saldo - digitado) * 1000) / 1000} nf={k.nf} depois />}
           {erro && <p className="erro-campo" role="alert">{erro}</p>}
-          <button className="btn" style={{ marginTop: 6 }} disabled={salvando} onClick={lancar}>{salvando ? 'Lançando…' : 'Lançar no bloco'}</button>
-        </details>
+        </div>
       )}
     </div>
   )
@@ -2672,7 +2672,7 @@ function DesenhoCaminhao({ resta, cor = 'var(--destaque)' }) {
   )
 }
 
-function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe }) {
+function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual }) {
   const alertas = alertasDoCaminhao(k, conc.classe)
   const [aberto, setAberto] = useState(false)
   const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
@@ -2692,7 +2692,7 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe }) {
         <small className="sub">{aberto ? '▲ fechar' : '▼ informações'}</small>
       </button>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
-      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} />
+      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />
       {aberto && <>
       <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
         <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs

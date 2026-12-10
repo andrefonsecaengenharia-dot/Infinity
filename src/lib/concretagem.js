@@ -224,6 +224,11 @@ export function pecasComLancamentoConcluido(concs, volumeDe = () => null) {
 // classe digitada, classe da concretagem e classe acrescentada no caminhão.
 // pecas: [{ guid, nome, volumeIfc, volumeDigitado, classeIfc, classeDigitada }]. Volume diverge acima de TOLERANCIA_IFC.
 export const TOLERANCIA_IFC = 0.03
+// Elemento com mais concreto que o projeto (pedido do dono, 10/12): m³ acima do projeto, só passada a folga de 3%; senão 0.
+export function passouDoProjeto(lancado, projeto) {
+  if (!(projeto > 0) || !(lancado > projeto * (1 + TOLERANCIA_IFC))) return 0
+  return r3x(lancado - projeto)
+}
 const fmt = (n) => (Math.round(n * 1000) / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const difVol = (a, b) => a != null && b > 0 && Math.abs(a - b) / b > TOLERANCIA_IFC
 export function divergenciasComIfc(conc, pecas) {

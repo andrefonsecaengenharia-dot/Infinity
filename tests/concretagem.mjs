@@ -272,6 +272,8 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     m.caminhoesParaLancar(concsE).map((x) => [x.nf, x.saldo]), [['1', 5], ['5', 8]])
   conferir('caminhões no elemento: os que já lançaram nele, com o m³ e o que resta',
     m.caminhoesNoElemento(concsE, 'A').map((x) => [x.nf, x.noElemento, x.saldo]), [['1', 3, 5]])
+  conferir('passou do projeto: 0,7 em 0,375 passa 0,325; dentro dos 3% não; sem projeto não',
+    [m.passouDoProjeto(0.7, 0.375), m.passouDoProjeto(0.385, 0.375), m.passouDoProjeto(1, null)], [0.325, 0, 0])
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }
 

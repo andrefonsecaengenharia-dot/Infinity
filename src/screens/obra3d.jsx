@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -2737,6 +2737,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
   const disponiveis = caminhoesParaLancar(concs, concDoElemento?.id ?? null)
   const lancado = Math.round(noElemento.reduce((s, c) => s + c.noElemento, 0) * 1000) / 1000
   const falta = projeto != null ? Math.max(0, Math.round((projeto - lancado) * 1000) / 1000) : null
+  const passou = passouDoProjeto(lancado, projeto)
   const [abrir, setAbrir] = useState(!noElemento.length)
   const [camId, setCamId] = useState('')
   const [m3, setM3] = useState('')
@@ -2763,7 +2764,8 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
       <b>Concreto neste elemento</b>
-      <p className="sub" style={{ margin: '2px 0 4px' }}>Lançado <b>{m3t(lancado)}</b>{projeto != null ? <> de {m3t(projeto)} de projeto{falta > 0 ? <> · falta <b>{m3t(falta)}</b></> : ' · ✓ completo'}</> : ''}</p>
+      <p className="sub" style={{ margin: '2px 0 4px' }}>Lançado <b>{m3t(lancado)}</b>{projeto != null ? <> de {m3t(projeto)} de projeto{falta > 0 ? <> · falta <b>{m3t(falta)}</b></> : passou > 0 ? '' : ' · ✓ completo'}</> : ''}</p>
+      {passou > 0 && <p className="erro-campo" role="alert" style={{ margin: '4px 0' }}>⚠ Passou do projeto: {m3t(passou)} a mais ({Math.round((passou / projeto) * 100)}%). Confira o volume lançado ou o projeto.</p>}
       {projeto > 0 && <span className="o3d-cam-barra" aria-hidden="true"><i style={{ width: `${Math.min(100, (lancado / projeto) * 100)}%` }} /></span>}
       {zerou && (
         <p role="alert" style={{ margin: '8px 0 0', padding: '8px 10px', border: '1px solid var(--laranja, #FF8A1F)', borderRadius: 6, color: 'var(--laranja, #FF8A1F)' }}>
@@ -2793,6 +2795,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
               </div>
             )}
             {fica != null && <AvisoSaldo saldo={fica} nf={cam.nf} depois />}
+            {digitado > 0 && passouDoProjeto(lancado + digitado, projeto) > passou && <p className="erro-campo" style={{ margin: '4px 0' }}>⚠ Com este lançamento o elemento fica {m3t(passouDoProjeto(lancado + digitado, projeto))} acima do projeto.</p>}
             {erro && <p className="erro-campo" role="alert">{erro}</p>}
             <span className="gv-barra" style={{ margin: '6px 0 0' }}>
               <button className="btn" disabled={salvando} onClick={lancar}>{salvando ? 'Lançando…' : 'Lançar neste elemento'}</button>

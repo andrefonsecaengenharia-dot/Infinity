@@ -24,14 +24,28 @@ export const fckDaClasse = (classe) => (classe ? Number(String(classe).slice(1))
 // Uma concretagem é a que tem peças (os caminhões antigos, um por peça, têm `guid`).
 export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // a etapa do plano também tem peças
 
-export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null }) {
+// terminoPrevisto (pedido do dono, 10/12): dia previsto para acabar o serviço; não vem antes de `data` (início do serviço).
+// cargaCaminhao: quantos m³ cada caminhão traz (o engenheiro informa); com ela, o nº de caminhões (`caminhoesDoPedido`).
+export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null, terminoPrevisto = null, cargaCaminhao = null, fckSolicitado = null }) {
+  if (fckSolicitado != null && !(fckSolicitado > 0 && fckSolicitado <= 150)) return 'fck solicitado: um número em MPa, maior que 0 e até 150 (ex.: 30).'
+  if (cargaCaminhao != null && !(cargaCaminhao > 0 && cargaCaminhao <= 20)) return 'Carga de cada caminhão: um número em m³, maior que 0 e até 20 (ex.: 8).'
   if (!DATA.test(data ?? '')) return 'Escolha o dia da concretagem.'
+  if (terminoPrevisto && !DATA.test(terminoPrevisto)) return 'Término previsto inválido.'
+  if (terminoPrevisto && terminoPrevisto < data) return 'O término previsto não pode ser antes do início do serviço.'
   if (horaInicio && !HORA.test(horaInicio)) return 'Hora de início inválida (ex.: 07:00).'
   if (horaFim && !HORA.test(horaFim)) return 'Hora de término inválida (ex.: 12:30).'
   if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
   if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
   if (!Array.isArray(pecas) || !pecas.length) return 'Escolha as peças da concretagem no 3D.'
   return null
+}
+
+// Nº de caminhões (pedido do dono, 10/12): volume solicitado (sem ele, o de projeto) ÷ carga de cada caminhão, para cima.
+export function caminhoesDoPedido({ solicitado = null, projeto = null, carga = null }) {
+  const v = solicitado > 0 ? solicitado : projeto
+  if (!(v > 0) || !(carga > 0)) return null
+  const n = Math.ceil(Math.round((v / carga) * 1000) / 1000)
+  return { volume: v, peloSolicitado: solicitado > 0, caminhoes: n, ultimo: r3x(v - (n - 1) * carga) } // ultimo: m³ do último caminhão
 }
 
 // Nº da próxima concretagem da obra: o maior nº já usado + 1 (nº com texto, como "12A", conta pelo número).
@@ -512,7 +526,7 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
 footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
 <div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>

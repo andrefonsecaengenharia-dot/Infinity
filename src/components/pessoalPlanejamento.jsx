@@ -41,13 +41,14 @@ export function AbaPessoal({ funcionarios, aoSalvar }) {
 // Aba Planejamento (pedido do dono, 08/12): peças tocadas (ou selecionadas) no 3D recebem a equipe de um serviço;
 // o a pagar sai do volume de projeto × o R$/m³ de cada um e fica guardado como medição em aberto.
 // pecas: elementos do app; volumeDe(elemento) → m³ de projeto; registrosDe(guid) → registros de MDO da peça.
-export function AbaPlanejamento({ pecas, funcionarios, volumeDe, registrosDe, hoje, aoSalvar, irPessoal, nomeDe }) {
+export function AbaPlanejamento({ inicioFixo = null, pecas, funcionarios, volumeDe, registrosDe, hoje, aoSalvar, irPessoal, nomeDe }) {
   const servicos = servicosDasPecas(pecas)
   const [servico, setServico] = useState(servicos[0])
   const doServico = servicos.includes(servico) ? servico : servicos[0]
   const atual = pecas.length === 1 ? registrosDe(pecas[0].guid).find((r) => servicoDoRegistro(r, pecas[0]) === doServico) : null
   const [marcados, setMarcados] = useState(() => new Set(atual?.equipe ?? []))
-  const [inicio, setInicio] = useState(atual?.inicio ?? hoje)
+  const [inicioLivre, setInicio] = useState(atual?.inicio ?? hoje)
+  const inicio = inicioFixo ?? inicioLivre // no Plano, o início do serviço é o da concretagem
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   if (!pecas.length) return <p className="sub">Toque numa peça no 3D (ou use <b>Selecionar vários</b>) para alocar a equipe que vai trabalhar nela.</p>
@@ -79,7 +80,9 @@ export function AbaPlanejamento({ pecas, funcionarios, volumeDe, registrosDe, ho
           }}>{s}</button>)}
         </div>
       )}
-      <label className="gv-campo" style={{ maxWidth: 200, marginTop: 6 }}>Início previsto<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
+      {inicioFixo
+        ? <p className="sub" style={{ margin: '6px 0 0' }}>Início do serviço: <b>{inicioFixo.split('-').reverse().join('/')}</b> (o da concretagem)</p>
+        : <label className="gv-campo" style={{ maxWidth: 200, marginTop: 6 }}>Início previsto<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>}
       {porFuncao(funcionarios).map((g) => (
         <fieldset key={g.funcao} className="mdo-funcao">
           <legend>{g.funcao}</legend>

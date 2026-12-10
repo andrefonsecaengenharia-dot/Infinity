@@ -11,7 +11,7 @@ function conferir(descricao, real, esperado) {
   else console.log(`  ✗ ${descricao}\n     esperado: ${JSON.stringify(esperado)}\n     veio:     ${JSON.stringify(real)}`)
 }
 
-conferir('divisões válidas e inválidas', [validarDivisao([50, 50]), validarDivisao([30, 70]), validarDivisao([33.33, 33.33, 33.34]), Boolean(validarDivisao([100])), Boolean(validarDivisao([50, 40])), Boolean(validarDivisao([0, 100])), Boolean(validarDivisao(Array(100).fill(1))), validarDivisao(Array(20).fill(5))], [null, null, null, true, true, true, true, null])
+conferir('divisões válidas e inválidas', [validarDivisao([50, 50]), validarDivisao([30, 70]), validarDivisao([33.33, 33.33, 33.34]), Boolean(validarDivisao([100])), Boolean(validarDivisao([50, 40])), Boolean(validarDivisao([0, 100])), Boolean(validarDivisao(Array(1000).fill(0.1))), validarDivisao(Array(20).fill(5))], [null, null, null, true, true, true, true, null])
 
 conferir('lê as porcentagens digitadas', [lerPartes('30 / 70'), lerPartes('33,3; 66,7'), lerPartes('50% 50%'), lerPartes('a/b').every(Number.isNaN)], [[30, 70], [33.3, 66.7], [50, 50], true])
 conferir('partes iguais somam 100', [partesIguais(2), partesIguais(3), validarDivisao(partesIguais(7))], [[50, 50], [33.33, 33.33, 33.34], null])
@@ -60,17 +60,17 @@ conferir('cortar de novo em outra direção divide só a parte clicada', [um, do
     [50, 15, 35]])
 conferir('o corte antigo { eixo, em } continua sendo cortado por parte', cortarEm({ eixo: 'x', em: [0.5] }, 'x', 0.2, { x: 0.2, y: 1, z: 0.5 }).regioes.map((g) => g.x), [[0, 0.2], [0.2, 0.5], [0.5, 1]])
 conferir('clique fora de qualquer parte não corta', cortarEm(um, 'z', 0.3, { x: 2, y: 1, z: 0.3 }), null)
-conferir('corte na ponta ou colado em outro é recusado', [validarCorte({ eixo: 'x', em: [0.4] }), Boolean(validarCorte({ eixo: 'x', em: [0.995] })), Boolean(validarCorte({ eixo: 'x', em: [0.5, 0.51] })), Boolean(validarCorte({ eixo: 'w', em: [0.5] }))], [null, true, true, true])
+conferir('corte na ponta ou colado em outro é recusado', [validarCorte({ eixo: 'x', em: [0.4] }), Boolean(validarCorte({ eixo: 'x', em: [0.9995] })), Boolean(validarCorte({ eixo: 'x', em: [0.5, 0.5005] })), Boolean(validarCorte({ eixo: 'w', em: [0.5] }))], [null, true, true, true])
 const dc = dividirModelo(modelo, { [G]: { partes: [30, 70], corte: { eixo: 'x', em: [0.3] } } })
 conferir('peça cortada: o 3D recebe a caixa de cada parte', cortesDoModelo(dc.elementos), [{ id: '#10', regioes: [C([0, 0.3], [0, 1], [0, 1]), C([0.3, 1], [0, 1], [0, 1])], partes: ['#10~p1', '#10~p2'] }])
-conferir('caixa nova válida e inválida', [validarCorte(dois), Boolean(validarCorte({ regioes: [C([0, 0.5], [0, 1], [0, 1])] })), Boolean(validarCorte({ regioes: [C([0, 0.01], [0, 1], [0, 1]), C([0.01, 1], [0, 1], [0, 1])] }))], [null, true, true])
+conferir('caixa nova válida e inválida', [validarCorte(dois), Boolean(validarCorte({ regioes: [C([0, 0.5], [0, 1], [0, 1])] })), Boolean(validarCorte({ regioes: [C([0, 0.0005], [0, 1], [0, 1]), C([0.0005, 1], [0, 1], [0, 1])] }))], [null, true, true])
 const chamadasC = {}
 const vc = envolverDesenho({ ...falso, pintar: (f) => { chamadasC.pintar = ['#10~p1', '#10~p2', '#11'].map(f) }, selecionar: (id) => { chamadasC.sel = id } }, dc.elementos)
 vc.pintar((id) => id); vc.selecionar('#10~p1')
 conferir('parte cortada vai direto ao 3D, com a sua pintura', [chamadasC.pintar, chamadasC.sel, vc.partes], [['#10~p1', '#10~p2', '#11'], '#10~p1', {}])
 
 // Quantas partes precisar (pedido do dono, 10/12): até 99, e a parte 12 tem GlobalId válido.
-conferir('20 partes iguais e a parte 12 vale', [validarDivisao(partesIguais(20)), guidValido(`${G}~p12`), guidValido(`${G}~p100`), dividirModelo(modelo, { [G]: partesIguais(12) }).elementos.filter((e) => e.parte).length], [null, true, false, 12])
+conferir('20 partes iguais e a parte 12 vale', [validarDivisao(partesIguais(20)), guidValido(`${G}~p12`), guidValido(`${G}~p1000`), dividirModelo(modelo, { [G]: partesIguais(12) }).elementos.filter((e) => e.parte).length], [null, true, false, 12])
 
 // Volume e área também nas propriedades (Pset) que o Revit exporta, com a unidade lida do IFC.
 const ifcPset = `ISO-10303-21;
@@ -178,7 +178,38 @@ conferir('cortar só a parte 1 em outra direção pode: a parte com lançamento 
   (await dados.cortarPeca(quinta.guid, cortarEm(corteQuinta, 'z', 0.5, { x: 0.1, y: 1, z: 0.5 }))).erro,
   (await dados.listarExecucaoObra()).data.find((x) => x.guid.startsWith(quinta.guid))?.guid,
 ], [null, `${quinta.guid}~p4`])
-conferir('corte inválido volta com o motivo', (await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.999] })).erro, 'Corte muito perto da ponta da peça ou de outro corte.')
+conferir('corte inválido volta com o motivo', (await dados.cortarPeca(terceira.guid, { eixo: 'x', em: [0.9995] })).erro, 'Corte muito perto da ponta da peça ou de outro corte.')
+// Pedido do dono (10/12): cortar quantas vezes conseguir. O 3D mandava o clique da beira para 2% da
+// ponta: o 2º clique ali (ou na altura, vendo de cima) caía em cima do 1º corte e dava erro.
+{
+  const beira = { x: 0.5, y: 1, z: 0.5 }
+  const um = cortarEm(null, 'y', 1, beira)
+  const naParteDeBaixo = cortarEm(um, 'y', 0.999, { ...beira, y: 0.999 })
+  conferir('clicar na beira corta logo ao lado; clicar de novo em cima do corte corta a outra parte, sem parte de nada',
+    [um.regioes.map((g) => g.y), naParteDeBaixo.regioes.map((g) => g.y), validarCorte(naParteDeBaixo)], [[[0, 0.999], [0.999, 1]], [[0, 0.998], [0.998, 0.999], [0.999, 1]], null])
+}
+conferir('parte fina demais não se corta mais (null, sem erro)', cortarEm({ regioes: [C([0, 0.0015], [0, 1], [0, 1]), C([0.0015, 1], [0, 1], [0, 1])] }, 'x', 0.001, { x: 0.001, y: 0.5, z: 0.5 }), null)
+conferir('parte minúscula fica com 0,01% e a soma dá 100', (() => { const p = pctsDoCorte({ regioes: [C([0, 0.001], [0, 0.001], [0, 0.001]), C([0.001, 1], [0, 1], [0, 1]), C([0, 0.001], [0.001, 1], [0, 1]), C([0, 0.001], [0, 0.001], [0.001, 1])] }); return [p[0], Math.round(p.reduce((s, x) => s + x, 0) * 100) / 100, validarDivisao(p)] })(), [0.01, 100, null])
+{
+  // 200 cortes seguidos em qualquer direção, clicando em qualquer lugar (inclusive na beira): nenhum dá erro.
+  const peca = (await dados.obterModeloIfc()).data.elementos.find((e) => e.tipo === 'laje' && !e.parte && ![terceira, quarta, quinta, outra].some((x) => x?.guid === e.guid))
+  let semente = 7
+  const sorte = () => { semente = (semente * 16807) % 2147483647; return semente / 2147483647 }
+  const erros = []
+  let atual = null
+  for (let i = 0; i < 200; i++) {
+    const eixo = ['x', 'y', 'z'][i % 3]
+    const ponto = { x: sorte(), y: sorte(), z: sorte() }
+    if (i % 10 === 0) ponto[eixo] = i % 20 ? 1 : 0 // na beira
+    const corte = cortarEm(atual, eixo, ponto[eixo], ponto)
+    if (!corte) continue
+    const r = await dados.cortarPeca(peca.guid, corte)
+    if (r.erro) erros.push(r.erro)
+    else atual = corte
+  }
+  if (erros.length) console.log(erros.slice(0, 3), peca)
+  conferir('200 cortes seguidos sem erro, até 201 partes', [erros, (await dados.obterDadosDasPecas()).data[peca.guid].partes.length > 150, guidValido(`${peca.guid}~p201`)], [[], true, true])
+}
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
 conferir('a equipe de campo não divide', (await dados.dividirPeca(outra.guid, [50, 50])).erro, 'Só o engenheiro edita os dados das peças.')
 

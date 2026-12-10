@@ -8,8 +8,8 @@
 // Puras: sem React, sem banco.
 
 const SEP = '~p'
-const GUID = /^[0-9A-Za-z_$]{22}(~p[1-9]\d?)?$/
-export const MAX_PARTES = 99 // pedido do dono (10/12): quantas partes precisar
+const GUID = /^[0-9A-Za-z_$]{22}(~p[1-9]\d{0,2})?$/
+export const MAX_PARTES = 999 // pedido do dono (10/12): quantas partes conseguir cortar
 
 export const guidValido = (g) => GUID.test(String(g))
 // O id da peça no desenho 3D (a parte "#123~p2" é desenhada pela peça "#123").
@@ -50,7 +50,7 @@ const SE_DIVIDE = (q) => typeof q.valor === 'number' && (q.unidade === 'm³' || 
 // recortar a laje em retângulos (pedido do dono, 10/12). O corte antigo { eixo, em } (cortes paralelos
 // numa direção só) continua sendo lido.
 export const EIXOS = ['x', 'y', 'z']
-const FOLGA_CORTE = 0.02 // corte a menos de 2% da ponta ou de outro corte não vale (parte de nada)
+const FOLGA_CORTE = 0.001 // parte mais fina que 0,1% da peça (em cada direção) não vale: é parte de nada
 const CHEIA = { x: [0, 1], y: [0, 1], z: [0, 1] }
 
 export function regioesDoCorte(corte) {
@@ -74,9 +74,12 @@ export function validarCorte(corte) {
   return null
 }
 
+// Arredonda para 0,01% somando 100; parte muito pequena fica com 0,01% (zero seria parte de nada) e a
+// diferença sai da maior.
 const arred = (pcts) => {
-  const r = pcts.map((p) => Math.round(p * 100) / 100)
-  r[r.length - 1] = Math.round((100 - r.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
+  const r = pcts.map((p) => Math.max(0.01, Math.round(p * 100) / 100))
+  const maior = r.indexOf(Math.max(...r))
+  r[maior] = Math.round((100 - r.reduce((s, p, i) => (i === maior ? s : s + p), 0)) * 100) / 100
   return r
 }
 // % de cada parte pelo tamanho da caixa dela (peça de seção constante: laje, viga, pilar, parede).
@@ -104,9 +107,8 @@ export function pctsPelaArea(triangulos, caixa, regioes) {
     })
   }
   const total = areas.reduce((s, a) => s + a, 0)
-  if (!(total > 1e-9)) return null
-  const pcts = arred(areas.map((a) => (a / total) * 100))
-  return pcts.every((p) => p > 0) ? pcts : null
+  if (!(total > 1e-9) || areas.some((a) => !(a > 1e-12))) return null // parte sem área: vale a caixa
+  return arred(areas.map((a) => (a / total) * 100))
 }
 // Polígono [[u, v]…] cortado pela reta (coordenada k) = valor, ficando do lado ≥ (acima) ou ≤.
 function recortar(poli, k, valor, acima) {
@@ -136,10 +138,12 @@ export function regiaoNoPonto(regioes, eixo, posicao, ponto = null) {
 // clique não caiu em nenhuma parte.
 export function cortarEm(atual, eixo, posicao, ponto = null) {
   const regioes = regioesDoCorte(atual)
-  const p = Math.round(posicao * 10000) / 10000
-  const i = regiaoNoPonto(regioes, eixo, p, ponto)
+  const i = regiaoNoPonto(regioes, eixo, Math.min(1, Math.max(0, posicao)), ponto)
   if (i < 0) return null
   const g = regioes[i]
+  // O clique na beira da parte (ou em cima de um corte) corta logo ao lado, sem criar parte de nada.
+  if (g[eixo][1] - g[eixo][0] < 2 * FOLGA_CORTE) return null
+  const p = Math.min(g[eixo][1] - FOLGA_CORTE, Math.max(g[eixo][0] + FOLGA_CORTE, Math.round(posicao * 10000) / 10000))
   return { regioes: [...regioes.slice(0, i), { ...g, [eixo]: [g[eixo][0], p] }, { ...g, [eixo]: [p, g[eixo][1]] }, ...regioes.slice(i + 1)] }
 }
 

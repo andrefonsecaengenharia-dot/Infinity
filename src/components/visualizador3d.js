@@ -365,7 +365,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (!raio.ray.intersectBox(c, pontoTmp)) return null
     const fr = (k) => Math.min(1, Math.max(0, (pontoTmp[k] - c.min[k]) / (c.max[k] - c.min[k] || 1)))
     const ponto = { x: fr('x'), y: fr('y'), z: fr('z') }
-    return { em: Math.min(0.98, Math.max(0.02, ponto[corte.eixo])), ponto }
+    return { em: ponto[corte.eixo], ponto } // a beira da parte quem trata é o cortarEm
   }
   // % de cada parte pela área em planta das faces de cima/baixo (laje em L, recorte): a regra é da lib.
   function pctsDoCorte(id, regioes) {

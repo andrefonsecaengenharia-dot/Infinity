@@ -560,7 +560,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em, ponto }) => {
       // O corte divide só a parte onde se clicou, em qualquer direção.
       const corte = cortarEm(atual, e, em, ponto)
-      if (!corte) return carga.avisar('Clique em cima da parte que quer cortar.')
+      if (!corte) return carga.avisar('Clique em cima da parte que quer cortar (parte fina demais nessa direção não se corta mais).')
       // Um corte por vez: sai do modo de corte já no clique (outro clique enquanto salva cortava por cima do anterior).
       vizBase.current?.modoCortar(null); setCortando(null)
       const r = await carga.cortar(cortando.guid, corte, vizBase.current?.pctsDoCorte(cortando.id, corte.regioes) ?? null)

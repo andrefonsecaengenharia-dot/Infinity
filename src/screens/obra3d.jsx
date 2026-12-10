@@ -145,7 +145,11 @@ export function Obra3D({ goto }) {
     salvarEtapa: async (e, msg) => { const r = await salvarEtapaDoPlano(e); if (r.erro) return r; if (msg) avisar(msg); recarregar(); return r },
     atualizarEtapa: async (id, campos, msg) => { const r = await atualizarEtapa(id, campos); if (r.erro) return r; if (msg) avisar(msg); recarregar(); return r },
     tirarDaEtapa: async (id, guids) => { const r = await tirarDaEtapa(id, guids); if (r.erro) return avisar(r.erro); avisar(`${guids.length} ${guids.length === 1 ? 'peça tirada' : 'peças tiradas'} da etapa`); recarregar() },
-    apagarEtapa: async (id) => { const r = await apagarEtapaDoPlano(id); if (r.erro) return avisar(r.erro); avisar('Etapa apagada (as peças ficaram como estão)'); recarregar() },
+    apagarEtapa: async (id) => {
+      const r = await apagarEtapaDoPlano(id); if (r.erro) return avisar(r.erro)
+      const a = r.apagado ?? {}
+      avisar(`✓ Etapa apagada${a.concretagens ? ` com ${a.concretagens} ${a.concretagens === 1 ? 'concretagem' : 'concretagens'} (caminhões e CPs)` : ''}${a.equipes ? ` e ${a.equipes} ${a.equipes === 1 ? 'equipe planejada' : 'equipes planejadas'}` : ''}. Pode lançar de novo.`); recarregar()
+    },
     apagarConcDia: async (id) => { const r = await apagarConcretagemDoDia(id); if (r.erro) return avisar(r.erro); avisar('Concretagem apagada'); recarregar() },
     salvarCamDia: async (concId, k, cps) => {
       const r = await salvarCaminhaoDoDia(concId, k)
@@ -1729,7 +1733,7 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
                 {conc ? planejamento([elemento], conc.data) : <p className="sub" style={{ margin: 0 }}>Crie a concretagem acima; depois aloque aqui os funcionários desta peça.</p>}
               </div>
             )}
-            {!modoSel && conc && <TerminoPrevisto key={conc.id} conc={conc} carga={carga} />}
+            {!modoSel && conc && <TerminoPrevisto key={`termino-${conc.id}`} conc={conc} carga={carga} />}
           </>
         )
       })()}
@@ -1820,7 +1824,7 @@ function EtapaDoPlano({ etapa, cor, guidsSel, volumeDe, classeDe, hoje, carga, c
         <b><i className="o3d-cor-etapa" style={{ background: cor }} />{etapa.nome}{etapa.data ? ` · ${formatarData(etapa.data)}` : ''}</b>
         <span>
           <button className="link" onClick={() => setModo('editar')}>Editar</button>
-          <button className="link" onClick={() => window.confirm(`Apagar a ${etapa.nome}? As peças e os cortes ficam como estão.`) && carga.apagarEtapa(etapa.id)}>Apagar</button>
+          <button className="link" onClick={() => window.confirm(`Apagar a ${etapa.nome} e reiniciar tudo dela?\n\nSaem: a concretagem (com caminhões e corpos de prova) e a equipe planejada em aberto.\nFicam: as peças e os cortes, o término marcado no Acompanhamento e as medições já concluídas.\n\nNão dá para desfazer.`) && carga.apagarEtapa(etapa.id)}>Apagar</button>
         </span>
       </div>
       <span className={`o3d-sit-etapa ${sit.tom}`}>{sit.texto}</span>

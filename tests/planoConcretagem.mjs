@@ -92,6 +92,23 @@ conferir('o cliente não mexe no plano', [(await dados.salvarEtapaDoPlano({ nome
 dados.definirUsuarioAtual((await dados.entrarComoDemo('engenheiro')).data)
 await dados.apagarEtapaDoPlano(e1.id)
 conferir('apagar a etapa', (await etapasDe()).length, 1)
+{
+  // Apagar a etapa reinicia tudo dela: concretagem (caminhões e CPs) e equipe planejada em aberto; o resto fica.
+  const r1 = await dados.salvarEtapaDoPlano({ nome: 'Etapa R', data: '2026-12-10', pecas: [laje.guid] })
+  const er = r1.data.filter((c) => c.plano).at(-1)
+  const rc = await dados.salvarConcretagemDoDia({ data: '2026-12-10', classe: 'C30', pecas: [laje.guid] })
+  const cr = rc.data.filter((c) => c.pecas && !c.plano).at(-1)
+  await dados.salvarEtapaDoPlano({ id: er.id, nome: er.nome, data: er.data, concretagemId: cr.id })
+  await dados.salvarCaminhaoDoDia(cr.id, { nf: '9001', m3: 8, usina: '07:00', chegada: '07:40', saida: '08:20', slump: 10, abatimentos: [10] })
+  const outra = (await dados.salvarConcretagemDoDia({ data: '2026-12-10', classe: 'C30', pecas: [viga.guid] })).data.filter((c) => c.pecas && !c.plano).at(-1)
+  const f = (await dados.listarFuncionarios()).data.find((x) => x.ativo)
+  await dados.registrarExecucao([laje.guid], [f.id], { servico: 'Concretagem', inicio: '2026-12-10' })
+  await dados.registrarExecucao([viga.guid], [f.id], { servico: 'Concretagem', inicio: '2026-12-10' })
+  const ra = await dados.apagarEtapaDoPlano(er.id)
+  const todas = (await dados.listarConcretagens()).data
+  const regs = (await dados.listarExecucoes()).data
+  conferir('apagar a etapa leva a concretagem dela e a equipe em aberto; a de outra peça fica', [ra.apagado, todas.some((c) => c.id === cr.id || c.id === er.id), todas.some((c) => c.id === outra.id), regs.some((x) => x.guid === laje.guid), regs.some((x) => x.guid === viga.guid)], [{ concretagens: 1, equipes: 1 }, false, true, false, true])
+}
 
 console.log(`${ok}/${tot} — plano de concretagem`)
 process.exit(ok === tot ? 0 : 1)

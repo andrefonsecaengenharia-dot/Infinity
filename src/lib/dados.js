@@ -1342,15 +1342,32 @@ export function tirarDaEtapa(id, guids) {
   return salvo('concretagens', copia(lista))
 }
 
-export function apagarEtapaDoPlano(id) {
+// Apagar a etapa reinicia tudo dela (pedido do dono, 10/12): some a etapa, a concretagem ligada a ela e as
+// concretagens só com peças dela (caminhões e CPs juntos) e a equipe planejada em aberto nessas peças, para
+// lançar de novo. Ficam os cortes, o término marcado no Acompanhamento e a medição já concluída (é pagamento).
+// Devolve { concretagens, equipes } = quantas de cada saíram.
+export async function apagarEtapaDoPlano(id) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const lista = concretagens[obraAtualId] ?? []
-  const i = lista.findIndex((c) => c.id === id && ehEtapaDoPlano(c))
-  if (i < 0) return falha('Etapa não encontrada.')
-  lista.splice(i, 1)
-  return salvo('concretagens', copia(lista))
+  const etapa = lista.find((c) => c.id === id && ehEtapaDoPlano(c))
+  if (!etapa) return falha('Etapa não encontrada.')
+  const daEtapa = new Set(etapa.pecas)
+  const sai = (c) => c === etapa || (ehConcretagemDoDia(c) && (c.id === etapa.concretagemId || (c.pecas.length > 0 && c.pecas.every((g) => daEtapa.has(g)))))
+  const nConc = lista.filter((c) => c !== etapa && sai(c)).length
+  const resto = lista.filter((c) => !sai(c))
+  lista.splice(0, lista.length, ...resto)
+  // primeiro a concretagem (se falhar, a equipe nem é mexida); depois a equipe em aberto
+  const r = await salvo('concretagens', copia(lista))
+  if (r.erro) return r
+  let nEquipes = 0
+  const regs = execucoes[obraAtualId]
+  if (regs && !exigirMdo()) {
+    for (const [k, x] of Object.entries(regs)) if (daEtapa.has(x.guid) && !x.concluida) { delete regs[k]; nEquipes++ }
+    if (nEquipes) { const rm = await salvo('execucoes_mdo', copia(Object.values(regs))); if (rm.erro) return rm }
+  }
+  return { ...r, apagado: { concretagens: nConc, equipes: nEquipes } }
 }
 
 // Apaga a concretagem do dia inteira (com os caminhões e corpos de prova).

@@ -104,6 +104,10 @@ export function saldoDoCaminhao(c, conc) {
   const dist = distribuicaoDoCaminhao(c, conc)
   return dist.length && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0
 }
+// Zerou (pedido do dono, 10/12): todo o volume da nota já foi lançado em peças; a tela avisa.
+export function caminhaoZerou(c, conc) {
+  return c.m3 > 0 && distribuicaoDoCaminhao(c, conc).length > 0 && saldoDoCaminhao(c, conc) === 0
+}
 export function perdaDoCaminhao(c, conc) {
   return c.descarregado ? saldoDoCaminhao(c, conc) : 0
 }

@@ -165,6 +165,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   // L1 recebeu 12 de 12 (dois caminhões), V1 4 de 5 (falta), P1 2 de 2,05 (dentro dos 3%); sem volume de projeto fica de fora
   const vol = { L1: 12, V1: 5, P1: 2.05 }
   const comPlano = [...concs, { id: 'p', plano: true, pecas: ['V1'] }, { id: 'c', pecas: ['S1'], caminhoes: [{ id: '4', nf: '4', m3: 3 }] }]
+  conferir('zerou: caminhão com todo o volume em peças; com saldo ou sem peça, não', [m.caminhaoZerou(concs[0].caminhoes[0], concs[0]), m.caminhaoZerou({ id: 'x', nf: 'x', m3: 8, distribuicao: [{ guid: 'L1', m3: 5 }] }, concs[0]), m.caminhaoZerou({ id: 'y', nf: 'y', m3: 8 }, { pecas: ['A', 'B'] })], [true, false, false])
   conferir('lançamento concluído: lançado chegou ao projeto (folga de 3%)', [...m.pecasComLancamentoConcluido(comPlano, (g) => vol[g] ?? null)].sort(), ['L1', 'P1'])
 }
 {

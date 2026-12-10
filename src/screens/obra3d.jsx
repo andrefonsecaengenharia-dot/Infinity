@@ -1734,8 +1734,28 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
         )}
         {(criando || aberta) && <button className="link" onClick={() => { setCriando(false); setAbertaId(null); limparSel() }}>Fechar</button>}
       </div>
-      {criando && <DadosDaConcretagem key="nova" numero={proximoNumeroConcretagem(concDia)} hoje={hoje} carga={carga} titulo="Nova concretagem"
-        criar={async (classe, dados) => { const r = await criarDoPlano(classe, dados); if (r?.id) { setAbertaId(r.id); setCriando(false) } return r }} />}
+      {criando && (() => {
+        // Volume de projeto da nova concretagem = soma dos elementos selecionados no 3D (pedido do dono, 10/12); ao criar, eles já entram nela.
+        const vs = guidsSel.map((g) => volumeDe(g)).filter((v) => v != null)
+        const volSel = vs.length ? Math.round(vs.reduce((s, v) => s + v, 0) * 1000) / 1000 : null
+        return (
+          <>
+            <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+              <small className="sub" style={{ margin: 0 }} role="status">{guidsSel.length ? `${guidsSel.length} ${guidsSel.length === 1 ? 'elemento selecionado' : 'elementos selecionados'} · ${m3t(volSel)}: entram na concretagem ao criar.` : 'Nenhum elemento selecionado: selecione no 3D para somar o volume de projeto (ou ligue depois).'}</small>
+              {!modoSel && <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}><button className="btn leve" onClick={selecionar}>Selecionar elementos no 3D</button></div>}
+            </div>
+            <DadosDaConcretagem key="nova" numero={proximoNumeroConcretagem(concDia)} hoje={hoje} carga={carga} titulo="Nova concretagem" volumeConc={volSel}
+              classeIfc={guidsSel.map((g) => classeDe(g)).find(Boolean)}
+              criar={async (classe, dados) => {
+                const r = await criarDoPlano(classe, dados)
+                if (!r?.id) return r
+                if (guidsSel.length) { const rp = await carga.pecasConc(r.id, { por: guidsSel }, `✓ Concretagem criada com ${guidsSel.length} ${guidsSel.length === 1 ? 'elemento' : 'elementos'}`); if (rp?.erro) carga.avisar(rp.erro); limparSel() }
+                setAbertaId(r.id); setCriando(false)
+                return r
+              }} />
+          </>
+        )
+      })()}
       {aberta && <ConcretagemEmMontagem key={aberta.id} conc={aberta} etapa={etapas.find((e) => e.concretagemId === aberta.id)} numero={aberta.numero} hoje={hoje} carga={carga}
         porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
         planejamento={planejamento} irAcompanhamento={irAcompanhamento} />}

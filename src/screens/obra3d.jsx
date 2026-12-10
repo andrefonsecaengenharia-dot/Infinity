@@ -9,7 +9,7 @@ import {
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
-import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, validarDivisao } from '../lib/divisaoPecas.js'
+import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
 import { caminhoesComSaldo, perdaDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
@@ -115,7 +115,7 @@ export function Obra3D({ goto }) {
       const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
-    cortar: async (guid, corte, pcts) => { const r = await cortarPeca(guid, corte, pcts); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.em.length + 1} partes`); recarregar() } return r },
+    cortar: async (guid, corte, pcts) => { const r = await cortarPeca(guid, corte, pcts); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.regioes.length} partes`); recarregar() } return r },
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
@@ -554,13 +554,16 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   useEffect(() => {
     if (!vizBase.current) return
     if (!cortando) { vizBase.current.modoCortar(null); return }
-    const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em }) => {
+    const atual = data.pecasApp?.[cortando.guid]?.corte ?? null
+    const eixo = vizBase.current.modoCortar(cortando.id, cortando.eixo, async ({ eixo: e, em, ponto }) => {
+      // O corte divide só a parte onde se clicou, em qualquer direção.
+      const corte = cortarEm(atual, e, em, ponto)
+      if (!corte) return carga.avisar('Clique em cima da parte que quer cortar.')
       // Um corte por vez: sai do modo de corte já no clique (outro clique enquanto salva cortava por cima do anterior).
       vizBase.current?.modoCortar(null); setCortando(null)
-      const corte = cortarEm(data.pecasApp?.[cortando.guid]?.corte ?? null, e, em)
-      const r = await carga.cortar(cortando.guid, corte, vizBase.current?.pctsDoCorte(cortando.id, corte.eixo, corte.em) ?? null)
+      const r = await carga.cortar(cortando.guid, corte, vizBase.current?.pctsDoCorte(cortando.id, corte.regioes) ?? null)
       if (!r.erro) setSel({ id: `${cortando.id}~p1`, info: sel?.info ?? null })
-    })
+    }, regioesDoCorte(atual))
     if (eixo && eixo !== cortando.eixo) setCortando({ ...cortando, eixo })
   }, [cortando, estado, data])
 
@@ -812,7 +815,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           {dividindo && elemento?.guid && (
             <DividirPeca key={elemento.parte?.guidInteiro ?? elemento.guid} elemento={elemento} carga={carga} fechar={() => { setDividindo(false); setCortando(null) }}
               escolher={(id) => setSel(id ? { id, info: sel.info } : null)} cortando={cortando}
-              cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: elemento.parte?.corte?.eixo ?? null } : null)}
+              cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: null } : null)}
               trocarEixo={() => setCortando((c) => c && { ...c, eixo: { x: 'z', z: 'y', y: 'x' }[c.eixo] ?? 'x' })} />
           )}
         </div>
@@ -933,7 +936,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             divisao={elemento?.guid && aceitaConcreto(elemento) ? (
               <DividirPeca key={elemento.parte?.guidInteiro ?? elemento.guid} elemento={elemento} carga={carga} fechar={() => setCortando(null)}
                 escolher={(id) => setSel(id ? { id, info: sel?.info } : null)} cortando={cortando}
-                cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: elemento.parte?.corte?.eixo ?? null } : null)}
+                cortar={(on) => setCortando(on ? { id: elemento.parte?.idInteiro ?? elemento.id, guid: elemento.parte?.guidInteiro ?? elemento.guid, eixo: null } : null)}
                 trocarEixo={() => setCortando((c) => c && { ...c, eixo: { x: 'z', z: 'y', y: 'x' }[c.eixo] ?? 'x' })} />) : null}
             abrirConcretagem={async (etapa, classe, pedidoM3) => {
               const r = await carga.salvarConcDia({ data: etapa.data ?? hoje, classe, pedidoM3, titulo: etapa.nome, pecas: etapa.pecas })
@@ -3980,7 +3983,7 @@ function DividirPeca({ elemento, carga, fechar, escolher, cortando, cortar, troc
   return (
     <div className="o3d-dividir">
       <p className="sub" style={{ margin: 0 }}>{parte?.corte
-        ? `Peça cortada em ${parte.de} partes, cada uma de uma cor no 3D: toque na parte para marcar ou medir. Pode cortar de novo na mesma direção para mais uma parte.`
+        ? `Peça cortada em ${parte.de} partes, cada uma de uma cor no 3D: toque na parte para marcar ou medir. Pode cortar de novo em qualquer direção: o corte divide só a parte onde você clicar (botão Trocar a direção do corte).`
         : parte
         ? `Peça dividida em ${parte.de} partes. Tocar de novo na peça no 3D passa de uma parte para a outra. Para mudar a divisão, escreva as novas porcentagens.`
         : 'Divida a peça em partes (ex.: laje concretada em duas etapas). O volume, a área e as quantidades se dividem na mesma proporção; as propriedades vão para todas as partes.'}</p>

@@ -6,7 +6,7 @@ import { criarMock } from './mockData.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
-import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
+import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
@@ -1542,14 +1542,15 @@ export function salvarParametroPeca(guid, { conjunto, nome, valor }) {
 // Divide a peça em partes por porcentagem ([50, 50], [30, 70]…); null desfaz. Cada parte herda as
 // tarefas e os itens do orçamento da peça e a medida digitada nela, na proporção. Não divide peça que
 // já tem execução, medição ou concreto lançado (o registro ficaria sem dono), nem desfaz se as partes têm.
-// Corte com o mouse no 3D (trim): corte = { eixo, em: [posições de 0 a 1] }; a % de cada parte sai
-// da posição. O 3D corta o desenho e mostra cada parte sozinha. As mesmas travas de dividirPeca.
-// pcts: a % de cada parte pela área cortada (o 3D mede); sem ela, pela posição do corte.
+// Corte com o mouse no 3D (trim): corte = { regioes: [caixas de 0 a 1] } (ou o antigo { eixo, em }); a %
+// de cada parte sai do tamanho da caixa. O 3D corta o desenho e mostra cada parte sozinha. As mesmas
+// travas de dividirPeca. pcts: a % de cada parte pela área cortada (o 3D mede); sem ela, pela caixa.
 export function cortarPeca(guid, corte, pcts = null) {
   const invalido = validarCorte(corte)
   if (invalido) return falha(invalido)
-  const porArea = pcts && pcts.length === corte.em.length + 1 && !validarDivisao(pcts) ? pcts : null
-  return dividirPeca(guid, porArea ?? pctsDoCorte(corte.em), { corte: { eixo: corte.eixo, em: [...corte.em] } })
+  const regioes = regioesDoCorte(corte).map((g) => ({ x: [...g.x], y: [...g.y], z: [...g.z] }))
+  const porArea = pcts && pcts.length === regioes.length && !validarDivisao(pcts) ? pcts : null
+  return dividirPeca(guid, porArea ?? pctsDoCorte({ regioes }), { corte: { regioes } })
 }
 
 export async function dividirPeca(guid, pcts, { corte = null } = {}) {
@@ -1579,7 +1580,7 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
   if (presas.length) {
     return falha(!pcts
       ? 'As partes já têm execução, medição ou concreto lançado: apague esses registros antes de voltar a peça inteira.'
-      : `A parte ${presas.join(', ')} já tem execução, medição ou concreto lançado e não pode ser cortada. Corte as outras partes, na mesma direção do corte anterior.`)
+      : `A parte ${presas.join(', ')} já tem execução, medição ou concreto lançado e não pode ser cortada. Corte as outras partes.`)
   }
   // Parte antiga que ficou inteira → o nome novo dela (a numeração muda quando entra um corte antes).
   const ren = Object.fromEntries(Object.entries(iguais).map(([a, n]) => [`${guid}~p${a}`, `${guid}~p${n}`]))

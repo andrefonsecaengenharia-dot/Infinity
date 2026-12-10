@@ -8,7 +8,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
-import { pctsPelaArea } from '../lib/divisaoPecas.js'
+import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
@@ -237,8 +237,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       return
     }
     if (corte) { // ferramenta de corte: o toque corta a peça ali
-      const em = posicaoNoCorte()
-      if (em != null) corte.aoCortar({ eixo: corte.eixo, em })
+      const pos = posicaoNoCorte()
+      if (pos != null) corte.aoCortar({ eixo: corte.eixo, em: pos.em, ponto: pos.ponto })
       return
     }
     // As malhas das partes cortadas: o raio não sabe do recorte, então só vale o ponto do lado de dentro dos planos.
@@ -258,16 +258,21 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       else if (p.cortada) { p.cortada = false; aplicar(id) }
     }
     malhasCortadas.length = 0
-    for (const { id, eixo, em, partes } of lista) {
+    for (const { id, regioes, partes } of lista) {
       const inteira = pecas.get(id)
       if (!inteira?.partes) continue
       inteira.cortada = true
       aplicar(id)
-      const min = inteira.caixa.min[eixo], max = inteira.caixa.max[eixo]
-      const limites = [min, ...em.map((f) => min + f * (max - min)), max]
+      const real = (k, f) => inteira.caixa.min[k] + f * (inteira.caixa.max[k] - inteira.caixa.min[k])
       partes.forEach((idParte, i) => {
-        const a = limites[i], b = limites[i + 1]
-        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: [new THREE.Plane(vetorDo(eixo, 1), -a), new THREE.Plane(vetorDo(eixo, -1), b)] })
+        const g = regioes[i]
+        if (!g) return
+        // A parte é a peça recortada pela caixa dela: um plano de cada lado que não é a ponta da peça.
+        const planos = ['x', 'y', 'z'].flatMap((k) => [
+          ...(g[k][0] > 1e-6 ? [new THREE.Plane(vetorDo(k, 1), -real(k, g[k][0]))] : []),
+          ...(g[k][1] < 1 - 1e-6 ? [new THREE.Plane(vetorDo(k, -1), real(k, g[k][1]))] : []),
+        ])
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos })
         const malhas = inteira.partes.map((pedaco) => {
           const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
           m.matrixAutoUpdate = false
@@ -278,7 +283,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           return m
         })
         const caixaParte = inteira.caixa.clone()
-        caixaParte.min[eixo] = a; caixaParte.max[eixo] = b
+        for (const k of ['x', 'y', 'z']) { caixaParte.min[k] = real(k, g[k][0]); caixaParte.max[k] = real(k, g[k][1]) }
         pecas.set(idParte, { malhas, mat, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length] })
         aplicar(idParte)
       })
@@ -286,9 +291,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     desenhar()
   }
 
-  // Ferramenta de corte: com uma peça, o plano de corte segue o mouse ao longo do eixo e o toque
-  // chama aoCortar({ eixo, em }) com a posição de 0 a 1. eixo null = o lado mais comprido da peça.
-  // Devolve o eixo usado. modoCortar(null) sai.
+  // Ferramenta de corte: com uma peça, o plano de corte segue o mouse ao longo do eixo, do tamanho da
+  // parte que está debaixo do mouse (regioes: as caixas das partes, de 0 a 1), e o toque chama
+  // aoCortar({ eixo, em, ponto }) com a posição e o ponto de 0 a 1. eixo null = o lado mais comprido
+  // da peça. Devolve o eixo usado. modoCortar(null) sai.
   let corte = null
   const plano = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false }))
   plano.renderOrder = 10
@@ -298,14 +304,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function posicaoNoCorte() {
     const c = pecas.get(corte.id).caixa
     if (!raio.ray.intersectBox(c, pontoTmp)) return null
-    const k = corte.eixo
-    const f = (pontoTmp[k] - c.min[k]) / (c.max[k] - c.min[k] || 1)
-    return Math.min(0.98, Math.max(0.02, f))
+    const fr = (k) => Math.min(1, Math.max(0, (pontoTmp[k] - c.min[k]) / (c.max[k] - c.min[k] || 1)))
+    const ponto = { x: fr('x'), y: fr('y'), z: fr('z') }
+    return { em: Math.min(0.98, Math.max(0.02, ponto[corte.eixo])), ponto }
   }
   // % de cada parte pela área em planta das faces de cima/baixo (laje em L, recorte): a regra é da lib.
-  function pctsDoCorte(id, eixo, em) {
+  function pctsDoCorte(id, regioes) {
     const p = pecas.get(id)
-    if (!p?.partes || eixo === 'y') return null
+    if (!p?.partes) return null
     const tri = []
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), ab = new THREE.Vector3()
     for (const pedaco of p.partes) {
@@ -320,20 +326,27 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
         if (len > 0 && Math.abs(n.y) / len > 0.5) tri.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z) // de cima e de baixo (o IFC nem sempre vira as faces igual): somam em dobro, a proporção fica
       }
     }
-    const min = p.caixa.min[eixo], max = p.caixa.max[eixo]
-    return pctsPelaArea(tri, eixo, [min, ...em.map((f) => min + f * (max - min)), max])
+    return pctsPelaArea(tri, p.caixa, regioes)
   }
 
-  function modoCortar(id, eixo, aoCortar) {
+  // O plano do tamanho da parte (caixa) i, na posição f ao longo do eixo.
+  function encaixarPlano(i, f) {
+    const c = pecas.get(corte.id).caixa
+    const g = corte.regioes[i] ?? { x: [0, 1], y: [0, 1], z: [0, 1] }
+    const real = (k, v) => c.min[k] + v * (c.max[k] - c.min[k])
+    const tam = (k) => real(k, g[k][1]) - real(k, g[k][0])
+    const e = corte.eixo
+    plano.rotation.set(e === 'y' ? -Math.PI / 2 : 0, e === 'x' ? Math.PI / 2 : 0, 0)
+    plano.scale.set((e === 'x' ? tam('z') : tam('x')) * 1.05 + 0.1, (e === 'y' ? tam('z') : tam('y')) * 1.05 + 0.1, 1)
+    for (const k of ['x', 'y', 'z']) plano.position[k] = k === e ? real(k, f) : (real(k, g[k][0]) + real(k, g[k][1])) / 2
+  }
+  function modoCortar(id, eixo, aoCortar, regioes = null) {
     const p = id && pecas.get(id)
     if (!p) { corte = null; plano.visible = false; desenhar(); return null }
     const tam = p.caixa.getSize(new THREE.Vector3())
     const e = eixo ?? ['x', 'y', 'z'].reduce((m, k) => (tam[k] > tam[m] ? k : m), 'x')
-    corte = { id, eixo: e, aoCortar }
-    const centro = p.caixa.getCenter(new THREE.Vector3())
-    plano.rotation.set(e === 'y' ? -Math.PI / 2 : 0, e === 'x' ? Math.PI / 2 : 0, 0)
-    plano.scale.set((e === 'x' ? tam.z : tam.x) * 1.15 + 0.2, (e === 'y' ? tam.z : tam.y) * 1.15 + 0.2, 1)
-    plano.position.copy(centro)
+    corte = { id, eixo: e, aoCortar, regioes: regioes ?? [{ x: [0, 1], y: [0, 1], z: [0, 1] }] }
+    encaixarPlano(0, 0.5)
     plano.visible = true
     desenhar()
     return e
@@ -342,10 +355,11 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (!corte) return
     const r = desenho.domElement.getBoundingClientRect()
     raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
-    const f = posicaoNoCorte()
-    if (f == null) return
-    const c = pecas.get(corte.id).caixa
-    plano.position[corte.eixo] = c.min[corte.eixo] + f * (c.max[corte.eixo] - c.min[corte.eixo])
+    const pos = posicaoNoCorte()
+    if (pos == null) return
+    const i = regiaoNoPonto(corte.regioes, corte.eixo, pos.em, pos.ponto)
+    if (i < 0) return
+    encaixarPlano(i, pos.em)
     desenhar()
   })
 

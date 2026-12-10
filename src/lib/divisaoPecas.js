@@ -41,94 +41,134 @@ export function partesIguais(n) {
 // O que se divide com a peça: volume, área, peso e o comprimento ao longo dela. Espessura, altura,
 // largura e perímetro ficam como estão (metade de uma laje tem a mesma espessura).
 const SE_DIVIDE = (q) => q.unidade === 'm³' || q.unidade === 'm²' || q.unidade === 'kg' || (q.unidade === 'm' && /^(net|gross)?length$|^comprimento/i.test(q.nome))
-// Corte (trim): eixo 'x' | 'y' | 'z' do desenho e em = posições dos cortes ao longo da peça, de 0 a 1.
+// Corte (trim): cada parte é uma caixa { x: [de, até], y: [...], z: [...] } de 0 a 1 dentro da caixa da
+// peça no desenho (y = altura). Cortar divide só a caixa onde se clicou, em qualquer direção: dá para
+// recortar a laje em retângulos (pedido do dono, 10/12). O corte antigo { eixo, em } (cortes paralelos
+// numa direção só) continua sendo lido.
 export const EIXOS = ['x', 'y', 'z']
 const FOLGA_CORTE = 0.02 // corte a menos de 2% da ponta ou de outro corte não vale (parte de nada)
+const CHEIA = { x: [0, 1], y: [0, 1], z: [0, 1] }
+
+export function regioesDoCorte(corte) {
+  if (!corte) return [CHEIA]
+  if (Array.isArray(corte.regioes)) return corte.regioes
+  const pontos = [0, ...(corte.em ?? []), 1]
+  return pontos.slice(1).map((b, i) => ({ ...CHEIA, [corte.eixo]: [pontos[i], b] }))
+}
 
 export function validarCorte(corte) {
-  if (!corte || !EIXOS.includes(corte.eixo) || !Array.isArray(corte.em) || !corte.em.length) return 'Corte inválido.'
-  if (corte.em.length > MAX_PARTES - 1) return `No máximo ${MAX_PARTES} partes.`
-  const pontos = [0, ...corte.em, 1]
-  for (let i = 1; i < pontos.length; i++) if (!(pontos[i] - pontos[i - 1] >= FOLGA_CORTE)) return 'Corte muito perto da ponta da peça ou de outro corte.'
+  if (!corte || (!Array.isArray(corte.regioes) && (!EIXOS.includes(corte.eixo) || !Array.isArray(corte.em) || !corte.em.length))) return 'Corte inválido.'
+  const regioes = regioesDoCorte(corte)
+  if (regioes.length < 2) return 'Corte inválido.'
+  if (regioes.length > MAX_PARTES) return `No máximo ${MAX_PARTES} partes.`
+  for (const g of regioes) {
+    for (const k of EIXOS) {
+      const [a, b] = g?.[k] ?? []
+      if (!(a >= 0 && b <= 1 && b - a >= FOLGA_CORTE - 1e-9)) return 'Corte muito perto da ponta da peça ou de outro corte.'
+    }
+  }
   return null
 }
 
-// % de cada parte pela posição dos cortes: [0.3] → [30, 70]. Vale para peça de seção constante ao
-// longo do eixo (laje, viga, pilar, parede); a última parte leva a sobra do arredondamento.
-export function pctsDoCorte(em) {
-  const pontos = [0, ...em, 1]
-  const pcts = pontos.slice(1).map((p, i) => Math.round((p - pontos[i]) * 10000) / 100)
-  pcts[pcts.length - 1] = Math.round((100 - pcts.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
-  return pcts
+const arred = (pcts) => {
+  const r = pcts.map((p) => Math.round(p * 100) / 100)
+  r[r.length - 1] = Math.round((100 - r.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
+  return r
+}
+// % de cada parte pelo tamanho da caixa dela (peça de seção constante: laje, viga, pilar, parede).
+export function pctsDoCorte(corte) {
+  const vols = regioesDoCorte(corte).map((g) => EIXOS.reduce((v, k) => v * (g[k][1] - g[k][0]), 1))
+  const total = vols.reduce((s, v) => s + v, 0)
+  return arred(vols.map((v) => (v / total) * 100))
 }
 
-// % de cada parte pela ÁREA cortada (laje em L, recorte, viga com mísula): triangulos = [x1,y1,z1, x2,…]
-// das faces de cima/baixo da peça no desenho; eixo 'x' ou 'z'; limites = posições reais dos planos
-// [min, corte1, …, max]. Soma a área em planta de cada faixa entre dois planos. Sem área → null
-// (fica a % pela posição). Para corte na altura (eixo 'y') a seção é a mesma: vale a posição.
-export function pctsPelaArea(triangulos, eixo, limites) {
-  if (eixo === 'y' || !triangulos?.length) return null
-  const k = eixo === 'x' ? 0 : 2 // a outra coordenada em planta
-  const o = eixo === 'x' ? 2 : 0
-  const areas = limites.slice(1).map(() => 0)
+// % de cada parte pela ÁREA em planta (laje em L, recorte, viga com mísula) vezes a fração da altura:
+// triangulos = [x1,y1,z1, x2,…] das faces de cima/baixo da peça no desenho; caixa = { min, max } reais.
+// Sem área → null (fica a % pelo tamanho da caixa).
+export function pctsPelaArea(triangulos, caixa, regioes) {
+  if (!triangulos?.length) return null
+  const real = (k, f) => caixa.min[k] + f * (caixa.max[k] - caixa.min[k])
+  const areas = regioes.map(() => 0)
   for (let t = 0; t + 8 < triangulos.length; t += 9) {
-    const poli = [0, 3, 6].map((i) => [triangulos[t + i + k], triangulos[t + i + o]])
-    for (let f = 0; f < areas.length; f++) areas[f] += areaDoPoligono(recortar(recortar(poli, limites[f], true), limites[f + 1], false))
+    const poli = [0, 3, 6].map((i) => [triangulos[t + i], triangulos[t + i + 2]]) // planta: x, z
+    regioes.forEach((g, r) => {
+      let p = recortar(poli, 0, real('x', g.x[0]), true)
+      p = recortar(p, 0, real('x', g.x[1]), false)
+      p = recortar(p, 1, real('z', g.z[0]), true)
+      p = recortar(p, 1, real('z', g.z[1]), false)
+      areas[r] += areaDoPoligono(p) * (g.y[1] - g.y[0])
+    })
   }
   const total = areas.reduce((s, a) => s + a, 0)
   if (!(total > 1e-9)) return null
-  const pcts = areas.map((a) => Math.round((a / total) * 10000) / 100)
-  pcts[pcts.length - 1] = Math.round((100 - pcts.slice(0, -1).reduce((s, p) => s + p, 0)) * 100) / 100
+  const pcts = arred(areas.map((a) => (a / total) * 100))
   return pcts.every((p) => p > 0) ? pcts : null
 }
-// Polígono [[u, v]…] cortado pela reta u = valor, ficando com u ≥ valor (acima) ou u ≤ valor.
-function recortar(poli, valor, acima) {
-  const dentro = (p) => (acima ? p[0] >= valor : p[0] <= valor)
+// Polígono [[u, v]…] cortado pela reta (coordenada k) = valor, ficando do lado ≥ (acima) ou ≤.
+function recortar(poli, k, valor, acima) {
+  const dentro = (p) => (acima ? p[k] >= valor - 1e-9 : p[k] <= valor + 1e-9)
   const saida = []
   for (let i = 0; i < poli.length; i++) {
     const a = poli[i], b = poli[(i + 1) % poli.length]
     if (dentro(a)) saida.push(a)
-    if (dentro(a) !== dentro(b)) { const f = (valor - a[0]) / (b[0] - a[0]); saida.push([valor, a[1] + f * (b[1] - a[1])]) }
+    if (dentro(a) !== dentro(b)) {
+      const f = (valor - a[k]) / (b[k] - a[k])
+      const q = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+      q[k] = valor
+      saida.push(q)
+    }
   }
   return saida
 }
 const areaDoPoligono = (p) => (p.length < 3 ? 0 : Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1] }, 0)) / 2)
 
-// Dividir de novo: de que parte antiga veio cada parte nova. antes/depois = { pcts, corte }. Cada parte é
-// um pedaço [de, até] de 0 a 1 da peça (pela posição do corte; sem corte, pela % acumulada). Devolve, por
-// parte nova, o nº da parte antiga que a contém (null se não couber numa só, ex.: corte em outra direção)
-// e `iguais`: as partes antigas que ficaram inteiras { nº antigo: nº novo } (os lançamentos vão junto).
-export function origemDasPartes(antes, depois) {
-  const vazio = { origem: depois.pcts.map(() => null), iguais: {} }
-  if (Boolean(antes.corte) !== Boolean(depois.corte) || (antes.corte && antes.corte.eixo !== depois.corte.eixo)) return vazio
-  const pedacos = ({ pcts, corte }) => {
-    const pontos = corte ? [0, ...corte.em, 1] : pcts.reduce((a, p) => [...a, a.at(-1) + p / 100], [0])
-    return pontos.slice(1).map((b, i) => [pontos[i], b])
-  }
-  const a = pedacos(antes), d = pedacos(depois)
-  const eps = 1e-4
-  const origem = d.map(([u, v]) => { const i = a.findIndex(([x, y]) => u >= x - eps && v <= y + eps); return i >= 0 ? i + 1 : null })
-  const iguais = {}
-  a.forEach(([x, y], i) => { const j = d.findIndex(([u, v]) => Math.abs(u - x) < eps && Math.abs(v - y) < eps); if (j >= 0) iguais[i + 1] = j + 1 })
-  return { origem, iguais }
+// A parte (caixa) onde está o ponto { x, y, z } de 0 a 1; sem ponto, a que tem a posição no eixo.
+export function regiaoNoPonto(regioes, eixo, posicao, ponto = null) {
+  const dentro = (g, k, v) => v >= g[k][0] - 1e-6 && v <= g[k][1] + 1e-6
+  return regioes.findIndex((g) => dentro(g, eixo, posicao) && (!ponto || EIXOS.every((k) => k === eixo || ponto[k] == null || dentro(g, k, ponto[k]))))
 }
 
-// Mais um corte na peça: no mesmo eixo, entra junto com os que já tem; em outro eixo, recomeça.
-export function cortarEm(atual, eixo, posicao) {
+// Mais um corte: divide em duas só a parte onde se clicou (as outras ficam como estão). null se o
+// clique não caiu em nenhuma parte.
+export function cortarEm(atual, eixo, posicao, ponto = null) {
+  const regioes = regioesDoCorte(atual)
   const p = Math.round(posicao * 10000) / 10000
-  const em = atual?.eixo === eixo ? [...atual.em, p].sort((a, b) => a - b) : [p]
-  return { eixo, em }
+  const i = regiaoNoPonto(regioes, eixo, p, ponto)
+  if (i < 0) return null
+  const g = regioes[i]
+  return { regioes: [...regioes.slice(0, i), { ...g, [eixo]: [g[eixo][0], p] }, { ...g, [eixo]: [p, g[eixo][1]] }, ...regioes.slice(i + 1)] }
 }
 
-// As peças cortadas do modelo, para o 3D: [{ id (da peça inteira), eixo, em, partes: [ids das partes] }].
+// As peças cortadas do modelo, para o 3D: [{ id (da peça inteira), regioes, partes: [ids das partes] }].
 export function cortesDoModelo(elementos) {
   const m = {}
   for (const e of elementos) {
     if (!e.parte?.corte) continue
-    const c = (m[e.parte.idInteiro] ??= { id: e.parte.idInteiro, eixo: e.parte.corte.eixo, em: e.parte.corte.em, partes: [] })
+    const c = (m[e.parte.idInteiro] ??= { id: e.parte.idInteiro, regioes: regioesDoCorte(e.parte.corte), partes: [] })
     c.partes[e.parte.n - 1] = e.id
   }
   return Object.values(m)
+}
+
+// Dividir de novo: de que parte antiga veio cada parte nova. antes/depois = { pcts, corte }. Com corte,
+// cada parte é a caixa dela; só por %, um pedaço de 0 a 1 pela % acumulada. Devolve, por parte nova, o nº
+// da parte antiga que a contém (null se não couber numa só) e `iguais`: as partes antigas que ficaram
+// inteiras { nº antigo: nº novo } (os lançamentos vão junto).
+export function origemDasPartes(antes, depois) {
+  if (Boolean(antes.corte) !== Boolean(depois.corte)) return { origem: depois.pcts.map(() => null), iguais: {} }
+  const caixas = ({ pcts, corte }) => {
+    if (corte) return regioesDoCorte(corte)
+    const pontos = pcts.reduce((a, p) => [...a, a.at(-1) + p / 100], [0])
+    return pontos.slice(1).map((b, i) => ({ ...CHEIA, x: [pontos[i], b] }))
+  }
+  const a = caixas(antes), d = caixas(depois)
+  const eps = 1e-4
+  const contem = (g, h) => EIXOS.every((k) => h[k][0] >= g[k][0] - eps && h[k][1] <= g[k][1] + eps)
+  const igual = (g, h) => EIXOS.every((k) => Math.abs(h[k][0] - g[k][0]) < eps && Math.abs(h[k][1] - g[k][1]) < eps)
+  const origem = d.map((h) => { const i = a.findIndex((g) => contem(g, h)); return i >= 0 ? i + 1 : null })
+  const iguais = {}
+  a.forEach((g, i) => { const j = d.findIndex((h) => igual(g, h)); if (j >= 0) iguais[i + 1] = j + 1 })
+  return { origem, iguais }
 }
 
 const proporcao = (v, f) => (typeof v === 'number' ? Math.round(v * f * 1e6) / 1e6 : v)

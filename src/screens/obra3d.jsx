@@ -263,6 +263,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [uidAtiv, setUidAtiv] = useState(null) // aba Cronograma: atividade escolhida no Gantt da peça (null = a primeira tarefa da peça)
   const [dataAtiv, setDataAtiv] = useState(null) // dia da régua do Gantt da atividade
   const [tocandoAtiv, setTocandoAtiv] = useState(false)
+  const [emGrades, setEmGrades] = useState(false) // 3D sólido ou só as arestas (pedido do dono, 10/12)
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
   const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
@@ -543,6 +544,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; vizBase.current?.destruir(); vizBase.current = null; viz.current = null }
   }, [])
+  useEffect(() => { vizBase.current?.modoGrades(emGrades) }, [emGrades, estado])
   // Peça dividida em partes (divisaoPecas.js): o 3D conhece a peça inteira; o envoltório traduz.
   useEffect(() => {
     if (!vizBase.current) return
@@ -752,6 +754,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 <option value="ate">Até este andar</option>
               </select>
             )}
+            <button className="o3d-ferr" aria-pressed={emGrades} onClick={() => setEmGrades(!emGrades)} title="Trocar entre peças sólidas e só as arestas">{emGrades ? 'Ver sólido' : 'Ver em grades'}</button>
             <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>

@@ -131,6 +131,65 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (noSolido) solido.setColorAt(parte.iS, cor)
       if (noVidro) vidro.setColorAt(parte.iV, cor)
     }
+    corNasGrades(id)
+  }
+
+  // ── Grades (pedido do dono, 10/12): o 3D só com as arestas das peças, cada uma na sua cor ──
+  // Montadas na 1ª vez que se pedem: uma linha só para o modelo todo; cada pedaço guarda a faixa dele.
+  let grades = null
+  let emGrades = false
+  function corNasGrades(id) {
+    const p = pecas.get(id)
+    if (!grades || !p?.partes) return
+    const c = grades.cor.array
+    for (const parte of p.partes) {
+      const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
+      const alfa = !p.visivel || p.cortada || opacidade <= 0.02 ? 0 : opacidade < SOLIDO_A_PARTIR ? 0.3 : 1
+      const cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
+      for (let i = parte.grade[0] * 4; i < parte.grade[1] * 4; i += 4) { c[i] = cor.r; c[i + 1] = cor.g; c[i + 2] = cor.b; c[i + 3] = alfa }
+    }
+    grades.cor.needsUpdate = true
+  }
+  function montarGrades() {
+    const arestas = new Map() // forma → posições das arestas (a forma repetida é calculada uma vez)
+    let total = 0
+    for (const p of pecas.values()) for (const parte of p.partes ?? []) {
+      if (!arestas.has(parte.forma)) arestas.set(parte.forma, new THREE.EdgesGeometry(formas[parte.forma].g, 20).attributes.position.array)
+      const n = arestas.get(parte.forma).length / 3
+      parte.grade = [total, total + n]
+      total += n
+    }
+    const pos = new Float32Array(total * 3)
+    const v = new THREE.Vector3()
+    for (const p of pecas.values()) for (const parte of p.partes ?? []) {
+      const a = arestas.get(parte.forma)
+      for (let i = 0, j = parte.grade[0] * 3; i < a.length; i += 3, j += 3) {
+        v.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(parte.matriz)
+        pos[j] = v.x; pos[j + 1] = v.y; pos[j + 2] = v.z
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    const cor = new THREE.BufferAttribute(new Float32Array(total * 4), 4)
+    g.setAttribute('color', cor)
+    const linhas = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true }))
+    linhas.frustumCulled = false
+    linhas.raycast = () => {} // o toque continua achando a peça pelas faces (escondidas, mas no lugar)
+    cena.add(linhas)
+    grades = { linhas, cor }
+    for (const id of pecas.keys()) corNasGrades(id)
+  }
+  // As faces escondidas continuam respondendo ao toque (o raio não olha o visible).
+  function aparencia(emLinhas) {
+    solido.visible = vidro.visible = !emLinhas
+    if (grades) grades.linhas.visible = emLinhas
+    for (const m of malhasCortadas) m.material.wireframe = emLinhas
+  }
+  function modoGrades(sim) {
+    emGrades = Boolean(sim)
+    if (emGrades && !grades) montarGrades()
+    aparencia(emGrades)
+    desenhar()
   }
   for (const id of pecas.keys()) aplicar(id)
 
@@ -272,7 +331,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           ...(g[k][0] > 1e-6 ? [new THREE.Plane(vetorDo(k, 1), -real(k, g[k][0]))] : []),
           ...(g[k][1] < 1 - 1e-6 ? [new THREE.Plane(vetorDo(k, -1), real(k, g[k][1]))] : []),
         ])
-        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos })
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: emGrades })
         const malhas = inteira.partes.map((pedaco) => {
           const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
           m.matrixAutoUpdate = false
@@ -476,7 +535,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     camera.lookAt(centro)
     const fundo = cena.background
     cena.background = new THREE.Color('#F4F6F5') // fundo claro: o relatório é impresso em papel branco
+    if (emGrades) aparencia(false) // a foto do relatório sai sempre sólida
     desenho.render(cena, camera)
+    if (emGrades) aparencia(true)
     const imagem = desenho.domElement.toDataURL('image/jpeg', 0.85)
     cena.background = fundo
     camera.position.copy(antes.pos); camera.near = antes.near; camera.far = antes.far
@@ -534,6 +595,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     modoCortar,
     pctsDoCorte,
     modoRetangulo,
+    modoGrades,
     destruir() {
       destruido = true
       cancelAnimationFrame(quadro)
@@ -545,6 +607,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       plano.geometry.dispose(); plano.material.dispose()
       grupoCanteiro.traverse((o) => o.geometry?.dispose()); for (const m of matDe.values()) m.dispose()
       if (grade) { grade.geometry.dispose(); grade.material.dispose() }
+      if (grades) { grades.linhas.geometry.dispose(); grades.linhas.material.dispose() }
       desenho.dispose()
       desenho.domElement.remove()
     },

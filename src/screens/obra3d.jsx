@@ -223,7 +223,7 @@ async function lerCronogramaPdf(arquivo) {
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
 // Ordem pedida pelo dono (08/12): Integração, IFC, Execução %, Cronograma, Plano de concretagem, Acompanhamento e o resto.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', planejamento: 'Planejamento', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -645,7 +645,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'qualidade' ? (!porId[id]?.guid || !aceitaConcreto(porId[id]) ? { cor: '#55625B', opacidade: 0.15 }
         : sitConcDia[porId[id].guid] ? { cor: COR_CONC_DIA[sitConcDia[porId[id].guid]], opacidade: 1 } // concretagem do dia: reprovado vermelho, aprovado verde, concretada azul
         : { cor: COR_QUALIDADE[situacaoQualidade(concretoPorGuid[porId[id].guid])], opacidade: 1 })
-      : aba === 'medicao' || aba === 'planejamento' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
+      : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' ? (fimReal[id] && fimReal[id] <= hoje ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
@@ -903,11 +903,6 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           </>
         )}
         {aba === 'pessoal' && <AbaPessoal funcionarios={data.funcionarios ?? []} aoSalvar={carga.mdoSalva} />}
-        {aba === 'planejamento' && (() => {
-          const pecasPlan = (modoSel ? [...selecionados].map((id) => porId[id]) : [elemento]).filter((e) => e?.guid)
-          return <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
-            registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />
-        })()}
         {aba === 'medicao' && (
           <>
             {modoSel && <MedicaoDeVarias elementos={[...selecionados].map((id) => porId[id]).filter(Boolean)} funcionarios={data.funcionarios ?? []}
@@ -946,7 +941,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               return r
             }}
             verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} irAcompanhamento={() => setAba('acompanhamento')}
-            garantirConcretagem={garantirConcretagem} />
+            garantirConcretagem={garantirConcretagem}
+            planejamento={(pecasPlan) => <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
+              registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />} />
         )}
         {aba === 'qualidade' && (
           <>
@@ -1656,7 +1653,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem }) {
+function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento }) {
   const [nova, setNova] = useState(false)
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
@@ -1704,12 +1701,29 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, eta
       )}
       {elemento && (() => {
         // Plano (pedido do dono, 08/12): na peça tocada, nº, data, início e término da concretagem. Os caminhões vão na aba Acompanhamento.
+        // Depois (pedido do dono, 10/12: Plano e Planejamento juntos), a equipe que vai trabalhar na peça.
         const etapa = etapas.find((e) => e.pecas.includes(elemento.guid))
         const conc = concDia.find((c) => c.id === etapa?.concretagemId) ?? concDia.find((c) => c.pecas.includes(elemento.guid))
-        return <DadosDaConcretagem key={conc?.id ?? elemento.guid} conc={conc} etapa={etapa} numero={proximoNumeroConcretagem(concDia)} hoje={hoje} classeIfc={classeDe(elemento.guid)}
-          carga={carga} criar={(classe, dados) => garantirConcretagem(elemento.guid, classe, dados)} irAcompanhamento={irAcompanhamento}
-          lancado={conc ? lancadoPorPeca(conc).porPeca[elemento.guid]?.m3 ?? 0 : null} projeto={volumeDe(elemento.guid)} />
+        return (
+          <>
+            <DadosDaConcretagem key={conc?.id ?? elemento.guid} conc={conc} etapa={etapa} numero={proximoNumeroConcretagem(concDia)} hoje={hoje} classeIfc={classeDe(elemento.guid)}
+              carga={carga} criar={(classe, dados) => garantirConcretagem(elemento.guid, classe, dados)} irAcompanhamento={irAcompanhamento}
+              lancado={conc ? lancadoPorPeca(conc).porPeca[elemento.guid]?.m3 ?? 0 : null} projeto={volumeDe(elemento.guid)} />
+            {!modoSel && (
+              <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+                <b>Equipe que vai trabalhar</b>
+                {conc ? planejamento([elemento]) : <p className="sub" style={{ margin: 0 }}>Crie a concretagem acima; depois aloque aqui os funcionários desta peça.</p>}
+              </div>
+            )}
+          </>
+        )
       })()}
+      {modoSel && guidsSel.length > 0 && (
+        <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+          <b>Equipe que vai trabalhar nas {guidsSel.length} {guidsSel.length === 1 ? 'peça selecionada' : 'peças selecionadas'}</b>
+          {planejamento(guidsSel.map((g) => porGuidEl[g]).filter(Boolean))}
+        </div>
+      )}
       {elemento && divisao && <div className="o3d-caminhao" style={{ marginTop: 8 }}><b>Cortar a peça (juntas de concretagem)</b>{divisao}</div>}
       {!elemento && <p className="sub" style={{ marginTop: 12 }}>Toque numa peça de concreto (pilar, viga, laje, fundação, escada) para cortar.</p>}
       {concDia.length > 0 && <div style={{ marginTop: 16 }}><RelatorioPorNumeroOuData lista={concDia} relatorio={relatorio} relatorioTodas={relatorioTodas} /></div>}

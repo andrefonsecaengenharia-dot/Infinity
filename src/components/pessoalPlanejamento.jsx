@@ -127,7 +127,7 @@ export function FinalizarPeca({ elemento, registros, hoje, aoSalvar, concluida }
   return (
     <div className="o3d-caminhao" style={{ marginTop: 10 }}>
       <b>Finalizar a peça</b>
-      <p className="sub" style={{ margin: '2px 0 6px' }}>{concluida ? 'Peça já finalizada. Finalizar de novo troca a data de término.' : abertos.length ? `Serviços planejados em aberto: ${abertos.map((r) => r.servico).join(', ')}.` : 'Sem equipe planejada (aba Planejamento): finalizar só marca o término.'}</p>
+      <p className="sub" style={{ margin: '2px 0 6px' }}>{concluida ? 'Peça já finalizada. Finalizar de novo troca a data de término.' : abertos.length ? `Serviços planejados em aberto: ${abertos.map((r) => r.servico).join(', ')}.` : 'Sem equipe planejada (aba Plano de concretagem): finalizar só marca o término.'}</p>
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', alignItems: 'flex-end' }}>
         <label className="gv-campo">Data do término<input type="date" value={fim} max={hoje} onChange={(e) => setFim(e.target.value)} /></label>
         <button className="btn" onClick={finalizar} disabled={salvando || !fim}>{salvando ? 'Salvando…' : 'Finalizar'}</button>

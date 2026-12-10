@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -2595,7 +2595,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
       {vista === 'caminhoes' && <>
       {lista.map((k, i) => editando === k.id
         ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
-        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} fck={r.fck} hoje={hoje} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} />)}
+        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} />)}
       {editando === 'novo'
         ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditando('novo')}>+ Caminhão</button>}
@@ -2672,8 +2672,7 @@ function DesenhoCaminhao({ resta, cor = 'var(--destaque)' }) {
   )
 }
 
-function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar, nomeDe, volumeDe }) {
-  const ac = aceiteDoCaminhao(k, fck)
+function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe }) {
   const alertas = alertasDoCaminhao(k, conc.classe)
   const [aberto, setAberto] = useState(false)
   const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
@@ -2713,8 +2712,6 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar, nomeDe, volumeDe 
         {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe ?? '—'}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
         {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>{k.abatimentos?.length ? <> · abatimento <b>{k.abatimentos.map(fmtNum).join(' / ')} cm</b></> : null}
       </small>
-      <span className={`o3d-aceite ${ac.situacao}`}>{NOME_ACEITE[ac.situacao]}{ac.mpa != null ? ` · ${fmtNum(ac.mpa)} MPa aos ${ac.idade} dias (fck ${fck})` : ''}</span>
-      <TabelaCP caminhao={{ ...k, data: conc.data }} hoje={hoje} carga={carga} />
       </>}
     </div>
   )

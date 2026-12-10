@@ -1200,7 +1200,7 @@ function acharCaminhao(id) {
 // Fica na mesma lista 'concretagens' (é ela que sobe para o servidor); o que a separa dos caminhões
 // antigos é ter `pecas`: { id, data, titulo, classe, pedidoM3, concreteira, pecas: [guid], caminhoes: [...] }.
 // Cria (sem id) ou edita (com id); editar mantém os caminhões.
-export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada }) {
+export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada, semPecas = false }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1208,7 +1208,7 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
   const lista = (concretagens[obraAtualId] ??= [])
   const atual = id ? lista.find((c) => c.id === id && ehConcretagemDoDia(c)) : null
   // o término já salvo também é conferido contra a data nova (quem edita pelo Controle tecnológico não o manda)
-  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim, terminoPrevisto: terminoPrevisto === undefined ? atual?.terminoPrevisto : terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada })
+  const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim, terminoPrevisto: terminoPrevisto === undefined ? atual?.terminoPrevisto : terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada, semPecas: semPecas || (atual && !atual.pecas.length) })
   if (invalido) return falha(invalido)
   if (guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   const campos = { numero: String(numero ?? '').trim(), horaInicio: horaInicio || null, horaFim: horaFim || null, data, titulo: String(titulo ?? '').trim(), classe: lerClasse(classe), pedidoM3: pedidoM3 ?? null, concreteira: String(concreteira ?? '').trim(), pecas: guids }
@@ -1330,6 +1330,31 @@ export function atualizarEtapa(id, { programacao, checklist, liberar, prazos, po
 }
 
 // Tira peças da etapa (as que não estão nela são ignoradas).
+// Elementos da concretagem do Plano (pedido do dono, 10/12): põe e tira peças da concretagem e da etapa dela numa
+// gravação só. Peça de outra concretagem é recusada; tirar é recusado se algum caminhão já lançou concreto nela.
+export function pecasDaConcretagem(concretagemId, { por = [], tirar = [] }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  if ([...por, ...tirar].some((g) => !guidValido(g))) return falha('Peça inválida.')
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  if (!conc) return falha('Concretagem não encontrada.')
+  const outra = lista.find((c) => c !== conc && ehConcretagemDoDia(c) && c.pecas.some((g) => por.includes(g)))
+  if (outra) return falha(`Uma das peças já está na concretagem nº ${outra.numero || '—'}. Tire de lá primeiro.`)
+  const usadas = new Set(conc.caminhoes.flatMap((k) => distribuicaoDoCaminhao(k, conc).map((d) => d.guid)))
+  if (tirar.some((g) => usadas.has(g))) return falha('Essa peça já recebeu concreto de um caminhão: corrija o caminhão antes de tirar.')
+  const fora = new Set(tirar)
+  conc.pecas = [...new Set([...conc.pecas, ...por])].filter((g) => !fora.has(g))
+  const etapas = lista.filter(ehEtapaDoPlano)
+  const etapa = etapas.find((e) => e.concretagemId === conc.id)
+  if (etapa) {
+    porNaEtapa(etapas, etapa.id, por).forEach((nova, i) => { etapas[i].pecas = nova.pecas })
+    etapa.pecas = etapa.pecas.filter((g) => !fora.has(g))
+  }
+  return salvo('concretagens', copia(lista))
+}
+
 export function tirarDaEtapa(id, guids) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()

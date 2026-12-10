@@ -26,7 +26,7 @@ export const ehConcretagemDoDia = (x) => Array.isArray(x?.pecas) && !x.plano // 
 
 // terminoPrevisto (pedido do dono, 10/12): dia previsto para acabar o serviço; não vem antes de `data` (início do serviço).
 // cargaCaminhao: quantos m³ cada caminhão traz (o engenheiro informa); com ela, o nº de caminhões (`caminhoesDoPedido`).
-export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null, terminoPrevisto = null, cargaCaminhao = null, fckSolicitado = null, finalizada = null }) {
+export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio = null, horaFim = null, terminoPrevisto = null, cargaCaminhao = null, fckSolicitado = null, finalizada = null, semPecas = false }) {
   if (finalizada && !DATA.test(finalizada)) return 'Data de finalização inválida.'
   if (fckSolicitado != null && !(fckSolicitado > 0 && fckSolicitado <= 150)) return 'fck solicitado: um número em MPa, maior que 0 e até 150 (ex.: 30).'
   if (cargaCaminhao != null && !(cargaCaminhao > 0 && cargaCaminhao <= 20)) return 'Carga de cada caminhão: um número em m³, maior que 0 e até 20 (ex.: 8).'
@@ -37,7 +37,8 @@ export function validarConcretagem({ data, classe, pedidoM3, pecas, horaInicio =
   if (horaFim && !HORA.test(horaFim)) return 'Hora de término inválida (ex.: 12:30).'
   if (!lerClasse(classe)) return 'Informe a classe do concreto (ex.: C30).'
   if (pedidoM3 != null && !(pedidoM3 > 0 && pedidoM3 <= 5000)) return 'Volume pedido inválido: use um número em m³, como 42,5.'
-  if (!Array.isArray(pecas) || !pecas.length) return 'Escolha as peças da concretagem no 3D.'
+  // semPecas: a concretagem do Plano nasce vazia e os elementos são alocados depois (pedido do dono, 10/12)
+  if (!Array.isArray(pecas) || (!pecas.length && !semPecas)) return 'Escolha as peças da concretagem no 3D.'
   return null
 }
 

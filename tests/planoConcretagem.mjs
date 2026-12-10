@@ -115,5 +115,21 @@ conferir('apagar a etapa', (await etapasDe()).length, 1)
   conferir('apagar a etapa leva a concretagem dela e toda a equipe/medição das peças; a de outra peça fica', [ra.apagado, todas.some((c) => c.id === cr.id || c.id === er.id), todas.some((c) => c.id === outra.id), regs.some((x) => x.guid === laje.guid), regs.some((x) => x.guid === viga.guid)], [{ concretagens: 1, equipes: 2, marcadas: 1 }, false, true, false, true])
 }
 
+{
+  const [p1, p2] = (await dados.obterModeloIfc()).data.elementos.filter((e) => ['pilar', 'laje', 'viga'].includes(e.tipo) && e.volume && e.guid !== laje.guid && e.guid !== viga.guid)
+  // Concretagem do Plano nasce sem peça; os elementos entram e saem depois, junto com a etapa dela.
+  const vazia = await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [], semPecas: true })
+  const cv = vazia.data.filter((c) => c.pecas && !c.plano).at(-1)
+  const ev = (await dados.salvarEtapaDoPlano({ nome: 'Etapa V', data: '2026-12-11', concretagemId: cv.id })).data.filter((c) => c.plano).at(-1)
+  conferir('concretagem do Plano sem peça é aceita; a do Controle tecnológico continua exigindo', [cv.pecas, (await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [] })).erro], [[], 'Escolha as peças da concretagem no 3D.'])
+  const r1 = await dados.pecasDaConcretagem(cv.id, { por: [p1.guid, p2.guid] })
+  const depois = (lista) => [lista.find((c) => c.id === cv.id).pecas, lista.find((c) => c.id === ev.id).pecas]
+  conferir('alocar os elementos põe na concretagem e na etapa', depois(r1.data), [[p1.guid, p2.guid], [p1.guid, p2.guid]])
+  const r2 = await dados.pecasDaConcretagem(cv.id, { tirar: [p2.guid] })
+  conferir('tirar o elemento tira dos dois', depois(r2.data), [[p1.guid], [p1.guid]])
+  await dados.salvarCaminhaoDoDia(cv.id, { nf: '7001', m3: 8, usina: '07:00', chegada: '07:40', saida: '08:20', slump: 10, abatimentos: [10] })
+  conferir('peça que já recebeu caminhão não sai; peça de outra concretagem não entra', [(await dados.pecasDaConcretagem(cv.id, { tirar: [p1.guid] })).erro?.slice(0, 22), (await dados.pecasDaConcretagem((await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [], semPecas: true })).data.filter((c) => c.pecas && !c.plano).at(-1).id, { por: [p1.guid] })).erro?.slice(0, 30)], ['Essa peça já recebeu c', 'Uma das peças já está na concr'])
+}
+
 console.log(`${ok}/${tot} — plano de concretagem`)
 process.exit(ok === tot ? 0 : 1)

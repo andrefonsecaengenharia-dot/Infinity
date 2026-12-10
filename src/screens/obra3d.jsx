@@ -4,7 +4,7 @@ import {
   usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
-  apagarConcretagemDoDia, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
+  apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
@@ -141,6 +141,7 @@ export function Obra3D({ goto }) {
     },
     // Concretagem do dia (várias peças) e os caminhões dela, com os corpos de prova de uma vez.
     salvarConcDia: async (c) => { const r = await salvarConcretagemDoDia(c); if (r.erro) return r; avisar(c.id ? 'Concretagem salva' : `✓ Concretagem aberta com ${c.pecas.length} ${c.pecas.length === 1 ? 'peça' : 'peças'}`); recarregar(); return r },
+    pecasConc: async (id, mudar, msg) => { const r = await pecasDaConcretagem(id, mudar); if (r.erro) return r; avisar(msg); recarregar(); return r },
     // Plano de concretagem: etapas com as peças e partes.
     salvarEtapa: async (e, msg) => { const r = await salvarEtapaDoPlano(e); if (r.erro) return r; if (msg) avisar(msg); recarregar(); return r },
     atualizarEtapa: async (id, campos, msg) => { const r = await atualizarEtapa(id, campos); if (r.erro) return r; if (msg) avisar(msg); recarregar(); return r },
@@ -391,6 +392,16 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const nova = r.data.filter(ehConcretagemDoDia).at(-1)
     const r2 = await carga.salvarEtapa({ id: etapa.id, nome: etapa.nome, data: etapa.data, concretagemId: nova.id })
     return r2.erro ? r2 : { id: nova.id }
+  }
+
+  // Plano (pedido do dono, 10/12): a concretagem nasce sem peça, com uma etapa só dela; os elementos vêm depois.
+  async function criarConcretagemDoPlano(classe, dados) {
+    const nome = proximoNome(etapasPlano)
+    const rc = await salvarConcretagemDoDia({ ...dados, classe, titulo: nome, pecas: [], semPecas: true })
+    if (rc.erro) return rc
+    const nova = rc.data.filter(ehConcretagemDoDia).at(-1)
+    const r = await carga.salvarEtapa({ nome, data: dados.data, concretagemId: nova.id }, `✓ Concretagem nº ${nova.numero} criada. Agora escolha os elementos.`)
+    return r.erro ? r : { id: nova.id }
   }
 
   function relatorioConcretagem(concOuLista) {
@@ -958,7 +969,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               return r
             }}
             verConcretagem={(id) => { setAba('qualidade'); setConcVista(id) }} concDia={concDia} relatorio={relatorioConcretagem} relatorioTodas={relatorioDeTodas} nVarios={variosCaminhoes.size} nProntas={data.modelo.elementos.filter((e) => concretoPronto(e.id)).length} irAcompanhamento={() => setAba('acompanhamento')}
-            garantirConcretagem={garantirConcretagem}
+            garantirConcretagem={garantirConcretagem} criarDoPlano={criarConcretagemDoPlano} limparSel={() => { setSelecionados(new Set()); setModoSel(false) }}
             planejamento={(pecasPlan, inicioFixo = null) => <AbaPlanejamento key={pecasPlan.map((e) => e.guid).join(',')} pecas={pecasPlan} inicioFixo={inicioFixo} funcionarios={data.funcionarios ?? []} volumeDe={(e) => volumeDoGuid(e.guid)}
               registrosDe={(g) => mdoPorGuid[g] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} irPessoal={() => setAba('pessoal')} nomeDe={(e) => nomeDaPeca(e, nomePav)} />} />
         )}
@@ -1670,8 +1681,11 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento }) {
+function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, relatorio, garantirConcretagem, planejamento, criarDoPlano, limparSel }) {
   const [nova, setNova] = useState(false)
+  const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
+  const [criando, setCriando] = useState(false)
+  const aberta = concDia.find((c) => c.id === abertaId) ?? null
   const concreto = Object.values(porGuidEl).filter(aceitaConcreto)
   const noPlano = new Set(etapas.flatMap((e) => e.pecas))
   const volTotal = concreto.reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0)
@@ -1708,7 +1722,24 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
         <li><i style={{ background: COR_CONCRETO }} />Lançamento concluído (cor de concreto)<b>{nProntas} {nProntas === 1 ? 'peça' : 'peças'}</b></li>
         {nVarios > 0 && <li><i style={{ background: COR_VARIOS_CAMINHOES }} />Mais de um caminhão na peça<b>{nVarios} {nVarios === 1 ? 'peça' : 'peças'}</b></li>}
       </ul>
-      {elemento && (
+      <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 12 }}>
+        {!criando && !aberta && <button className="btn" onClick={() => setCriando(true)}>+ Nova concretagem</button>}
+        {!criando && concDia.length > 0 && (
+          <label className="gv-campo" style={{ minWidth: 200 }}>Concretagem em montagem
+            <select value={aberta?.id ?? ''} onChange={(e) => { setAbertaId(e.target.value || null); setCriando(false) }}>
+              <option value="">— escolher —</option>
+              {concDia.map((c) => <option key={c.id} value={c.id}>nº {c.numero || '—'} · {formatarData(c.data)} · {c.pecas.length} {c.pecas.length === 1 ? 'elemento' : 'elementos'}</option>)}
+            </select>
+          </label>
+        )}
+        {(criando || aberta) && <button className="link" onClick={() => { setCriando(false); setAbertaId(null); limparSel() }}>Fechar</button>}
+      </div>
+      {criando && <DadosDaConcretagem key="nova" numero={proximoNumeroConcretagem(concDia)} hoje={hoje} carga={carga} titulo="Nova concretagem"
+        criar={async (classe, dados) => { const r = await criarDoPlano(classe, dados); if (r?.id) { setAbertaId(r.id); setCriando(false) } return r }} />}
+      {aberta && <ConcretagemEmMontagem key={aberta.id} conc={aberta} etapa={etapas.find((e) => e.concretagemId === aberta.id)} numero={aberta.numero} hoje={hoje} carga={carga}
+        porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
+        planejamento={planejamento} irAcompanhamento={irAcompanhamento} />}
+      {!aberta && !criando && elemento && (
         <div className="o3d-caminhao" style={{ marginTop: 12 }}>
           <b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'} · {nomePav[elemento.pavimentoId] ?? 'sem andar'}</b>
           <small className="sub" style={{ margin: 0 }}>
@@ -1717,7 +1748,7 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
           </small>
         </div>
       )}
-      {elemento && (() => {
+      {!aberta && !criando && elemento && (() => {
         // Plano (pedido do dono, 08/12): na peça tocada, nº, data, início e término da concretagem. Os caminhões vão na aba Acompanhamento.
         // Depois (pedido do dono, 10/12: Plano e Planejamento juntos), a equipe que vai trabalhar na peça.
         const etapa = etapas.find((e) => e.pecas.includes(elemento.guid))
@@ -1738,7 +1769,7 @@ function PlanoDeConcretagem({ irAcompanhamento, relatorioTodas, nVarios = 0, nPr
           </>
         )
       })()}
-      {modoSel && guidsSel.length > 0 && (
+      {!aberta && modoSel && guidsSel.length > 0 && (
         <div className="o3d-caminhao" style={{ marginTop: 8 }}>
           <b>Equipe que vai trabalhar nas {guidsSel.length} {guidsSel.length === 1 ? 'peça selecionada' : 'peças selecionadas'}</b>
           {planejamento(guidsSel.map((g) => porGuidEl[g]).filter(Boolean))}
@@ -2077,7 +2108,7 @@ function tituloDasPecas(guids, porGuidEl, nomePav) {
 
 // Plano: a concretagem da peça tocada — nº, data, hora de início (equipe em campo) e de término. Sem concretagem, cria
 // (a peça entra numa etapa e a concretagem do dia é aberta); com ela, edita. Os caminhões são lançados no Acompanhamento.
-function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar, irAcompanhamento, lancado, projeto, volumeConc }) {
+function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar, irAcompanhamento, lancado, projeto, volumeConc, titulo = 'Nova concretagem desta peça' }) {
   const num = (n) => (n == null ? '' : String(n).replace('.', ','))
   const [c, setC] = useState({ numero: conc?.numero ?? numero, data: conc?.data ?? etapa?.data ?? hoje, horaInicio: conc?.horaInicio ?? '', classe: conc?.classe ?? classeIfc ?? '', pedido: num(conc?.pedidoM3), cargaCam: num(conc?.cargaCaminhao), fck: num(conc?.fckSolicitado) })
   const fckSolicitado = c.fck.trim() ? lerNumero(c.fck) : null
@@ -2099,11 +2130,11 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
     setErro(null)
     const r = conc ? await carga.salvarConcDia({ ...conc, ...dados }) : await criar(c.classe, dados)
     if (r?.erro) return setErro(r.erro)
-    setOk(conc ? '✓ Concretagem atualizada.' : '✓ Concretagem criada. Agora aloque a equipe e informe o término previsto, abaixo.')
+    setOk(conc ? '✓ Concretagem atualizada.' : '✓ Concretagem criada.')
   }
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
-      <b>1 · {conc ? `Concretagem nº ${conc.numero || '—'}` : 'Nova concretagem desta peça'}</b>
+      <b>1 · {conc ? `Concretagem nº ${conc.numero || '—'}` : titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">Nº da concretagem<input value={c.numero} onChange={campo('numero')} /></label>
         <label className="gv-campo">Data de início do serviço<input type="date" value={c.data} onChange={campo('data')} /></label>
@@ -2123,7 +2154,7 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
         {nCam ? <><b>{nCam.caminhoes} {nCam.caminhoes === 1 ? 'caminhão' : 'caminhões'}</b> para {m3t(nCam.volume)} ({nCam.peloSolicitado ? 'solicitado' : 'projeto'}){nCam.caminhoes > 1 && nCam.ultimo !== cargaCaminhao ? ` · o último com ${m3t(nCam.ultimo)}` : ''}</>
           : 'Informe a carga de cada caminhão para saber quantos caminhões vêm.'}
       </p>
-      {conc && <small className="sub" style={{ margin: 0 }}>{conc.caminhoes.length} {conc.caminhoes.length === 1 ? 'caminhão' : 'caminhões'} · lançado nesta peça {m3t(lancado)} de {m3t(projeto)} de projeto</small>}
+      {conc && lancado !== undefined && <small className="sub" style={{ margin: 0 }}>{conc.caminhoes.length} {conc.caminhoes.length === 1 ? 'caminhão' : 'caminhões'} · lançado nesta peça {m3t(lancado)} de {m3t(projeto)} de projeto</small>}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       {ok && <p className="sub" role="status" style={{ margin: '4px 0 0' }}>{ok}</p>}
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
@@ -2134,14 +2165,72 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
   )
 }
 
+// Concretagem do Plano em montagem (pedido do dono, 10/12): 1 dados, 2 elementos (seleciona no 3D e confirma),
+// 3 equipe de cada elemento, 4 término. Os caminhões vão no Acompanhamento.
+function ConcretagemEmMontagem({ conc, etapa, hoje, carga, porGuidEl, volumeDe, classeDe, nomePav, guidsSel, modoSel, selecionar, limparSel, planejamento, irAcompanhamento }) {
+  const [erro, setErro] = useState(null)
+  const [equipeDe, setEquipeDe] = useState(null) // guid do elemento com a equipe aberta
+  const els = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean)
+  const novos = guidsSel.filter((g) => !conc.pecas.includes(g))
+  const vol = els.length ? Math.round(els.reduce((s, e) => s + (volumeDe(e.guid) ?? 0), 0) * 1000) / 1000 : null
+  async function mudar(m, msg) {
+    setErro(null)
+    const r = await carga.pecasConc(conc.id, m, msg)
+    if (r?.erro) setErro(r.erro)
+    return r
+  }
+  return (
+    <>
+      <DadosDaConcretagem conc={conc} etapa={etapa} hoje={hoje} carga={carga} classeIfc={els.map((e) => classeDe(e.guid)).find(Boolean)} volumeConc={vol} irAcompanhamento={irAcompanhamento} />
+      <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+        <b>2 · Elementos da concretagem · {els.length}{vol != null ? ` · ${m3t(vol)}` : ''}</b>
+        {!modoSel
+          ? <><small className="sub" style={{ margin: 0 }}>Toque em "Selecionar elementos no 3D", marque as peças e confirme.</small>
+            <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}><button className="btn" onClick={selecionar}>Selecionar elementos no 3D</button></div></>
+          : <><small className="sub" style={{ margin: 0 }} role="status">{novos.length ? `${novos.length} ${novos.length === 1 ? 'elemento novo marcado' : 'elementos novos marcados'}.` : 'Toque nas peças de concreto no 3D (Ctrl + clique ou retângulo juntam várias).'}</small>
+            <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
+              <button className="btn" disabled={!novos.length} onClick={async () => { const r = await mudar({ por: novos }, `✓ ${novos.length} ${novos.length === 1 ? 'elemento ligado' : 'elementos ligados'} à concretagem nº ${conc.numero}`); if (!r?.erro) limparSel() }}>Confirmar {novos.length || ''} {novos.length === 1 ? 'elemento' : 'elementos'}</button>
+              <button className="link" onClick={limparSel}>Cancelar</button>
+            </div></>}
+        {erro && <p className="erro-campo" role="alert">{erro}</p>}
+        {els.length > 0 && (
+          <ul className="o3d-lista-pecas" style={{ margin: '8px 0 0', padding: 0, listStyle: 'none' }}>
+            {els.map((e) => (
+              <li key={e.guid} style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', padding: '3px 0' }}>
+                <span>{nomeDaPeca(e, nomePav)} · {m3t(volumeDe(e.guid))}</span>
+                <button className="link" onClick={() => window.confirm(`Tirar ${nomeDaPeca(e, nomePav)} da concretagem?`) && mudar({ tirar: [e.guid] }, 'Elemento tirado da concretagem')}>Tirar</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="o3d-caminhao" style={{ marginTop: 8 }}>
+        <b>3 · Equipe de cada elemento</b>
+        {!els.length
+          ? <small className="sub" style={{ margin: 0 }}>Ligue os elementos acima; depois aloque aqui os funcionários de cada um.</small>
+          : <>
+            <label className="gv-campo" style={{ marginTop: 6 }}>Elemento
+              <select value={equipeDe ?? ''} onChange={(ev) => setEquipeDe(ev.target.value || null)}>
+                <option value="">— escolher o elemento —</option>
+                {els.map((e) => <option key={e.guid} value={e.guid}>{nomeDaPeca(e, nomePav)}</option>)}
+              </select>
+            </label>
+            {equipeDe && porGuidEl[equipeDe] && conc.pecas.includes(equipeDe) && planejamento([porGuidEl[equipeDe]], conc.data)}
+          </>}
+      </div>
+      <TerminoPrevisto key={`termino-${conc.id}`} conc={conc} carga={carga} passo={4} />
+    </>
+  )
+}
+
 // 3º passo do Plano (pedido do dono, 10/12): depois da equipe, o término previsto do serviço (e a hora de término, se já souber).
-function TerminoPrevisto({ conc, carga }) {
+function TerminoPrevisto({ conc, carga, passo }) {
   const [t, setT] = useState({ terminoPrevisto: conc.terminoPrevisto ?? '', horaFim: conc.horaFim ?? '' })
   const [erro, setErro] = useState(null)
   const [ok, setOk] = useState(null)
   async function salvar() {
     const dados = { ...conc, terminoPrevisto: t.terminoPrevisto || null, horaFim: t.horaFim || null }
-    const e = validarConcretagem(dados)
+    const e = validarConcretagem({ ...dados, semPecas: true })
     if (e) return setErro(e)
     const r = await carga.salvarConcDia(dados)
     if (r?.erro) return setErro(r.erro)
@@ -2149,7 +2238,7 @@ function TerminoPrevisto({ conc, carga }) {
   }
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
-      <b>3 · Término previsto</b>
+      <b>{passo ?? 3} · Término previsto</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">Data de término prevista<input type="date" value={t.terminoPrevisto} min={conc.data} onChange={(e) => { setT({ ...t, terminoPrevisto: e.target.value }); setOk(null) }} /></label>
         <label className="gv-campo">Hora de término<input type="time" value={t.horaFim} onChange={(e) => { setT({ ...t, horaFim: e.target.value }); setOk(null) }} /></label>

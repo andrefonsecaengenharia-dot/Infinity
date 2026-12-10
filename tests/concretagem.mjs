@@ -263,6 +263,11 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const m = await import('../src/lib/concretagem.js')
   const p = m.caminhoesDoPedido({ solicitado: 25, carga: 8.5 })
   conferir('25 m³ em caminhões de 8,5: dois cheios e o último quebrado com 8', [p.caminhoes, p.cargas, p.cheios], [3, [8.5, 8.5, 8], 2])
+  const conc2 = { pecas: ['A', 'B', 'C'] }
+  const cam = { id: 'k', nf: '1', m3: 8, distribuicao: [{ guid: 'A', m3: 3 }] }
+  conferir('lançar nos blocos: saldo sem nada lançado = nota; com 3 lançados = 5; descarregado = 0',
+    [m.saldoParaLancar({ id: 'n', nf: '2', m3: 8 }, conc2), m.saldoParaLancar(cam, conc2), m.saldoParaLancar({ ...cam, descarregado: true }, conc2)], [8, 5, 0])
+  conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }
 
 console.log(`${ok}/${tot} — concretagem do dia`)

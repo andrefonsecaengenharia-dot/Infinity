@@ -146,6 +146,17 @@ export function saldoDaDigitacao(m3, distribuicao) {
 export function caminhaoZerou(c, conc) {
   return c.m3 > 0 && distribuicaoDoCaminhao(c, conc).length > 0 && saldoDoCaminhao(c, conc) === 0
 }
+// Lançar nos blocos (pedido do dono, 10/12): o caminhão vai sendo lançado bloco a bloco até esgotar.
+// Saldo para lançar = nota − o que já foi para os blocos (também com nada lançado ainda); descarregado = 0.
+export function saldoParaLancar(c, conc) {
+  if (c.descarregado || !(c.m3 > 0)) return 0
+  return Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc)))
+}
+// Novo total do caminhão no bloco: o que ele já tinha lá + o lançado agora (o mesmo bloco pode receber de novo).
+export function somarNoBloco(c, conc, guid, m3) {
+  const atual = distribuicaoDoCaminhao(c, conc).find((d) => d.guid === guid)?.m3 ?? 0
+  return r3x(atual + m3)
+}
 export function perdaDoCaminhao(c, conc) {
   return c.descarregado ? saldoDoCaminhao(c, conc) : 0
 }

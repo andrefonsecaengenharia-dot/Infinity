@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -123,7 +123,7 @@ export function Obra3D({ goto }) {
     descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
     usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3); if (r.erro) avisar(r.erro); else {
       const conc = r.data?.find((c) => c.id === concId), cam = conc?.caminhoes?.find((c) => c.id === camId)
-      avisar(`✓ ${String(m3).replace('.', ',')} m³ lançados nesta peça${cam && caminhaoZerou(cam, conc) ? ` · o caminhão NF ${cam.nf} zerou` : ''}`); recarregar()
+      avisar(`✓ Lançado: a peça tem ${String(m3).replace('.', ',')} m³ deste caminhão${cam && caminhaoZerou(cam, conc) ? ` · o caminhão NF ${cam.nf} zerou` : ''}`); recarregar()
     } return r },
     salvarCanteiro: async (c, msg) => { const r = await salvarCanteiro(c); if (r.erro) avisar(r.erro); else { avisar(msg); recarregar() } return r },
     registrarRompimento: async (id, x) => { const r = await registrarRompimento(id, x); if (r.erro) return r; avisar(`Rompimento de ${x.idade} dias registrado`); recarregar(); return r },
@@ -2590,7 +2590,7 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
       {vista === 'caminhoes' && <>
       {lista.map((k, i) => editando === k.id
         ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
-        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} fck={r.fck} hoje={hoje} carga={carga} editar={() => setEditando(k.id)} />)}
+        : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} fck={r.fck} hoje={hoje} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} />)}
       {editando === 'novo'
         ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditando('novo')}>+ Caminhão</button>}
@@ -2600,7 +2600,55 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
   )
 }
 
-function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
+// Lançar nos blocos (pedido do dono, 10/12): depois de criar o caminhão, o volume dele vai sendo lançado bloco a
+// bloco até esgotar; o mesmo bloco pode receber de vários caminhões (cada bloco mostra quanto já tem e quanto falta).
+function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe }) {
+  const saldo = saldoParaLancar(k, conc)
+  const linhas = volumesPorElemento(conc, volumeDe).linhas
+  const ordem = [...linhas].sort((a, b) => ((b.falta ?? 0) > 0) - ((a.falta ?? 0) > 0)) // os que ainda faltam primeiro
+  const [guid, setGuid] = useState(() => (ordem.find((l) => (l.falta ?? 1) > 0) ?? ordem[0])?.guid ?? '')
+  const [m3, setM3] = useState('')
+  const [erro, setErro] = useState(null)
+  const [salvando, setSalvando] = useState(false)
+  const doCaminhao = distribuicaoDoCaminhao(k, conc)
+  if (!linhas.length) return null
+  const linha = linhas.find((l) => l.guid === guid)
+  const sugerido = Math.round(Math.min(saldo, linha?.falta ?? saldo) * 1000) / 1000
+  const digitado = m3.trim() ? lerNumero(m3) : sugerido
+  async function lancar() {
+    if (!guid) return setErro('Escolha o bloco.')
+    if (!(digitado > 0)) return setErro('Informe os m³ lançados neste bloco.')
+    if (digitado > saldo + 0.0005) return setErro(`O caminhão só tem ${m3t(saldo)} para lançar.`)
+    setSalvando(true)
+    const r = await carga.usarCaminhao(conc.id, k.id, guid, somarNoBloco(k, conc, guid, digitado))
+    setSalvando(false)
+    if (r.erro) return setErro(r.erro)
+    setErro(null); setM3('')
+    const prox = ordem.find((l) => l.guid !== guid && (l.falta ?? 1) > 0)
+    if (prox) setGuid(prox.guid)
+  }
+  return (
+    <div style={{ margin: '6px 0' }}>
+      {doCaminhao.length > 0 && <small className="sub" style={{ display: 'block' }}>Nos blocos: {doCaminhao.map((d) => `${nomeDe(d.guid)} ${m3t(d.m3)}`).join(' · ')}</small>}
+      {saldo > 0 && (
+        <details open={!doCaminhao.length}>
+          <summary><b>Lançar nos blocos</b> · resta {m3t(saldo)} deste caminhão</summary>
+          <div className="o3d-datas" style={{ marginTop: 6 }}>
+            <label className="gv-campo">Bloco<select value={guid} onChange={(e) => { setGuid(e.target.value); setM3('') }}>
+              {ordem.map((l) => <option key={l.guid} value={l.guid}>{nomeDe(l.guid)} · tem {m3t(l.lancado)}{l.projeto != null ? ` de ${m3t(l.projeto)}${l.falta > 0 ? ` (falta ${m3t(l.falta)})` : ' ✓'}` : ''}</option>)}
+            </select></label>
+            <label className="gv-campo">m³ deste caminhão<input inputMode="decimal" value={m3} placeholder={String(sugerido).replace('.', ',')} onChange={(e) => setM3(e.target.value)} /></label>
+          </div>
+          {digitado > 0 && <AvisoSaldo saldo={Math.round((saldo - digitado) * 1000) / 1000} nf={k.nf} depois />}
+          {erro && <p className="erro-campo" role="alert">{erro}</p>}
+          <button className="btn" style={{ marginTop: 6 }} disabled={salvando} onClick={lancar}>{salvando ? 'Lançando…' : 'Lançar no bloco'}</button>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar, nomeDe, volumeDe }) {
   const ac = aceiteDoCaminhao(k, fck)
   const alertas = alertasDoCaminhao(k, conc.classe)
   return (
@@ -2620,10 +2668,11 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
         </span>
       </div>
       <small className="sub" style={{ margin: 0 }}>
-        {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
+        {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe ?? '—'}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
         {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>{k.abatimentos?.length ? <> · abatimento <b>{k.abatimentos.map(fmtNum).join(' / ')} cm</b></> : null}
       </small>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
+      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} />
       <span className={`o3d-aceite ${ac.situacao}`}>{NOME_ACEITE[ac.situacao]}{ac.mpa != null ? ` · ${fmtNum(ac.mpa)} MPa aos ${ac.idade} dias (fck ${fck})` : ''}</span>
       <TabelaCP caminhao={{ ...k, data: conc.data }} hoje={hoje} carga={carga} />
     </div>

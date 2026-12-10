@@ -1256,6 +1256,20 @@ export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3) {
   return salvo('concretagens', copia(lista))
 }
 
+// Caminhão descarregado (pedido do dono, 10/12): o saldo que sobrou sem peça vira perda e o caminhão sai da
+// lista "Usar caminhão já lançado". sim = false desfaz.
+export function marcarCaminhaoDescarregado(concretagemId, caminhaoId, sim = true) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const cam = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))?.caminhoes.find((c) => c.id === caminhaoId)
+  if (!cam) return falha('Caminhão não encontrado.')
+  if (sim) cam.descarregado = true
+  else delete cam.descarregado
+  return salvo('concretagens', copia(lista))
+}
+
 // ── Plano de concretagem: etapas com peças e partes cortadas (regras em lib/planoConcretagem.js) ──
 // Também ficam na lista 'concretagens', marcadas com `plano: true`; uma peça fica numa etapa só.
 // Cria (sem id) ou edita (com id) nome e data; `pecas` (opcional) entram na etapa e saem das outras.

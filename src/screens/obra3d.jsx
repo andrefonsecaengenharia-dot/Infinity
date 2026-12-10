@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  usarCaminhaoNaPeca, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhoesComSaldo, perdaDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhoesComSaldo, perdaDoCaminhao, saldoDoCaminhao, aceiteDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -119,6 +119,7 @@ export function Obra3D({ goto }) {
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
+    descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
     usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3); if (r.erro) avisar(r.erro); else { avisar(`✓ ${String(m3).replace('.', ',')} m³ lançados nesta peça`); recarregar() } return r },
     salvarCanteiro: async (c, msg) => { const r = await salvarCanteiro(c); if (r.erro) avisar(r.erro); else { avisar(msg); recarregar() } return r },
     registrarRompimento: async (id, x) => { const r = await registrarRompimento(id, x); if (r.erro) return r; avisar(`Rompimento de ${x.idade} dias registrado`); recarregar(); return r },
@@ -2210,8 +2211,14 @@ function CaminhaoDoDia({ k, i, conc, fck, hoje, carga, editar }) {
   return (
     <div className="o3d-caminhao">
       <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
-        <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs{perdaDoCaminhao(k, conc) > 0 ? <span style={{ color: 'var(--atrasada, #e5484d)' }}> · não lançado (perda) {m3t(perdaDoCaminhao(k, conc))}</span> : ''}</b>
+        <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs
+          {k.descarregado
+            ? <span> · ✓ descarregado{perdaDoCaminhao(k, conc) > 0 ? <span style={{ color: 'var(--atrasada, #e5484d)' }}> · perda {m3t(perdaDoCaminhao(k, conc))}</span> : ''}</span>
+            : saldoDoCaminhao(k, conc) > 0 ? <span> · saldo {m3t(saldoDoCaminhao(k, conc))}</span> : ''}</b>
         <span>
+          {k.descarregado
+            ? <button className="link" onClick={() => carga.descarregado(conc.id, k.id, false, `Caminhão NF ${k.nf} voltou a ter saldo para lançar.`)}>Desfazer descarregado</button>
+            : <button className="btn leve" onClick={() => { const s = saldoDoCaminhao(k, conc); if (s > 0 && !window.confirm(`Marcar o caminhão NF ${k.nf} como descarregado? O saldo de ${m3t(s)} vai contar como perda.`)) return; carga.descarregado(conc.id, k.id, true, s > 0 ? `✓ Caminhão NF ${k.nf} descarregado · perda ${m3t(s)}` : `✓ Caminhão NF ${k.nf} descarregado`) }}>Marcar descarregado</button>}
           <button className="btn leve" onClick={editar}>✎ Corrigir</button>
           <button className="link" onClick={() => window.confirm(`Apagar o caminhão NF ${k.nf} e os corpos de prova dele?`) && carga.apagarConcreto(k.id)}>Apagar</button>
         </span>
@@ -2247,7 +2254,7 @@ function UsarCaminhao({ caminhoes, guid, falta, carga }) {
   return (
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
       <b>Usar caminhão já lançado</b>
-      <p className="sub" style={{ margin: '2px 0 6px' }}>O mesmo caminhão em várias peças: lance aqui a parte desta peça. O que sobrar sem peça conta como perda.</p>
+      <p className="sub" style={{ margin: '2px 0 6px' }}>O mesmo caminhão em várias peças: lance aqui a parte desta peça. O que sobrar fica de saldo até você marcar o caminhão como descarregado; aí vira perda.</p>
       <div className="o3d-datas">
         <label className="gv-campo">Caminhão<select value={cam?.camId ?? ''} onChange={(e) => { setId(e.target.value); setM3('') }}>
           {deOutras.map((c) => <option key={c.camId} value={c.camId}>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''} · {formatarData(c.data)} · resta {m3t(c.saldo)} de {m3t(c.m3)}</option>)}

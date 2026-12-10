@@ -252,5 +252,6 @@ export function envolverDesenho(v, elementos) {
     enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(paraDesenho))] : ids),
     // O retângulo devolve peças do desenho: a dividida só por % vira todas as partes dela.
     modoRetangulo: (fn, livre) => v.modoRetangulo?.(fn && ((ids) => fn(ids.flatMap((id) => partes[id] ?? [id]))), livre),
+    modoLaco: (fn) => v.modoLaco?.(fn && ((ids) => fn(ids.flatMap((id) => partes[id] ?? [id])))),
   }
 }

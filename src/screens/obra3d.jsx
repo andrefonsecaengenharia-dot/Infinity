@@ -759,6 +759,16 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     const ligado = modoSel && retangulo
     viz.current.modoRetangulo(ligado ? (ids) => setSelecionados((s) => new Set([...s, ...ids.filter((id) => porId[id]?.guid)])) : null, retangulo === 'livre')
   }, [modoSel, retangulo, estado, data, porId])
+  // Seleção livre direto no mouse (pedido do dono, 10/12): arrastar com o botão esquerdo contorna e seleciona.
+  useEffect(() => {
+    if (!viz.current || estado !== 'pronto') return
+    viz.current.modoLaco((ids) => {
+      const validos = ids.filter((id) => porId[id]?.guid)
+      if (!validos.length) return
+      setModoSel(true)
+      setSelecionados((s) => new Set([...s, ...validos]))
+    })
+  }, [estado, data, porId])
   // A estrutura repetida da arquitetura (só desenho) sai do 3D, senão pisca em cima da do TQS.
   useEffect(() => {
     const soDesenho = new Set(data.modelo.soDesenho ?? [])
@@ -838,7 +848,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         <div className="visor-3d" ref={area}>
           {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
           {estado === 'pronto' && aba === 'simulacao' && instanteSim && <p className="o3d-data-sim" aria-hidden="true">{simModo === 'real' ? 'Executado' : 'Planejado'} · {rotuloDoInstante(instanteSim.t, instanteSim.hora)}</p>}
-          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Toque numa peça para ver os dados dela · Ctrl + clique junta várias</p>}
+          {estado === 'pronto' && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · botão direito gira · o do meio move</p>}
           {estado === 'pronto' && aba !== 'simulacao' && (infoSel ?? infoPeca) && <p className="o3d-medidas" role="status">{infoSel ?? infoPeca}</p>}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>

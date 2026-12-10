@@ -223,6 +223,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   pai.appendChild(desenho.domElement)
   const controles = new OrbitControls(camera, desenho.domElement)
   controles.enableDamping = false
+  // Mouse (pedido do dono, 10/12): o botão esquerdo arrastado faz a seleção livre (modoLaco); gira com o
+  // direito e arrasta a vista com o do meio. Sem modoLaco, o esquerdo gira como antes. No toque, um dedo gira.
+  const BOTOES_GIRAR = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
+  const BOTOES_LACO = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
 
   let pendente = false
   let destruido = false // depois de destruir, um quadro já agendado não pode desenhar (os blocos já foram liberados)
@@ -287,6 +291,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   laco2d.appendChild(lacoLinha)
   laco2d.style.display = 'none'
   pai.appendChild(laco2d)
+  let aoLaco = null
+  let gesto = null // o que o arrasto atual faz: 'ret', 'laco' ou nada (gira)
+  function modoLaco(fn) { aoLaco = fn; controles.mouseButtons = fn ? BOTOES_LACO : BOTOES_GIRAR }
   function modoRetangulo(fn, aMao = false) { aoRetangulo = fn; livre = Boolean(fn && aMao); controles.enabled = !fn; quadro2d.hidden = true; laco2d.style.display = 'none' }
   // Ponto dentro do polígono (raio para a direita, conta os cruzamentos).
   function dentro(x, y, pol) {
@@ -298,11 +305,11 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     return d
   }
   const centroTmp = new THREE.Vector3()
-  function pecasNoRetangulo(x0, y0, x1, y1) {
+  function pecasNoRetangulo(x0, y0, x1, y1, emLaco) {
     const r = desenho.domElement.getBoundingClientRect()
     const [a, b] = [Math.min(x0, x1) - r.left, Math.max(x0, x1) - r.left]
     const [c, d] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top]
-    const pol = livre ? laco.map(([x, y]) => [x - r.left, y - r.top]) : null
+    const pol = emLaco ? laco.map(([x, y]) => [x - r.left, y - r.top]) : null
     const ids = []
     for (const [id, p] of pecas) {
       if (!p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02)) continue
@@ -314,9 +321,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     return ids
   }
   desenho.domElement.addEventListener('pointermove', (e) => {
-    if (!aoRetangulo || !inicio) return
+    if (!gesto || !inicio) return
     const r = pai.getBoundingClientRect()
-    if (livre) {
+    if (gesto === 'laco') {
       const ult = laco[laco.length - 1]
       if (!ult || Math.hypot(e.clientX - ult[0], e.clientY - ult[1]) > 3) laco.push([e.clientX, e.clientY])
       lacoLinha.setAttribute('points', laco.map(([x, y]) => `${x - r.left},${y - r.top}`).join(' '))
@@ -326,14 +333,19 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     Object.assign(quadro2d.style, { left: `${Math.min(inicio[0], e.clientX) - r.left}px`, top: `${Math.min(inicio[1], e.clientY) - r.top}px`, width: `${Math.abs(e.clientX - inicio[0])}px`, height: `${Math.abs(e.clientY - inicio[1])}px` })
     quadro2d.hidden = false
   })
-  desenho.domElement.addEventListener('pointerdown', (e) => { inicio = [e.clientX, e.clientY]; laco = [[e.clientX, e.clientY]] })
+  desenho.domElement.addEventListener('pointerdown', (e) => {
+    inicio = [e.clientX, e.clientY]; laco = [[e.clientX, e.clientY]]
+    gesto = aoRetangulo ? (livre ? 'laco' : 'ret') : aoLaco && e.pointerType === 'mouse' && e.button === 0 && !corte && !aoTocarChao ? 'laco' : null
+  })
   desenho.domElement.addEventListener('pointerup', (e) => {
-    if (aoRetangulo && inicio && (livre ? laco.length > 3 : Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5)) { // o laço fecha perto de onde começou
-      quadro2d.hidden = true
-      laco2d.style.display = 'none'
-      const ids = pecasNoRetangulo(inicio[0], inicio[1], e.clientX, e.clientY)
+    const g = gesto
+    gesto = null
+    quadro2d.hidden = true
+    laco2d.style.display = 'none'
+    if (g && inicio && (g === 'laco' ? laco.length > 3 : Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5)) { // o laço fecha perto de onde começou
+      const ids = pecasNoRetangulo(inicio[0], inicio[1], e.clientX, e.clientY, g === 'laco')
       inicio = null
-      return aoRetangulo(ids)
+      return (aoRetangulo ?? aoLaco)(ids)
     }
     if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) return
     const r = desenho.domElement.getBoundingClientRect()
@@ -641,6 +653,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     modoCortar,
     pctsDoCorte,
     modoRetangulo,
+    modoLaco,
     modoGrades,
     destruir() {
       destruido = true

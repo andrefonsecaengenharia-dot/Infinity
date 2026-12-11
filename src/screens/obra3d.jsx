@@ -912,7 +912,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           </>
         )}
         {aba === 'plano' && (
-          <PlanoDeConcretagem etapas={etapasPlano} cores={corEtapa} elemento={elemento?.guid && aceitaConcreto(elemento) ? elemento : null}
+          <PlanoDeConcretagem relatorio={relatorioConcretagem} etapas={etapasPlano} cores={corEtapa} elemento={elemento?.guid && aceitaConcreto(elemento) ? elemento : null}
             guidsSel={(() => { const g = [...selecionados].map((id) => porId[id]?.guid).filter((x) => x && aceitaConcreto(porGuidEl[x])); return g.length || modoSel ? g : elemento?.guid && aceitaConcreto(elemento) ? [elemento.guid] : [] })()}
             modoSel={modoSel} selecionar={() => setModoSel(true)} volumeDe={volumeDoGuid} classeDe={classeDoGuid} porGuidEl={porGuidEl} nomePav={nomePav} hoje={hoje} carga={carga}
             divisao={elemento?.guid && aceitaConcreto(elemento) ? (
@@ -1617,7 +1617,7 @@ const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 
 const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
-function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel, registrosDe }) {
+function PlanoDeConcretagem({ relatorio, irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel, registrosDe }) {
   const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
   const [criando, setCriando] = useState(false)
   const aberta = concDia.find((c) => c.id === abertaId) ?? null
@@ -1741,9 +1741,13 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
       {!aberta && !criando && proc.length > 0 && (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
           {proc.map(({ etapa: e, conc, sit }) => (
-            <li key={e.id}><button className="btn leve" style={{ width: '100%', textAlign: 'left' }} onClick={() => setJanela(e.id)}>
+            <li key={e.id} className="o3d-etapa-linha"><button className="btn leve" style={{ flex: 1, textAlign: 'left' }} onClick={() => setJanela(e.id)}>
               <i className="o3d-cor-etapa" style={{ background: cores[e.id] }} />{e.nome}{e.data ? ` · ${formatarData(e.data)}` : ''}{conc ? ` · concretagem nº ${conc.numero || '—'}${conc.finalizada ? ` · ${textoMinutos(duracaoDaConcretagem(conc))}` : ' · em andamento'}` : ''} · {sit.texto}
-            </button></li>
+            </button>
+              {/* relatório e lixeira na própria linha (pedido do dono, 10/12) */}
+              <button className="btn leve o3d-icone" title={conc ? `Relatório da ${e.nome} (PDF)` : 'Sem concretagem: nada para exportar'} aria-label={`Exportar o relatório da ${e.nome}`} disabled={!conc} onClick={() => relatorio(conc)}>📄</button>
+              <button className="btn leve o3d-icone" title={`Excluir a ${e.nome}`} aria-label={`Excluir a ${e.nome}`} onClick={() => window.confirm(`Excluir a ${e.nome} e reiniciar tudo dela?\n\nSaem: a concretagem (com caminhões e corpos de prova), todo o acompanhamento das peças dela (início, término, horas, m³, aço) e a equipe e a medição dessas peças.\nFicam: só as peças e os cortes.\n\nNão dá para desfazer.`) && carga.apagarEtapa(e.id)}>🗑</button>
+            </li>
           ))}
         </ul>
       )}

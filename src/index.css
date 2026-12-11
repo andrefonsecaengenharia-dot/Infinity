@@ -547,6 +547,9 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d .visor-3d { height: calc(100vh - 170px); box-shadow: none; border-color: var(--linha); }
 .o3d-dica-forte { color: var(--destaque); background: rgba(0, 0, 0, .7); font-weight: 600; }
 .o3d-lancar { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--destaque); border-radius: 6px; }
+.o3d-etapa-linha { display: flex; gap: 6px; align-items: stretch; }
+.o3d-icone { flex: none; min-width: 44px; padding: 0 10px; font-size: 1.1em; }
+.o3d-icone:disabled { opacity: 0.35; cursor: not-allowed; }
 .o3d-cam-info { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .o3d-cam-info li { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--linha); padding: 3px 0; }
 .o3d-cam-info li span { color: var(--tinta-2); }

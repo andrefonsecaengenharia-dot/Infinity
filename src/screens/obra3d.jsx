@@ -153,14 +153,10 @@ export function Obra3D({ goto }) {
       avisar(`✓ Etapa apagada${partes.length ? ` com ${partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}` : partes[0]}` : ''}. Pode lançar de novo.`); recarregar()
     },
     apagarConcDia: async (id) => { const r = await apagarConcretagemDoDia(id); if (r.erro) return avisar(r.erro); avisar('Concretagem apagada'); recarregar() },
-    salvarCamDia: async (concId, k, cps) => {
+    // Os CPs (rompimentos) não entram pelo formulário do caminhão (pedido do dono, 10/12): só no Controle tecnológico.
+    salvarCamDia: async (concId, k) => {
       const r = await salvarCaminhaoDoDia(concId, k)
       if (r.erro) return r
-      const id = k.id ?? r.data.find((c) => c.id === concId).caminhoes.at(-1).id
-      for (const x of cps) {
-        const rr = await registrarRompimento(id, x)
-        if (rr.erro) { recarregar(); return rr }
-      }
       avisar(k.id ? 'Caminhão atualizado' : `Caminhão NF ${k.nf} registrado`)
       recarregar()
       return r
@@ -885,7 +881,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 {novoCamGuid === elemento.guid && <FormCaminhaoDoDia key={`novo-${conc.id}`} conc={conc} titulo={`Caminhão ${conc.caminhoes.length + 1} (novo)`} carga={carga}
                   fechar={() => setNovoCamGuid(null)} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />}
                 <details style={{ marginTop: 8 }}>
-                  <summary>Ver a concretagem toda (caminhões, corpos de prova, volume lançado)</summary>
+                  <summary>Ver a concretagem toda (caminhões e volume lançado)</summary>
                   <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} />
                 </details>
               </>
@@ -2654,10 +2650,6 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const pecasConc = conc.pecas ?? []
   const [dist, setDist] = useState(() => Object.fromEntries((inicial?.distribuicao ?? []).map((d) => [d.guid, t(d.m3)])))
   const outros = lancadoPorPeca(conc, inicial?.id ?? null).porPeca
-  const [cps, setCps] = useState(() => Object.fromEntries(IDADES_CP.map((idade) => {
-    const r = inicial?.rompimentos?.find((x) => x.idade === idade)
-    return [idade, [t(r?.mpa[0]), t(r?.mpa[1])]]
-  })))
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
   const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
@@ -2668,9 +2660,6 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
-    const preenchidos = IDADES_CP.filter((idade) => cps[idade].some((v) => v.trim())).map((idade) => ({ idade, mpa: cps[idade].map(lerNumero) }))
-    const eCp = preenchidos.map((x) => validarRompimento(x) && `${x.idade} dias: ${validarRompimento(x)}`).find(Boolean)
-    if (eCp) return setErro(eCp)
     if (!conc.id && !lerClasse(classeTravada ?? dados.classe)) return setErro('Informe a classe do concreto (ex.: C30).')
     setErro(null)
     let concId = conc.id
@@ -2679,7 +2668,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       if (p.erro) return setErro(p.erro)
       concId = p.id
     }
-    const r = await carga.salvarCamDia(concId, dados, preenchidos)
+    const r = await carga.salvarCamDia(concId, dados)
     if (r.erro) return setErro(r.erro)
     if (eOutro) outro()
     else fechar()
@@ -2739,22 +2728,6 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       })()}
       {(() => { const s = saldoDaDigitacao(dados.m3, dados.distribuicao); return s && <AvisoSaldo saldo={s.saldo} nf={k.nf || '—'} /> })()}
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {a}</p>)}
-      <p className="rotulo" style={{ margin: '10px 0 0' }}>Corpos de prova (MPa) · moldados em {formatarData(conc.data)}</p>
-      <div className="o3d-cps" role="table" aria-label="Corpos de prova do caminhão">
-        {IDADES_CP.map((idade) => (
-          <div key={idade} className="o3d-cp" role="row">
-            <b>{idade} dias</b>
-            <span>{formatarData(dataDoRompimento(conc.data, idade))}</span>
-            <span className="o3d-cp-valor">
-              {[0, 1].map((i) => (
-                <input key={i} inputMode="decimal" value={cps[idade][i]} placeholder={`CP${i + 1}`} aria-label={`MPa do CP${i + 1} aos ${idade} dias`}
-                  onChange={(ev) => setCps({ ...cps, [idade]: i === 0 ? [ev.target.value, cps[idade][1]] : [cps[idade][0], ev.target.value] })} />
-              ))}
-            </span>
-          </div>
-        ))}
-      </div>
-      <small className="sub" style={{ margin: 0 }}>Deixe vazio o que ainda não rompeu; dá para preencher depois. Aceite: o maior CP aos 28 dias maior ou igual ao fck.</small>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
         <button className="btn" onClick={() => salvar()}>Salvar caminhão</button>

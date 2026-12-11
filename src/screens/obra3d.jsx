@@ -2099,15 +2099,17 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
   const [ok, setOk] = useState(null)
   const campo = (k) => (e) => { setC({ ...c, [k]: e.target.value }); setOk(null) }
   const travada = !!(conc?.classe || classeIfc)
+  // do IFC (ou da concretagem) manda e acompanha a seleção feita depois de abrir o formulário
+  const classe = conc?.classe || classeIfc || c.classe
   async function salvar() {
     const dados = { numero: c.numero, data: c.data, horaInicio: c.horaInicio || null, pedidoM3, cargaCaminhao, fckSolicitado }
-    const e = c.fck.trim() && fckSolicitado == null ? 'fck solicitado inválido: use um número em MPa, como 30.'
+    const e = c.fck.trim() && fckSolicitado == null ? 'fck da nota inválido: use um número em MPa, como 30.'
       : c.pedido.trim() && pedidoM3 == null ? 'Volume solicitado inválido: use um número em m³, como 42,5.'
       : c.cargaCam.trim() && cargaCaminhao == null ? 'Carga de cada caminhão inválida: use um número em m³, como 8.'
-      : validarConcretagem({ ...dados, classe: c.classe, pecas: ['x'], terminoPrevisto: conc?.terminoPrevisto })
+      : validarConcretagem({ ...dados, classe, pecas: ['x'], terminoPrevisto: conc?.terminoPrevisto })
     if (e) return setErro(e)
     setErro(null)
-    const r = conc ? await carga.salvarConcDia({ ...conc, ...dados }) : await criar(c.classe, dados)
+    const r = conc ? await carga.salvarConcDia({ ...conc, ...dados }) : await criar(classe, dados)
     if (r?.erro) return setErro(r.erro)
     setOk(conc ? '✓ Concretagem atualizada.' : '✓ Concretagem criada.')
   }
@@ -2115,14 +2117,15 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
     <div className="o3d-caminhao" style={{ marginTop: 8 }}>
       <b>1 · {conc ? `Concretagem nº ${conc.numero || '—'}` : titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Nº da concretagem<input value={c.numero} onChange={campo('numero')} /></label>
-        <label className="gv-campo">Data de início do serviço<input type="date" value={c.data} onChange={campo('data')} /></label>
+        {/* Ordem pedida pelo dono (10/12): nº automático, data programada, hora de início, tipo de concreto do IFC
+            (travado), fck da nota; depois volume de projeto, solicitado e carga de cada caminhão. */}
+        <label className="gv-campo">Nº da concretagem<input value={c.numero} readOnly title="Automático: segue a numeração das concretagens criadas" /></label>
+        <label className="gv-campo">Data programada<input type="date" value={c.data} onChange={campo('data')} /></label>
         <label className="gv-campo">Hora de início<input type="time" value={c.horaInicio} onChange={campo('horaInicio')} /></label>
-        <label className="gv-campo">Classe{travada ? ' (do projeto)' : ''}<input value={c.classe} readOnly={travada} onChange={campo('classe')} placeholder="C30" /></label>
-        <label className="gv-campo">fck do IFC (MPa)<input value={fckIfc != null ? fckIfc : '—'} readOnly title={fckIfc != null ? 'Vem do IFC: não se altera' : 'O IFC não traz a classe desta peça'} /></label>
-        <label className="gv-campo">fck solicitado (MPa)<input inputMode="decimal" value={c.fck} onChange={campo('fck')} placeholder={fckIfc != null ? String(fckIfc) : '30'} /></label>
+        <label className="gv-campo">Tipo de concreto{travada ? ' (do IFC)' : ''}<input value={classe} readOnly={travada} title={travada ? 'Vem do IFC: não se altera' : 'O IFC não traz a classe: informe'} onChange={campo('classe')} placeholder="C30" /></label>
+        <label className="gv-campo">fck da nota (MPa)<input inputMode="decimal" value={c.fck} onChange={campo('fck')} placeholder={fckIfc != null ? String(fckIfc) : '30'} /></label>
       </div>
-      {fckSolicitado != null && fckIfc != null && fckSolicitado < fckIfc && <p className="erro-campo" role="alert">⚠ fck solicitado ({num(fckSolicitado)} MPa) abaixo do fck do IFC ({fckIfc} MPa).</p>}
+      {fckSolicitado != null && fckIfc != null && fckSolicitado < fckIfc && <p className="erro-campo" role="alert">⚠ fck da nota ({num(fckSolicitado)} MPa) abaixo do fck do concreto do IFC ({fckIfc} MPa).</p>}
       {/* Volume e caminhões (pedido do dono, 10/12): projeto calculado, solicitado e a carga de cada caminhão informados */}
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">Volume de projeto<input value={volumeConc != null ? m3t(volumeConc) : 'sem volume no IFC'} readOnly /></label>

@@ -20,24 +20,23 @@ import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../components/medicaoPeca.jsx'
-import { AbaPessoal, AbaPlanejamento, FinalizarPeca } from '../components/pessoalPlanejamento.jsx'
+import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../lib/etapasObra.js'
 import { cronogramaParaXml, htmlCronogramaGantt } from '../lib/relatorioCronograma.js'
-import { htmlRelatorioMedicao, linhasDoRelatorio, pecasIguais, registrosPorPeca, servicoDoRegistro, situacaoDosServicos, situacaoMdo, totalMedido } from '../lib/mdo.js'
+import { registrosPorPeca, servicoDoRegistro, situacaoDosServicos, situacaoMdo, totalMedido } from '../lib/mdo.js'
 import { htmlControleTecnologico } from '../lib/relatorioControleTecnologico.js'
-import { andamentoPorAndar, contarPorSituacao, fimRealDasPecas, horasDeExecucao, inicioRealDasPecas, percentualExecutado, situacaoDaPeca, validarExecucaoPeca } from '../lib/acompanhamentoObra.js'
-import { coresDasDatas, dataNoRecorte, datasDeConcretagem, diferencaPct, filtrarLancamento, htmlRelatorioLancamento, linhasDoLancamento, sobraDoPedido, volumeDeProjeto } from '../lib/lancamentoConcreto.js'
-import { htmlRelatorioExecucao, linhasDaExecucao } from '../lib/relatorioExecucao.js'
+import { contarPorSituacao, fimRealDasPecas, inicioRealDasPecas, percentualExecutado, situacaoDaPeca, validarExecucaoPeca } from '../lib/acompanhamentoObra.js'
+import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
 import { CORES_ATIVIDADE, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../lib/gantt.js'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
 import { calcularOrcamento, comMedidas, custosDaPeca, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, UNIDADE_DA_MEDIDA, UNIDADES_COM_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
-import { acompanhamento, contarSituacoes, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
+import { acompanhamento, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
 import { montarOrcamento4D, TIPOS } from '../lib/orcamento4d.js'
 import {
   cronogramaDasPecas, custoAteData, custoPorTarefa, desvioDaTarefa, ligarTarefas, resumoDaLigacao, semanasDoProjeto,
-  situacaoPeloProject, tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoNaoExecutado, executadoXProjetado, pendenciasDaLigacao,
+  tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoNaoExecutado, executadoXProjetado, pendenciasDaLigacao,
   CORES_4D, estiloDoAvanco, pesoNaTarefa, situacaoNoAvanco, SITUACOES_AVANCO,
 } from '../lib/project.js'
 import { percentual } from '../lib/regras.js'
@@ -177,18 +176,6 @@ export function Obra3D({ goto }) {
       return r
     },
     concluirPecas: async (guids, fim) => { const r = await marcarExecucaoPeca(guids, { fim, manterInicio: true }); if (r.erro) avisar(r.erro); else { avisar(fim ? `${guids.length} ${guids.length === 1 ? 'peça concluída' : 'peças concluídas'} em ${formatarData(fim)}` : `${guids.length} ${guids.length === 1 ? 'peça marcada' : 'peças marcadas'} como não concluída${guids.length === 1 ? '' : 's'}`); recarregar() } return r },
-    // Concluir a tarefa: todas as peças dela ganham o término (andamento) e a tarefa vai a 100%.
-    concluirTarefa: async (tarefa, guids, { inicio, fim }) => {
-      if (guids.length) {
-        const r = await marcarExecucaoPeca(guids, { inicio, fim, manterInicio: true })
-        if (r.erro) { avisar(r.erro); return r }
-      }
-      const s = await salvarTarefa(tarefa.uid, { nome: tarefa.nome, inicio: tarefa.inicio, fim: tarefa.fim, pct: 100 })
-      if (s.erro) avisar(`${guids.length} ${guids.length === 1 ? 'peça concluída' : 'peças concluídas'}: o % da tarefa no cronograma subiu pelas peças marcadas.`)
-      else avisar(`Tarefa "${tarefa.nome}" concluída: ${guids.length} ${guids.length === 1 ? 'peça' : 'peças'} com término em ${formatarData(fim)}`)
-      recarregar()
-      return s
-    },
     // Liga o item às peças e põe o prazo no cronograma, num toque só.
     ligarItemComPrazo: async (itemId, guids, prazo) => {
       const l = await adicionarItemAsPecas(itemId, guids)
@@ -201,7 +188,6 @@ export function Obra3D({ goto }) {
     },
     importarPlanilha: async (itens, opcoes) => { const r = await importarPlanilhaOrcamento(itens, opcoes); if (r.erro) avisar(r.erro); else { avisar(`Planilha importada: ${r.data.criados} itens novos, ${r.data.atualizados} atualizados, ${r.data.pecasLigadas} peças ligadas`); recarregar() } return r },
     agendar: async (guids, prazo) => { const r = await agendarPecas(guids, prazo); if (r.erro) avisar(r.erro); else { avisar(r.data.criada ? `Tarefa "${prazo.nome}" criada no cronograma` : `Datas de "${prazo.nome}" atualizadas no cronograma`); recarregar() } return r },
-    marcarExecucao: async (guids, datas) => { const r = await marcarExecucaoPeca(guids, datas); if (r.erro) avisar(r.erro); else { avisar(!datas.inicio ? 'Marcação limpa' : datas.fim ? `Término marcado em ${guids.length} ${guids.length === 1 ? 'peça' : 'peças'}` : `Início marcado em ${guids.length} ${guids.length === 1 ? 'peça' : 'peças'}`); recarregar() } return r },
     ligarPecaOrc: async (guid, ids) => { const r = await ligarPecaOrcamento(guid, ids); if (r.erro) return avisar(r.erro); recarregar() },
     avisar,
   }
@@ -272,8 +258,6 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [concAcomp, setConcAcomp] = useState(null) // concretagem escolhida pela etapa no Acompanhamento (pedido do dono, 10/12)
   const fecharAcomp = useCallback(() => setConcAcomp(null), [])
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
-  const [datasVistas, setDatasVistas] = useState([]) // datas de concretagem marcadas: o 3D mostra só essas peças, uma cor por data
-  const [andaresRel, setAndaresRel] = useState([]) // andares marcados no recorte do relatório de concreto
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
   const [retangulo, setRetangulo] = useState('') // arrastar no 3D seleciona o que ficar dentro: 'ret' retângulo, 'livre' laço à mão (pedido do dono, 10/12)
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
@@ -325,7 +309,6 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       concDia: (data.concretagens ?? []).filter(ehConcretagemDoDia).sort((a, b) => b.data.localeCompare(a.data)),
       etapasPlano: (data.concretagens ?? []).filter(ehEtapaDoPlano),
       porGuidEl: Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e])),
-      linhasLancamento: linhasDoLancamento(data.modelo.elementos, data.execucaoObra ?? [], Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), Object.fromEntries(Object.entries(data.pecasApp ?? {}).map(([g, p]) => [g, p.medidas]))),
       pendencias: projeto ? pendenciasDaLigacao(projeto, ligacoes, data.modelo) : null,
       ligadas: new Set(ligacoes.flatMap((l) => l.pecas)),
       // Caminho crítico (folga zero, como o MS Project) e as peças das tarefas críticas, para o 3D.
@@ -345,8 +328,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     }
   }, [data, hoje])
   const {
-    orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, etapasPlano, porGuidEl, pendencias, ligadas, curva, execProj, linhasLancamento, execCron, projetoMarcado, critico,
+    orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, fimReal, inicioReal, semanas,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, etapasPlano, porGuidEl, pendencias, ligadas, curva, execProj, execCron, projetoMarcado, critico,
   } = base
   const execPorGuid = base.execPorGuid
   // Volume e área (digitados na peça, senão os do IFC) da peça tocada e da soma da seleção, por cima do 3D.
@@ -447,69 +430,6 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       volumeIfc: e.volume ?? null, volumeDigitado: e.volume == null ? medidasApp[e.guid]?.volume ?? null : null,
       classeIfc: classeDaPeca(e, data.modelo.parametros?.[e.id], null), classeDigitada: (() => { const man = data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros; return man ? classeDaPeca({}, null, man) : null })() }))
     return htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') })
-  }
-  // Relatório de execução: elementos com término, concreto, aço, colaboradores e o % da obra no cronograma.
-  function relatorioExecucao() {
-    const janela = window.open('', '_blank')
-    if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
-    const linhasRel = linhasDaExecucao({ elementos: data.modelo.elementos, fimReal, execucaoObra: data.execucaoObra ?? [], execucoesMdo: data.execucoes ?? [], funcionarios: data.funcionarios ?? [], nomePav, medidas: medidasApp })
-    const percentual = { executado: pctObra.pct, projetado: execProj?.obra.projetado ?? null, base: pctObra.base, feitas: pctObra.feitas, total: pctObra.total }
-    // Uma foto de cada andar com executado: executados em verde, o resto do andar apagado.
-    const soDesenho = new Set(data.modelo.soDesenho ?? [])
-    const fotos = {}
-    for (const pav of new Set(linhasRel.map((l) => l.pavimentoId))) {
-      fotos[pav] = viz.current?.fotoDoConjunto(
-        (id) => porId[id]?.pavimentoId === pav && !soDesenho.has(id),
-        // a laje fica transparente para mostrar o que está embaixo dela
-        (id) => { const laje = porId[id]?.tipo === 'laje'; return fimReal[id] ? { cor: CORES_4D.concluida, opacidade: laje ? 0.3 : 1 } : { cor: '#C9D0CC', opacidade: laje ? 0.15 : 0.35 } },
-      ) ?? null
-    }
-    const ordemAndares = pavimentosEmOrdem(data.modelo.pavimentos).map((p) => p.id)
-    janela.document.write(htmlRelatorioExecucao({ obra: nomeObra, linhas: linhasRel, percentual, fotos, ordemAndares, geradoEm: new Date().toLocaleString('pt-BR') }))
-    janela.document.close()
-    setTimeout(() => { janela.focus(); janela.print() }, 600)
-  }
-  // Relatório de lançamento de concreto: m³ lançado × IFC de cada peça, com início e término.
-  const datasConcretagem = datasDeConcretagem(linhasLancamento)
-  const datasMarcadas = datasVistas.filter((d) => datasConcretagem.includes(d))
-  const coresDatas = coresDasDatas(datasMarcadas)
-  // Peça → data de concretagem dentro do recorte (datas e andares marcados), para o 3D.
-  const dataDaPeca = datasMarcadas.length
-    ? Object.fromEntries(filtrarLancamento(linhasLancamento, { datas: datasMarcadas, andares: andaresRel }).map((l) => [l.guid, dataNoRecorte(l, datasMarcadas)]))
-    : null
-  const chaveDatas = dataDaPeca ? Object.entries(dataDaPeca).map((x) => x.join('=')).sort().join(',') : ''
-  // Sem recorte: o relatório de toda a obra. Com datas e/ou andares: só essas peças e a foto 3D
-  // (só os andares escolhidos, ou o prédio todo) com elas na cor da sua data e o resto transparente.
-  function relatorioLancamento(datas = [], andares = []) {
-    const janela = window.open('', '_blank')
-    if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
-    const linhasRel = filtrarLancamento(linhasLancamento, { datas, andares })
-    let foto = null
-    if ((datas.length || andares.length) && linhasRel.length) {
-      const cores = coresDasDatas(datas)
-      const doRecorte = Object.fromEntries(linhasRel.map((l) => [l.guid, cores[dataNoRecorte(l, datas)] ?? CORES_4D.concluida]))
-      const soDesenho = new Set(data.modelo.soDesenho ?? [])
-      foto = viz.current?.fotoDoConjunto(
-        (id) => !soDesenho.has(id) && (andares.length === 0 || andares.includes(porId[id]?.pavimentoId)),
-        (id) => (doRecorte[porId[id]?.guid] ? { cor: doRecorte[porId[id].guid], opacidade: 1 } : { cor: '#C9D0CC', opacidade: 0.12 }),
-      ) ?? null
-    }
-    janela.document.write(htmlRelatorioLancamento({ obra: nomeObra, linhas: linhasRel, datas, foto, nomesAndares: andares.map((a) => nomePav[a] ?? '—'), geradoEm: new Date().toLocaleString('pt-BR') }))
-    janela.document.close()
-    setTimeout(() => { janela.focus(); janela.print() }, 600)
-  }
-  // Relatório da tarefa: quem trabalhou em cada peça dela, m³ e valor (o mesmo de medição, só desta tarefa).
-  function relatorioDaTarefa(x) {
-    const janela = window.open('', '_blank')
-    if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
-    const guids = new Set(guidsDaTarefa(x.uid))
-    const linhasRel = linhasDoRelatorio((data.execucoes ?? []).filter((r) => guids.has(r.guid)), data.modelo.elementos, data.funcionarios ?? [], nomePav, { soConcluidas: false })
-    janela.document.write(htmlRelatorioMedicao({
-      obra: nomeObra, de: x.inicioReal ?? x.inicio, ate: x.fimReal ?? hoje, linhas: linhasRel, geradoEm: new Date().toLocaleString('pt-BR'),
-      titulo: `Relatório da tarefa: ${nomeTarefa[x.uid] ?? x.nome}`, resumo: `${x.feitas} de ${x.pecas} ${x.pecas === 1 ? 'peça concluída' : 'peças concluídas'}`,
-    }))
-    janela.document.close()
-    setTimeout(() => { janela.focus(); janela.print() }, 400)
   }
   // Medição de produção: o m³ da peça (IFC ou digitado) e a mão de obra por m³ do item em m³ do orçamento.
   const producaoDa = (e) => {
@@ -671,8 +591,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
   const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
-    const estiloBase = (id) => (dataDaPeca ? (dataDaPeca[porId[id]?.guid] ? { cor: coresDatas[dataDaPeca[porId[id].guid]], opacidade: 1 } : null)
-      : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+    const estiloBase = (id) => (itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
       // Integração (pedido do dono, 07/12): integrada ao cronograma em azul, não integrada em vermelho;
       // ligando a uma tarefa, as dela em azul cheio e as de outra tarefa em azul transparente.
       : tarefaFixa ? (pecasDaFixa.has(id) ? COR_INTEGRADA : etapaVista && !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : ligadas.has(id) ? { cor: COR_SELECIONADA, opacidade: 0.4 } : COR_NAO_INTEGRADA)
@@ -715,7 +634,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     // Selecionando vários: as escolhidas em azul cheio; o resto fica transparente para não se confundir
     // com o azul de "integrada" da Integração.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, chaveDatas, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
@@ -779,11 +698,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const soDesenho = new Set(data.modelo.soDesenho ?? [])
     const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
-    viz.current?.definirVisiveis((id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId))
-      && (!dataDaPeca || Boolean(dataDaPeca[porId[id]?.guid])) && camadas[tipoDaPeca(id)] !== 'oculta')
-  }, [estado, data, arquivosEscondidos, andar, modoAndar, chaveDatas, chaveCamadas])
+    viz.current?.definirVisiveis((id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId)) && camadas[tipoDaPeca(id)] !== 'oculta')
+  }, [estado, data, arquivosEscondidos, andar, modoAndar, chaveCamadas])
   // Trocar de andar (ou as datas de concretagem) enquadra o que ficou visível.
-  useEffect(() => { viz.current?.enquadrar() }, [estado, andar, modoAndar, chaveDatas])
+  useEffect(() => { viz.current?.enquadrar() }, [estado, andar, modoAndar])
   useEffect(() => {
     if (sel && painel && !tarefaFixa && !itemFixo && window.innerWidth < 1100) painelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [sel])
@@ -972,26 +890,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 </details>
               </>
             })()}
-            {elemento?.guid && <FinalizarPeca key={elemento.guid} elemento={elemento} registros={mdoPorGuid[elemento.guid] ?? []} hoje={hoje} aoSalvar={carga.mdoSalva} concluida={situacaoExec(elemento) === 'concluido'} />}
-            {elemento?.guid && execProj && <TarefasDaPecaEP tarefas={execProj.tarefas.filter((x) => tarefasDaPeca(ligacoes, elemento.id).includes(x.uid))} hoje={hoje} guidsDaTarefa={guidsDaTarefa} carga={carga} relatorio={relatorioDaTarefa} />}
-            {elemento?.guid && <ConcluirRapido situacao={situacaoExec(elemento)} hoje={hoje} concluir={(fim) => carga.concluirPecas([elemento.guid], fim)} />}
-            {elemento?.guid && <ExecucaoDaPeca key={`${elemento.guid}-${execPorGuid[elemento.guid]?.inicio ?? ''}-${execPorGuid[elemento.guid]?.fim ?? ''}`} elemento={elemento} modelo={data.modelo} nomePavimento={nomePav[elemento.pavimentoId]} registro={execPorGuid[elemento.guid]} planejado={pecas[elemento.id]} situacao={situacaoExec(elemento)} hoje={hoje} carga={carga} medidas={medidasApp[elemento.guid]} />}
-            <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 14 }}>
-              <button className="btn leve" onClick={relatorioExecucao}>Relatório de execução</button>
-              <button className="btn leve" onClick={() => relatorioLancamento()}>Relatório de lançamento de concreto</button>
-            </div>
-            <RecorteConcreto datas={datasConcretagem} marcadas={datasMarcadas} setMarcadas={setDatasVistas} cores={coresDatas}
-              andares={pavimentosEmOrdem(data.modelo.pavimentos).filter((p) => linhasLancamento.some((l) => l.pavimentoId === p.id))}
-              andaresMarcados={andaresRel} setAndaresMarcados={setAndaresRel} gerar={relatorioLancamento} />
-            {/* A peça tocada vem primeiro; os andares, depois. */}
-            <AndamentoPorAndar linhas={andamentoPorAndar(data.modelo.elementos, data.modelo.pavimentos, ligadas, situacaoExec)} projeto={projeto} selecionar={(ids) => entrarNaSelecao(ids)} />
-            <ResumoDaObra pct={pctObra} contagem={contagem} />
-            <details className="o3d-secao">
-              <summary>Pelo cronograma (planejado)</summary>
-              {projeto
-                ? <AbaAcompanhamentoProject projeto={projetoMarcado} base={data.cronograma.linhaDeBase} ligacoes={ligacoes} pecas={pecas} hoje={hoje} />
-                : <AbaAcompanhamento linhas={linhas} pavimentosObra={orc.pavimentos} goto={goto} />}
-            </details>
+            {/* Acompanhamento enxuto (pedido do dono, 10/12): só concretagem e caminhões. */}
           </>
         )}
         {aba === 'pessoal' && <AbaPessoal funcionarios={data.funcionarios ?? []} aoSalvar={carga.mdoSalva} />}
@@ -1229,57 +1128,7 @@ function ExecutadoProjetado({ ep, hoje }) {
   )
 }
 
-// A tarefa da peça tocada, com o executado × projetado dela (atualiza ao marcar).
-function TarefasDaPecaEP({ tarefas, hoje, guidsDaTarefa, carga, relatorio }) {
-  if (tarefas.length === 0) return <p className="sub" style={{ marginTop: 10 }}>Esta peça não está em nenhuma tarefa do cronograma. Ligue-a na aba <b>Integração</b> ou dê um prazo na aba <b>Orçamento</b>.</p>
-  return (
-    <div style={{ marginTop: 10 }}>
-      <p className="rotulo" style={{ margin: '0 0 4px' }}>No cronograma</p>
-      {tarefas.map((x) => (
-        <div key={x.uid}>
-          <LinhaEP x={x} />
-          {guidsDaTarefa && <AcoesDaTarefa key={`${x.uid}-${x.fimReal ?? ''}`} x={x} hoje={hoje} guids={guidsDaTarefa(x.uid)} carga={carga} relatorio={relatorio} />}
-        </div>
-      ))}
-    </div>
-  )
-}
 
-// Concluir a tarefa inteira (todas as peças com término) e gerar o relatório dela: quem
-// trabalhou em cada peça, m³ e valor a pagar.
-function AcoesDaTarefa({ x, hoje, guids, carga, relatorio }) {
-  const [abrindo, setAbrindo] = useState(false)
-  const [inicio, setInicio] = useState(x.inicioReal ?? x.inicio)
-  const [fim, setFim] = useState(hoje)
-  const [erro, setErro] = useState(null)
-  const concluida = x.pecas > 0 && x.feitas === x.pecas
-  async function concluir() {
-    const e = validarExecucaoPeca({ inicio, fim })
-    setErro(e)
-    if (e) return
-    await carga.concluirTarefa(x, guids, { inicio, fim })
-  }
-  return (
-    <div className="gv-barra" style={{ margin: '2px 0 10px', flexWrap: 'wrap' }}>
-      {!concluida && !abrindo && <button className="btn leve" onClick={() => setAbrindo(true)}>Concluir a tarefa</button>}
-      <button className={concluida ? 'btn' : 'btn leve'} onClick={() => relatorio(x)}>Relatório da tarefa (PDF)</button>
-      {abrindo && (
-        <div className="o3d-prazo" style={{ width: '100%' }}>
-          <p className="sub" style={{ margin: '8px 0' }}>As <b>{guids.length}</b> peças desta tarefa ficam concluídas no andamento e a tarefa vai a 100%. Depois, gere o relatório.</p>
-          <div className="o3d-datas">
-            <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
-            <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
-          </div>
-          {erro && <p className="erro-campo" role="alert">{erro}</p>}
-          <span className="gv-barra">
-            <button className="btn" onClick={concluir} disabled={carga.lendo}>Concluir as {guids.length} peças</button>
-            <button className="btn leve" onClick={() => setAbrindo(false)}>Cancelar</button>
-          </span>
-        </div>
-      )}
-    </div>
-  )
-}
 
 // Importar a planilha orçamentária da empresa (CSV ou colada do Excel): o app acha as colunas,
 // mostra os itens e as peças que cada um vai pegar (pelo tipo e pavimento na descrição), e importa.
@@ -1652,37 +1501,7 @@ function ListaDaSelecao({ itens, tirar }) {
   )
 }
 
-// O acompanhamento nasce dos andares ligados ao cronograma: cada um com quantas peças estão
-// concluídas, e um toque seleciona as peças dele para marcar.
-function AndamentoPorAndar({ linhas, projeto, selecionar }) {
-  if (!projeto) return <p className="sub" style={{ marginTop: 14 }}>Ligue as peças ao cronograma (aba <b>Integração</b> ou <b>Cronograma</b>, por andar) para o acompanhamento aparecer aqui.</p>
-  if (!linhas.length) return <p className="sub" style={{ marginTop: 14 }}>Nenhuma peça ligada ao cronograma ainda. Ligue os andares na aba <b>Integração</b> ou <b>Cronograma</b>.</p>
-  return (
-    <div style={{ marginTop: 14 }}>
-      <p className="rotulo" style={{ margin: '0 0 6px' }}>Andares no cronograma · {linhas.length}</p>
-      <div className="o3d-lista" style={{ marginTop: 0 }}>
-        {linhas.map((l) => (
-          <div key={l.pavimentoId ?? 'sem'} className="o3d-linha" style={{ flexWrap: 'wrap' }}>
-            <span style={{ flex: '1 1 160px' }}>{l.nome}<small>{l.concluidas} de {l.total} concluídas{l.andamento ? ` · ${l.andamento} em andamento` : ''}</small>
-              <span className="o3d-barra-pct" style={{ display: 'block', marginTop: 4 }}><span style={{ width: `${l.pct}%` }} /></span></span>
-            <button className="btn leve" onClick={() => selecionar(l.ids)}>Selecionar</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
 
-// Um toque: peça concluída hoje, ou de volta a não concluída.
-function ConcluirRapido({ situacao, hoje, concluir }) {
-  return (
-    <div className="gv-barra" style={{ margin: '10px 0 0' }}>
-      {situacao === 'concluido'
-        ? <button className="btn leve" onClick={() => concluir(null)}>Marcar como não concluída</button>
-        : <button className="btn" onClick={() => concluir(hoje)}>✓ Concluída hoje ({formatarData(hoje)})</button>}
-    </div>
-  )
-}
 
 // Integração do cronograma com o 3D: quanto está ligado, o que falta e como ligar.
 function AbaIntegracao({ semTipo, pendencias, nomeTarefa, tarefaFixa, ligar, conferir, irParaArquivos, carga }) {
@@ -3121,125 +2940,7 @@ function PecaDoPainel({ elemento, sel, nomePav, abrirFicha }) {
 
 const NOME_SITUACAO = { concluido: 'Concluída', andamento: 'Em andamento', atrasado: 'Atrasada', pendente: 'Não começou' }
 
-// Início e término real da peça, marcados pelo engenheiro (ou pela equipe de campo).
-function ExecucaoDaPeca({ elemento, modelo, nomePavimento, registro, planejado, situacao, hoje, carga, medidas = null }) {
-  const iguais = pecasIguais(modelo.elementos, elemento)
-  const [inicio, setInicio] = useState(registro?.inicio ?? hoje)
-  const [horaInicio, setHoraInicio] = useState(registro?.horaInicio ?? '')
-  const [fim, setFim] = useState(registro?.fim ?? '')
-  const [horaFim, setHoraFim] = useState(registro?.horaFim ?? '')
-  const [m3, setM3] = useState(registro?.m3 != null ? String(registro.m3).replace('.', ',') : '')
-  const [aco, setAco] = useState(registro?.aco != null ? String(registro.aco).replace('.', ',') : '')
-  const [solicitado, setSolicitado] = useState(registro?.m3Solicitado != null ? String(registro.m3Solicitado).replace('.', ',') : '')
-  // Volume de projeto: o digitado na peça (medida, vale também para o orçamento) ou o do IFC.
-  const projetoAtual = medidas?.volume != null ? String(medidas.volume).replace('.', ',') : ''
-  const [projeto, setProjeto] = useState(projetoAtual)
-  const [todas, setTodas] = useState(false)
-  const [erro, setErro] = useState(null)
-  const concreto = aceitaConcreto(elemento)
-  const guids = todas ? iguais.map((e) => e.guid) : [elemento.guid]
-  const m3Num = concreto && !todas && m3.trim() ? lerNumero(m3) : null
-  const acoNum = concreto && !todas && aco.trim() ? lerNumero(aco) : null
-  const solNum = concreto && !todas && solicitado.trim() ? lerNumero(solicitado) : null
-  const projetoNum = elemento.volume ?? (projeto.trim() ? lerNumero(projeto) : null)
-  const dif = diferencaPct(m3Num, projetoNum)
-  const sobra = sobraDoPedido(solNum, m3Num)
-  const m3Txt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-  async function salvar() {
-    const datas = { inicio, horaInicio: horaInicio || null, fim: fim || null, horaFim: fim ? horaFim || null : null, m3: m3Num, m3Solicitado: solNum, aco: acoNum }
-    const invalido = concreto && !todas && m3.trim() && m3Num == null ? 'Volume lançado inválido: use um número, como 2,5.'
-      : concreto && !todas && solicitado.trim() && solNum == null ? 'Volume solicitado inválido: use um número, como 3,0.'
-      : concreto && !todas && aco.trim() && acoNum == null ? 'Aço inválido: use um número em kg, como 215,5.'
-      : validarExecucaoPeca(datas)
-    setErro(invalido)
-    if (invalido) return
-    if (concreto && !todas && elemento.volume == null && projeto.trim() !== projetoAtual.trim()) {
-      const r = await carga.salvarMedida(elemento.guid, 'm³', projeto)
-      if (r?.erro) return setErro(r.erro)
-    }
-    await carga.marcarExecucao(guids, datas)
-  }
-  return (
-    <>
-      <ul className="o3d-contagem">
-        <li><i style={{ background: COR_ACOMP[situacao] }} />Situação<b>{NOME_SITUACAO[situacao]}</b></li>
-        {planejado && <li>Planejado (cronograma)<b>{formatarData(planejado.inicio)} a {formatarData(planejado.fim)}</b></li>}
-        {registro && <li>Marcado por<b>{registro.por}</b></li>}
-      </ul>
-      <div className="o3d-datas" style={{ marginTop: 10 }}>
-        <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
-        <label className="gv-campo">Hora<input type="time" value={horaInicio} onChange={(e) => setHoraInicio(e.target.value)} aria-label="Hora de início" /></label>
-      </div>
-      <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>
-        <label className="gv-campo">Hora<input type="time" value={horaFim} onChange={(e) => setHoraFim(e.target.value)} aria-label="Hora de término" /></label>
-      </div>
-      {horasDeExecucao({ inicio, horaInicio, fim, horaFim }) != null && (
-        <small className="sub" style={{ margin: '4px 0 0' }}>Duração: {horasDeExecucao({ inicio, horaInicio, fim, horaFim }).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h</small>
-      )}
-      {concreto && !todas && (
-        <>
-        <p className="rotulo" style={{ margin: '12px 0 0' }}>Volumes de concreto (m³)</p>
-        <div className="o3d-datas" style={{ marginTop: 4, alignItems: 'flex-end' }}>
-          {elemento.volume != null
-            ? <label className="gv-campo">Projeto (IFC 🔒)<input value={m3Txt(elemento.volume)} readOnly aria-readonly="true" aria-label="Volume de projeto (m³), do IFC" /></label>
-            : <label className="gv-campo">Projeto<input inputMode="decimal" value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="0,000" aria-label="Volume de projeto (m³)" /></label>}
-          <label className="gv-campo">Solicitado<input inputMode="decimal" value={solicitado} onChange={(e) => setSolicitado(e.target.value)} placeholder="0,000" aria-label="Volume solicitado à concreteira (m³)" /></label>
-          <label className="gv-campo">Lançado<input inputMode="decimal" value={m3} onChange={(e) => setM3(e.target.value)} placeholder="0,000" aria-label="Concreto lançado (m³)" /></label>
-          <label className="gv-campo">Aço (kg)<input inputMode="decimal" value={aco} onChange={(e) => setAco(e.target.value)} placeholder="0" /></label>
-        </div>
-        <small className="o3d-ifc-vol" style={{ minHeight: 0, display: 'block', marginTop: 4 }}>
-          IFC: <b>{elemento.volume != null ? `${m3Txt(elemento.volume)} m³` : 'sem volume'}</b>{projeto.trim() ? ' (o projeto foi digitado por cima)' : ' (o projeto vazio usa o IFC)'}
-          {dif != null && <> · lançado × projeto <b className={Math.abs(dif) > 5 ? 'o3d-atraso' : ''}>{dif > 0 ? '+' : ''}{dif.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b></>}
-          {sobra != null && <> · {sobra >= 0 ? 'sobra do pedido' : 'faltou'} <b className={sobra < 0 ? 'o3d-atraso' : ''}>{m3Txt(Math.abs(sobra))} m³</b></>}
-        </small>
-        </>
-      )}
-      {iguais.length > 1 && (
-        <label className="marcar-linha" style={{ marginTop: 8 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
-          Marcar também as {iguais.length} peças iguais do {nomePavimento ?? 'andar'}</label>
-      )}
-      {erro && <p className="erro-campo" role="alert">{erro}</p>}
-      <div className="gv-barra" style={{ marginTop: 8 }}>
-        <button className="btn" onClick={salvar}>{fim ? 'Marcar como concluída' : 'Marcar início'}</button>
-        {registro && <button className="link" onClick={() => carga.marcarExecucao(guids, { inicio: '', fim: '' })}>Limpar marcação</button>}
-      </div>
-    </>
-  )
-}
 
-// Recorte do concreto: datas de concretagem marcadas (o 3D mostra só essas peças, uma cor por data)
-// e andares (nenhum = todos); o relatório sai com o mesmo recorte.
-function RecorteConcreto({ datas, marcadas, setMarcadas, cores, andares, andaresMarcados, setAndaresMarcados, gerar }) {
-  if (datas.length === 0) return <p className="sub" style={{ margin: '8px 0 0' }}>As datas de concretagem aparecem quando houver peça de concreto marcada no Acompanhamento.</p>
-  const alternar = (lista, set, x) => set(lista.includes(x) ? lista.filter((y) => y !== x) : [...lista, x])
-  const andaresValidos = andaresMarcados.filter((id) => andares.some((a) => a.id === id))
-  return (
-    <div className="o3d-recorte">
-      <p className="rotulo" style={{ margin: 0 }}>Datas de concretagem</p>
-      <div className="o3d-andares" role="group" aria-label="Datas de concretagem">
-        {datas.map((d) => (
-          <label key={d} className="o3d-andar-op">
-            <input type="checkbox" checked={marcadas.includes(d)} onChange={() => alternar(marcadas, setMarcadas, d)} />
-            {marcadas.includes(d) && <i className="o3d-cor-data" style={{ background: cores[d] }} />}{formatarData(d)}
-          </label>
-        ))}
-        {marcadas.length > 0 && <button className="link" onClick={() => setMarcadas([])}>Limpar</button>}
-      </div>
-      <small className="sub" style={{ margin: 0, display: 'block' }}>{marcadas.length ? 'O 3D mostra só os elementos concretados nas datas marcadas, cada data na sua cor.' : 'Marque datas para ver no 3D só o que foi concretado nelas.'}</small>
-      {andares.length > 0 && (
-        <div className="o3d-andares" role="group" aria-label="Andares do relatório">
-          <span className="sub" style={{ margin: 0 }}>Andares:</span>
-          {andares.map((a) => (
-            <label key={a.id} className="o3d-andar-op"><input type="checkbox" checked={andaresMarcados.includes(a.id)} onChange={() => alternar(andaresMarcados, setAndaresMarcados, a.id)} />{a.nome}</label>
-          ))}
-          <small className="sub" style={{ margin: 0 }}>{andaresValidos.length ? '' : 'nenhum marcado = todos'}</small>
-        </div>
-      )}
-      <button className="btn leve" style={{ marginTop: 8 }} onClick={() => gerar(marcadas, andaresValidos)}>Gerar relatório{marcadas.length ? ' das datas marcadas' : ' de todas as datas'}</button>
-    </div>
-  )
-}
 
 // Custo da peça pelo orçamento: material, mão de obra e total.
 function CustoDaPeca({ custos }) {
@@ -3382,55 +3083,8 @@ function AbaCronogramaProject({ contagem, pecaTocada, execProj, hoje, tocando, s
   )
 }
 
-function AbaAcompanhamento({ linhas, pavimentosObra, goto }) {
-  const conta = contarSituacoes(linhas)
-  const obraDe = Object.fromEntries(pavimentosObra.map((p) => [p.id, p.pavimentoObraId]))
-  return (
-    <>
-      <p className="sub" style={{ marginTop: 18 }}>Cada pavimento na cor da situação das frentes dele. Toque para ver as frentes.</p>
-      <ul className="o3d-contagem">
-        {Object.entries(SITUACOES).map(([id, s]) => <li key={id}><i style={{ background: s.cor }} />{s.nome}<b>{conta[id]}</b></li>)}
-      </ul>
-      <div className="o3d-lista">
-        {linhas.map((l) => (
-          <button key={l.id} className="o3d-linha" disabled={!obraDe[l.id]} onClick={() => goto('frentes', { pavimentoId: obraDe[l.id] })}>
-            <span><i className="o3d-ponto" style={{ background: SITUACOES[l.situacao].cor }} />{l.nome}
-              <small>{SITUACOES[l.situacao].nome}{l.mes ? ` · termina em ${formatarMes(l.mes)}` : ''}{!obraDe[l.id] ? ' · sem pavimento na obra' : ''}</small></span>
-            <b>{l.fisico}%</b>
-          </button>
-        ))}
-      </div>
-    </>
-  )
-}
 
 // Pelo Project: cada tarefa na cor da situação real (% concluído × datas). As atrasadas primeiro.
-const ORDEM_SITUACAO = ['atrasado', 'andamento', 'pendente', 'concluido']
-function AbaAcompanhamentoProject({ projeto, base, ligacoes, pecas, hoje }) {
-  const pecasDe = Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas.length]))
-  const tarefas = projeto.tarefas.filter((t) => !t.resumo && !t.marco && t.inicio && t.fim)
-    .map((t) => ({ ...t, situacao: situacaoPeloProject(t, hoje) }))
-    .sort((a, b) => ORDEM_SITUACAO.indexOf(a.situacao) - ORDEM_SITUACAO.indexOf(b.situacao) || a.fim.localeCompare(b.fim))
-  const conta = contarSituacoes(tarefas)
-  const semTarefa = Object.keys(pecas).length
-  return (
-    <>
-      <p className="sub" style={{ marginTop: 18 }}>Pelo % concluído do cronograma em {formatarData(hoje)}. Cada peça fica na cor da situação dela; peça sem tarefa fica apagada ({semTarefa} peças com tarefa).</p>
-      <ul className="o3d-contagem">
-        {Object.entries(SITUACOES).filter(([id]) => id !== 'aguardando').map(([id, s]) => <li key={id}><i style={{ background: s.cor }} />{s.nome}<b>{conta[id]}</b></li>)}
-      </ul>
-      <div className="o3d-lista">
-        {tarefas.map((t) => (
-          <div key={t.uid} className="o3d-linha">
-            <span><i className="o3d-ponto" style={{ background: SITUACOES[t.situacao].cor }} />{t.nome}
-              <small>{t.acima.length ? `${t.acima.join(' › ')} · ` : ''}{SITUACOES[t.situacao].nome} · até {formatarData(t.fim)}{pecasDe[t.uid] ? ` · ${pecasDe[t.uid]} ${pecasDe[t.uid] === 1 ? "peça" : "peças"}` : ' · sem peça no 3D'}<Desvio dias={desvioDaTarefa(projeto, t, base)} /></small></span>
-            <b>{t.pct}%</b>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-}
 
 // Escolher o .ifc do computador (ou abrir o exemplo). O arquivo é lido aqui mesmo:
 // nada vai para a internet, e até o banco existir ele some ao recarregar a página.

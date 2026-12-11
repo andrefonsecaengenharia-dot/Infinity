@@ -107,12 +107,6 @@ export function planejamentoDaEquipe(pecas, equipe) {
   const pag = pagamentosDaEquipe(volume, equipe)
   return { volume, semVolume: pecas.filter((p) => p.volume == null).length, linhas: pag.linhas, total: pag.total ?? 0, semPreco: equipe.filter((f) => f.precoM3 == null) }
 }
-// Finalizar a peça no Acompanhamento: cada serviço planejado (com equipe e ainda aberto) é concluído na data;
-// início depois do fim vira o fim. → [{ servico, equipe, inicio, fim, quantidade, precoMO }]
-export function registrosParaFinalizar(registros, fim) {
-  return (registros ?? []).filter((r) => !r.concluida && r.equipe?.length)
-    .map((r) => ({ servico: r.servico, equipe: r.equipe, inicio: r.inicio && r.inicio <= fim ? r.inicio : fim, fim, quantidade: r.quantidade ?? null, precoMO: r.precoMO ?? null }))
-}
 
 // Soma do valor a pagar de todos os registros (cada serviço medido conta).
 export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { marcarExecucaoPeca, registrarExecucao, salvarFuncionario } from '../lib/dados.js'
+import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { formatarPreco } from '../lib/formato.js'
-import { planejamentoDaEquipe, porFuncao, registrosParaFinalizar, servicoDoRegistro, servicosDasPecas } from '../lib/mdo.js'
+import { planejamentoDaEquipe, porFuncao, servicoDoRegistro, servicosDasPecas } from '../lib/mdo.js'
 import { NovoFuncionario } from './medicaoPeca.jsx'
 
 const m3 = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
@@ -112,32 +112,3 @@ export function AbaPlanejamento({ inicioFixo = null, pecas, funcionarios, volume
   )
 }
 
-// Acompanhamento: depois de preencher tudo, "Finalizar" conclui os serviços planejados da peça (a medição a pagar)
-// e marca o término da peça na data.
-export function FinalizarPeca({ elemento, registros, hoje, aoSalvar, concluida }) {
-  const [fim, setFim] = useState(hoje)
-  const [salvando, setSalvando] = useState(false)
-  const abertos = registrosParaFinalizar(registros, fim)
-  async function finalizar() {
-    if (salvando) return
-    if (!window.confirm(`Finalizar a peça em ${fim.split('-').reverse().join('/')}? ${abertos.length ? `Conclui ${abertos.map((r) => r.servico).join(' e ')} (medição a pagar) e ` : ''}marca o término da peça.`)) return
-    setSalvando(true)
-    for (const r of abertos) {
-      const x = await registrarExecucao([elemento.guid], r.equipe, { servico: r.servico, inicio: r.inicio, fim: r.fim, concluida: true, quantidades: { [elemento.guid]: r.quantidade == null ? '' : String(r.quantidade).replace('.', ',') }, precoMO: r.precoMO })
-      if (x.erro) { setSalvando(false); return aoSalvar(x.erro) }
-    }
-    const t = await marcarExecucaoPeca([elemento.guid], { fim, manterInicio: true })
-    setSalvando(false)
-    aoSalvar(t.erro ?? `✓ Peça finalizada em ${fim.split('-').reverse().join('/')}${abertos.length ? ` · ${abertos.length} ${abertos.length === 1 ? 'serviço concluído' : 'serviços concluídos'}` : ''}`)
-  }
-  return (
-    <div className="o3d-caminhao" style={{ marginTop: 10 }}>
-      <b>Finalizar a peça</b>
-      <p className="sub" style={{ margin: '2px 0 6px' }}>{concluida ? 'Peça já finalizada. Finalizar de novo troca a data de término.' : abertos.length ? `Serviços planejados em aberto: ${abertos.map((r) => r.servico).join(', ')}.` : 'Sem equipe planejada (aba Plano de concretagem): finalizar só marca o término.'}</p>
-      <div className="o3d-carregar" style={{ justifyContent: 'flex-start', alignItems: 'flex-end' }}>
-        <label className="gv-campo">Data do término<input type="date" value={fim} max={hoje} onChange={(e) => setFim(e.target.value)} /></label>
-        <button className="btn" onClick={finalizar} disabled={salvando || !fim}>{salvando ? 'Salvando…' : 'Finalizar'}</button>
-      </div>
-    </div>
-  )
-}

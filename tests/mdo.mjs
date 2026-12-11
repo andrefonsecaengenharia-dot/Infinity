@@ -159,15 +159,6 @@ conferir('obra 2 não vê os registros da obra 1', (await dados.listarExecucoes(
   const equipe = [{ id: 'a', nome: 'Ana (fictícia)', funcao: 'Pedreiro', precoM3: 40 }, { id: 'b', nome: 'Beto (fictício)', funcao: 'Servente', precoM3: 20 }, { id: 'c', nome: 'Caio (fictício)', funcao: 'Encarregado', precoM3: null }]
   const p = m.planejamentoDaEquipe([{ guid: 'x', volume: 2.5 }, { guid: 'y', volume: 1.5 }, { guid: 'z', volume: null }], equipe)
   conferir('planejamento: volume de projeto × R$/m³ de cada um', [p.volume, p.linhas.map((l) => [l.nome, l.valor]), p.total, p.semVolume, p.semPreco.map((f) => f.id)], [4, [['Ana (fictícia)', 160], ['Beto (fictício)', 80]], 240, 1, ['c']])
-  conferir('finalizar: conclui só os serviços planejados e abertos, início não passa do fim', m.registrosParaFinalizar([
-    { servico: 'Armação', equipe: ['a'], inicio: '2026-12-01', concluida: false, quantidade: 2, precoMO: 40 },
-    { servico: 'Concretagem', equipe: ['b'], inicio: '2026-12-20', concluida: false, quantidade: 2, precoMO: 20 },
-    { servico: 'Execução', equipe: ['a'], inicio: '2026-12-01', concluida: true },
-    { servico: 'Execução', equipe: [], inicio: '2026-12-01', concluida: false },
-  ], '2026-12-08'), [
-    { servico: 'Armação', equipe: ['a'], inicio: '2026-12-01', fim: '2026-12-08', quantidade: 2, precoMO: 40 },
-    { servico: 'Concretagem', equipe: ['b'], inicio: '2026-12-08', fim: '2026-12-08', quantidade: 2, precoMO: 20 },
-  ])
 }
 console.log(`${ok}/${tot} — MDO por peça do modelo`)
 process.exit(ok === tot ? 0 : 1)

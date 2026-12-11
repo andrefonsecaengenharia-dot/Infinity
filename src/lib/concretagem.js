@@ -175,8 +175,25 @@ export function caminhoesNoElemento(concs, guid) {
   }
   return out
 }
+const entre = (a, b) => (HORA.test(a ?? '') && HORA.test(b ?? '') ? (minutos(b) - minutos(a) + 1440) % 1440 : null)
+// Caminhão concluído (pedido do dono, 10/12): zerou = concluído sozinho; concluir sem zerar = o que sobrou é perda.
+// A hora da conclusão vira o fim da descarga quando ele não foi informado (`saidaAuto` para desfazer igual).
+export function concluirCaminhao(c, hora) {
+  const fim = c.saida || !HORA.test(hora ?? '') ? {} : { saida: hora, saidaAuto: true }
+  return { ...c, ...fim, descarregado: true, concluidoEm: HORA.test(hora ?? '') ? hora : c.concluidoEm ?? null }
+}
+export function desfazerConclusao(c) {
+  const { descarregado: _d, concluidoEm: _c, saidaAuto, ...resto } = c
+  if (saidaAuto) delete resto.saida
+  return resto
+}
+// Horários do caminhão: saída da usina → chegada na obra → fim do lançamento, com os tempos entre eles.
+export function temposDoCaminhao(c) {
+  const fim = c.saida || null
+  return { usina: c.usina || null, chegada: c.chegada || null, fim, trajeto: entre(c.usina, c.chegada), descarga: entre(c.chegada, fim), total: entre(c.usina || c.chegada, fim) }
+}
 export function perdaDoCaminhao(c, conc) {
-  return c.descarregado ? saldoDoCaminhao(c, conc) : 0
+  return c.descarregado && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0 // nada lançado = tudo perda
 }
 // Lançar m³ do caminhão numa peça: troca o que já havia dela neste caminhão e não passa do volume da nota.
 export function validarUsoDoCaminhao(c, conc, guid, m3) {
@@ -407,7 +424,6 @@ export function resumoDaConcretagem(conc, volumeDe) {
 
 // ── Indicadores para a gestão (pedido do dono, 08/12): volumes, tempos, trajeto e descarga por caminhão ──
 // Horas no mesmo dia; uma passagem da meia-noite conta como dia seguinte (diferença sempre de 0 a 24 h).
-const entre = (a, b) => (HORA.test(a ?? '') && HORA.test(b ?? '') ? (minutos(b) - minutos(a) + 1440) % 1440 : null)
 const media = (xs) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null)
 function extremos(lista, campo) {
   const v = lista.filter((x) => x[campo] != null)

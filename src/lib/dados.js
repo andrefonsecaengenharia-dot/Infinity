@@ -14,7 +14,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
@@ -1244,7 +1244,7 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
 
 // Um caminhão em várias peças (pedido do dono, 09/12): lança m³ de um caminhão já registrado noutra peça.
 // A peça entra na concretagem do caminhão (e na etapa dela, se ainda não está em nenhuma); o que sobrar da nota é perda.
-export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3) {
+export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1256,6 +1256,8 @@ export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3) {
   const invalido = validarUsoDoCaminhao(cam, conc, guid, m3)
   if (invalido) return falha(invalido)
   cam.distribuicao = [...distribuicaoDoCaminhao(cam, conc).filter((d) => d.guid !== guid), { guid, m3 }]
+  // Zerou: o caminhão fica concluído sozinho, com a hora do lançamento (pedido do dono, 10/12).
+  if (!cam.descarregado && saldoParaLancar(cam, conc) === 0) Object.assign(cam, concluirCaminhao(cam, hora))
   if (!conc.pecas.includes(guid)) conc.pecas = [...conc.pecas, guid]
   const etapa = lista.find((e) => ehEtapaDoPlano(e) && e.concretagemId === conc.id)
   if (etapa && !lista.some((e) => ehEtapaDoPlano(e) && e.pecas.includes(guid))) etapa.pecas = [...etapa.pecas, guid]
@@ -1264,15 +1266,16 @@ export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3) {
 
 // Caminhão descarregado (pedido do dono, 10/12): o saldo que sobrou sem peça vira perda e o caminhão sai da
 // lista "Usar caminhão já lançado". sim = false desfaz.
-export function marcarCaminhaoDescarregado(concretagemId, caminhaoId, sim = true) {
+export function marcarCaminhaoDescarregado(concretagemId, caminhaoId, sim = true, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const lista = concretagens[obraAtualId] ?? []
   const cam = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))?.caminhoes.find((c) => c.id === caminhaoId)
   if (!cam) return falha('Caminhão não encontrado.')
-  if (sim) cam.descarregado = true
-  else delete cam.descarregado
+  const novo = sim ? concluirCaminhao(cam, hora) : desfazerConclusao(cam)
+  for (const k of Object.keys(cam)) delete cam[k]
+  Object.assign(cam, novo)
   return salvo('concretagens', copia(lista))
 }
 

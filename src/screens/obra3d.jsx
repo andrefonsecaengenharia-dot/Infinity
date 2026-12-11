@@ -12,7 +12,7 @@ import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, es
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, saldoDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, minutosDesdeUsina, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { caminhaoZerou, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -120,10 +120,10 @@ export function Obra3D({ goto }) {
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
-    descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
-    usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3); if (r.erro) avisar(r.erro); else {
+    descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim, new Date().toTimeString().slice(0, 5)); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
+    usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3, new Date().toTimeString().slice(0, 5)); if (r.erro) avisar(r.erro); else {
       const conc = r.data?.find((c) => c.id === concId), cam = conc?.caminhoes?.find((c) => c.id === camId)
-      avisar(`✓ Lançado: a peça tem ${String(m3).replace('.', ',')} m³ deste caminhão${cam && caminhaoZerou(cam, conc) ? ` · o caminhão NF ${cam.nf} zerou` : ''}`); recarregar()
+      avisar(`✓ Lançado: a peça tem ${String(m3).replace('.', ',')} m³ deste caminhão${cam && caminhaoZerou(cam, conc) ? ` · o caminhão NF ${cam.nf} zerou e foi concluído` : ''}`); recarregar()
     } return r },
     salvarCanteiro: async (c, msg) => { const r = await salvarCanteiro(c); if (r.erro) avisar(r.erro); else { avisar(msg); recarregar() } return r },
     registrarRompimento: async (id, x) => { const r = await registrarRompimento(id, x); if (r.erro) return r; avisar(`Rompimento de ${x.idade} dias registrado`); recarregar(); return r },
@@ -2677,6 +2677,15 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
   const [aberto, setAberto] = useState(false)
   const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
   const resta = k.m3 > 0 ? Math.max(0, Math.round((k.m3 - lancado) * 1000) / 1000) : 0
+  const perda = perdaDoCaminhao(k, conc)
+  const t = temposDoCaminhao(k)
+  const classe = k.classe ?? conc.classe ?? null
+  const fck = k.fckNota ?? (classe ? fckDaClasse(classe) : null)
+  const agora = new Date().toTimeString().slice(0, 5)
+  const lancando = !k.descarregado && t.chegada ? temposDoCaminhao({ ...k, saida: agora }) : null // ainda lançando: tempo até agora
+  const concluido = k.descarregado
+    ? <span style={{ color: perda > 0 ? 'var(--atrasada, #e5484d)' : 'var(--ok)' }}>✓ concluído{k.concluidoEm ? ` às ${k.concluidoEm}` : ''}{perda > 0 ? ` · perda ${m3t(perda)}` : ''}</span>
+    : null
   return (
     <div className="o3d-caminhao">
       <button className="o3d-cam-resumo" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
@@ -2684,34 +2693,34 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
         <span style={{ flex: 1, minWidth: 0 }}>
           <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf}</b><br />
           <span>Lançado <b>{m3t(lancado)}</b> de {m3t(k.m3)}</span>
-          {' · '}{k.descarregado ? <span>✓ descarregado{perdaDoCaminhao(k, conc) > 0 ? <span style={{ color: 'var(--atrasada, #e5484d)' }}> · perda {m3t(perdaDoCaminhao(k, conc))}</span> : ''}</span>
-            : resta === 0 ? <span style={{ color: 'var(--ok)' }}>✓ zerou</span>
-            : <span>resta <b style={{ color: 'var(--destaque)' }}>{m3t(resta)}</b> para lançar</span>}
+          {' · '}{concluido ?? <span>resta <b style={{ color: 'var(--destaque)' }}>{m3t(resta)}</b> para lançar</span>}
           <span className="o3d-cam-barra" aria-hidden="true"><i style={{ width: `${k.m3 > 0 ? Math.min(100, (lancado / k.m3) * 100) : 0}%` }} /></span>
         </span>
         <small className="sub">{aberto ? '▲ fechar' : '▼ informações'}</small>
       </button>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
-      <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />
+      {!k.descarregado && <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />}
       {aberto && <>
-      <div className="o3d-painel-topo" style={{ marginBottom: 2 }}>
-        <b>Caminhão {i + 1}{k.numero ? ` (nº ${k.numero})` : ''} · NF {k.nf} · {m3t(k.m3)} · {cpsDoCaminhao(k)} CPs
-          {k.descarregado
-            ? <span> · ✓ descarregado{perdaDoCaminhao(k, conc) > 0 ? <span style={{ color: 'var(--atrasada, #e5484d)' }}> · perda {m3t(perdaDoCaminhao(k, conc))}</span> : ''}</span>
-            : caminhaoZerou(k, conc) ? <span style={{ color: 'var(--ok)' }}> · ✓ zerou: todo o volume lançado</span>
-            : saldoDoCaminhao(k, conc) > 0 ? <span> · saldo {m3t(saldoDoCaminhao(k, conc))}</span> : ''}</b>
-        <span>
-          {k.descarregado
-            ? <button className="link" onClick={() => carga.descarregado(conc.id, k.id, false, `Caminhão NF ${k.nf} voltou a ter saldo para lançar.`)}>Desfazer descarregado</button>
-            : <button className="btn leve" onClick={() => { const s = saldoDoCaminhao(k, conc); if (s > 0 && !window.confirm(`Marcar o caminhão NF ${k.nf} como descarregado? O saldo de ${m3t(s)} vai contar como perda.`)) return; carga.descarregado(conc.id, k.id, true, s > 0 ? `✓ Caminhão NF ${k.nf} descarregado · perda ${m3t(s)}` : `✓ Caminhão NF ${k.nf} descarregado`) }}>Marcar descarregado</button>}
-          <button className="btn leve" onClick={editar}>✎ Corrigir</button>
-          <button className="link" onClick={() => window.confirm(`Apagar o caminhão NF ${k.nf} e os corpos de prova dele?`) && carga.apagarConcreto(k.id)}>Apagar</button>
-        </span>
-      </div>
-      <small className="sub" style={{ margin: 0 }}>
-        {[k.placa && `Placa ${k.placa}`, k.lacre && `lacre ${k.lacre}`, `classe ${k.classe ?? conc.classe ?? '—'}${k.classeExtra ? ` + ${k.classeExtra}` : ''}`].filter(Boolean).join(' · ')}<br />
-        {k.usina ? `Usina ${k.usina} · ` : ''}chegada {k.chegada}{k.saida ? ` · saída ${k.saida} (${tempoNaObra(k.chegada, k.saida)} na obra)` : ''}{k.usina ? ` · ${textoMinutos(minutosDesdeUsina(k))} desde a usina` : ''} · slump <b>{fmtNum(k.slump)} cm</b>{k.abatimentos?.length ? <> · abatimento <b>{k.abatimentos.map(fmtNum).join(' / ')} cm</b></> : null}
+      <ul className="o3d-cam-info">
+        <li><span>fck</span><b>{fck != null ? `${fmtNum(fck)} MPa` : '—'}{classe ? ` · ${classe}` : ''}</b></li>
+        <li><span>Volume do caminhão</span><b>{m3t(k.m3)}</b></li>
+        <li><span>Volume lançado</span><b>{m3t(lancado)}</b></li>
+        {k.descarregado && <li><span>{perda > 0 ? 'Perda de concreto' : 'Perda'}</span><b style={{ color: perda > 0 ? 'var(--atrasada, #e5484d)' : undefined }}>{m3t(perda)}{perda > 0 && k.m3 > 0 ? ` (${Math.round((perda / k.m3) * 100)}%)` : ''}</b></li>}
+        <li><span>Saída da usina</span><b>{t.usina ?? '—'}</b></li>
+        <li><span>Chegada na obra</span><b>{t.chegada ?? '—'}{t.trajeto != null ? ` · ${textoMinutos(t.trajeto)} de trajeto` : ''}</b></li>
+        <li><span>Fim do lançamento</span><b>{t.fim ? `${t.fim}${t.descarga != null ? ` · ${textoMinutos(t.descarga)} lançando` : ''}` : lancando?.descarga != null ? `lançando há ${textoMinutos(lancando.descarga)}` : '—'}</b></li>
+        <li><span>Tempo total (usina → fim)</span><b>{t.fim ? (t.total != null ? textoMinutos(t.total) : '—') : lancando?.total != null ? `${textoMinutos(lancando.total)} até agora` : '—'}</b></li>
+      </ul>
+      <small className="sub" style={{ display: 'block', margin: '6px 0' }}>
+        {[k.placa && `Placa ${k.placa}`, `${cpsDoCaminhao(k)} CPs`, `slump ${fmtNum(k.slump)} cm`, k.abatimentos?.length && `abatimento ${k.abatimentos.map(fmtNum).join(' / ')} cm`].filter(Boolean).join(' · ')}
       </small>
+      <span className="gv-barra" style={{ margin: 0 }}>
+        {k.descarregado
+          ? <button className="link" onClick={() => carga.descarregado(conc.id, k.id, false, `Caminhão NF ${k.nf} reaberto: volta a ter saldo para lançar.`)}>Reabrir caminhão</button>
+          : <button className="btn leve" onClick={() => { if (resta > 0 && !window.confirm(`Concluir o caminhão NF ${k.nf} sem zerar? Os ${m3t(resta)} que sobraram vão contar como perda de concreto.`)) return; carga.descarregado(conc.id, k.id, true, resta > 0 ? `✓ Caminhão NF ${k.nf} concluído · perda ${m3t(resta)}` : `✓ Caminhão NF ${k.nf} concluído`) }}>Concluir caminhão</button>}
+        <button className="btn leve" onClick={editar}>✎ Corrigir</button>
+        <button className="link" onClick={() => window.confirm(`Apagar o caminhão NF ${k.nf} e os corpos de prova dele?`) && carga.apagarConcreto(k.id)}>Apagar</button>
+      </span>
       </>}
     </div>
   )

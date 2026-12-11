@@ -1618,7 +1618,6 @@ const m3t = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFr
 
 // ── Plano de concretagem: cortar as peças e montar as etapas (regras em lib/planoConcretagem.js) ──
 function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapas, cores, elemento, guidsSel, modoSel, selecionar, volumeDe, classeDe, porGuidEl, nomePav, hoje, carga, divisao, abrirConcretagem, verConcretagem, concDia, garantirConcretagem, planejamento, criarDoPlano, limparSel, registrosDe }) {
-  const [nova, setNova] = useState(false)
   const [abertaId, setAbertaId] = useState(null) // concretagem em montagem no Plano (pedido do dono, 10/12)
   const [criando, setCriando] = useState(false)
   const aberta = concDia.find((c) => c.id === abertaId) ?? null
@@ -1759,9 +1758,7 @@ function PlanoDeConcretagem({ irAcompanhamento, nVarios = 0, nProntas = 0, etapa
           </div>
         </Folha>
       )}
-      {!aberta && !criando && (nova
-        ? <FormEtapa inicial={{ nome: proximoNome(etapas), data: '' }} guidsSel={guidsSel} carga={carga} fechar={() => setNova(false)} />
-        : <button className="btn" style={{ marginTop: 10 }} onClick={() => setNova(true)}>+ Nova etapa{guidsSel.length ? ` com ${guidsSel.length} ${guidsSel.length === 1 ? 'peça' : 'peças'}` : ''}</button>)}
+      {/* "+ Nova etapa" saiu (pedido do dono, 10/12): a etapa nasce com a "+ Nova concretagem". */}
     </div>
   )
 }

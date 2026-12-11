@@ -155,7 +155,7 @@ export function Obra3D({ goto }) {
     apagarConcDia: async (id) => { const r = await apagarConcretagemDoDia(id); if (r.erro) return avisar(r.erro); avisar('Concretagem apagada'); recarregar() },
     // Os CPs (rompimentos) não entram pelo formulário do caminhão (pedido do dono, 10/12): só no Controle tecnológico.
     salvarCamDia: async (concId, k) => {
-      const r = await salvarCaminhaoDoDia(concId, k)
+      const r = await salvarCaminhaoDoDia(concId, k, new Date().toTimeString().slice(0, 5))
       if (r.erro) return r
       avisar(k.id ? 'Caminhão atualizado' : `Caminhão NF ${k.nf} registrado`)
       recarregar()
@@ -2603,7 +2603,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
         <div key={c.camId} className="o3d-cam-resumo" style={{ cursor: 'default' }}>
           <DesenhoCaminhao resta={c.m3 > 0 && !c.descarregado ? c.saldo / c.m3 : 0} />
           <span>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''}: <b>{m3t(c.noElemento)}</b> neste elemento<br />
-            <small className="sub">{c.descarregado ? 'descarregado' : c.saldo > 0 ? `resta ${m3t(c.saldo)} no caminhão` : '✓ caminhão zerado'}</small></span>
+            <small className="sub">{c.descarregado ? (c.saldo > 0 ? '✓ concluído (sobra é perda)' : '✓ concluído') : c.saldo > 0 ? `resta ${m3t(c.saldo)} no caminhão` : '✓ caminhão zerado'}</small></span>
         </div>
       ))}
       {abrir ? (

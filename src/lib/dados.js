@@ -1225,7 +1225,7 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
 // A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }) {
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1239,6 +1239,9 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   if (id && !atual) return falha('Caminhão não encontrado.')
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else conc.caminhoes.push({ id: `cm-${crypto.randomUUID()}`, ...campos, rompimentos: [], por: usuarioAtual.nome })
+  // Já salvo com todo o volume nas peças: concluído sozinho, como ao zerar pelo Lançar (pedido do dono, 10/12).
+  const cam = atual ?? conc.caminhoes.at(-1)
+  if (!cam.descarregado && saldoParaLancar(cam, conc) === 0) Object.assign(cam, concluirCaminhao(cam, hora))
   return salvo('concretagens', copia(concretagens[obraAtualId]))
 }
 

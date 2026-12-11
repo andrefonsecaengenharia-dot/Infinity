@@ -71,6 +71,14 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   conferir('concretagem nova sem nº ganha o próximo', /^\d+$/.test(c1.numero ?? ''), true)
   conferir('a camada de dados recusa distribuir mais que o caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '7778', m3: 5, chegada: '09:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: c1.pecas[0], m3: 6 }] })).erro, 'A soma lançada nas peças (6 m³) passa do volume do caminhão (5 m³).')
 }
+// Caminhão salvo com todo o volume na peça: concluído sozinho com a hora (pedido do dono, 10/12).
+{
+  const pilar = (await dados.obterModeloIfc()).data.elementos.find((e) => e.tipo === 'pilar').guid
+  const uma = (await dados.salvarConcretagemDoDia({ data: '2026-12-10', classe: 'C30', pecas: [pilar] })).data.filter((c) => c.pecas && !c.plano).at(-1)
+  const k = (await dados.salvarCaminhaoDoDia(uma.id, { nf: '6060', m3: 4, chegada: '08:00', slump: 10, abatimentos: [10] }, '08:40')).data.find((c) => c.id === uma.id).caminhoes[0]
+  conferir('caminhão zerado ao salvar: concluído, com a hora como fim do lançamento', [k.descarregado, k.concluidoEm, k.saida], [true, '08:40', '08:40'])
+  await dados.apagarConcretagemDoDia(uma.id)
+}
 // Um caminhão em várias peças: lança um pouco em cada uma; o que sobra é perda (pedido do dono, 09/12).
 {
   const so = (await dados.salvarConcretagemDoDia({ data: '2026-12-09', classe: 'C30', pecas: [guids[2]] })).data.filter((c) => c.pecas && !c.plano).at(-1)

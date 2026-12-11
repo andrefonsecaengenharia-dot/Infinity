@@ -477,6 +477,17 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     return () => clearInterval(passo)
   }, [tocando, simVel, sim])
   useEffect(() => { if (tocando && sim && simIdx >= sim.instantes.length - 1) setTocando(false) }, [simIdx, tocando, sim])
+  // Esc tira a seleção do 3D (pedido do dono, 11/12): a peça tocada e as selecionadas. Caminhando, o Esc é para sair do boneco;
+  // dentro de um campo, é do campo.
+  useEffect(() => {
+    if (caminhando) return
+    const aoTeclar = (e) => {
+      if (e.key !== 'Escape' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return
+      setSel(null); setSelecionados(new Set())
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+  }, [caminhando])
   function simular() {
     if (tocando) return setTocando(false)
     if (!sim?.instantes.length) return

@@ -830,7 +830,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         {aba === 'integracao' && (
           <>
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
+          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -977,7 +977,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
+        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1295,13 +1295,17 @@ function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
 // Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
 // 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
 // existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
-function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
-  const andar = elemento?.pavimentoId ?? andarDaBarra
+function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
+  const andar = elemento?.pavimentoId ?? andarDaBarra ?? selecao[0]?.pavimentoId
   const nomeAndar = nomePav[andar] ?? 'andar'
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
   const iguais = elemento ? modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId) : []
   const tarefas = (projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)
-  const [quais, setQuais] = useState(elemento ? 'peca' : 'etapa')
+  const [quais, setQuais] = useState(selecao.length ? 'selecionadas' : elemento ? 'peca' : 'etapa')
+  // peças selecionadas no 3D (pedido do dono, 11/12): ao selecionar, a opção passa a ser elas; sem seleção, volta ao padrão
+  const nSel = selecao.length
+  const temSel = nSel > 0, temPeca = !!elemento
+  useEffect(() => { setQuais((q) => (temSel ? 'selecionadas' : q === 'selecionadas' ? (temPeca ? 'peca' : 'etapa') : q)) }, [temSel, temPeca])
   const [etapa, setEtapa] = useState((etapas.find((x) => x.id !== 'todas') ?? etapas[0])?.id ?? '')
   const [modo, setModo] = useState(tarefas.length ? 'existente' : 'nova')
   const [uids, setUids] = useState([]) // várias tarefas de uma vez (pedido do dono, 10/12)
@@ -1311,15 +1315,15 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const [confirmarDesligar, setConfirmarDesligar] = useState(false)
-  const alvo = quais === 'peca' ? (elemento ? [elemento] : []) : quais === 'iguais' ? iguais : quais === 'etapa' ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa) : []
+  const alvo = quais === 'selecionadas' ? selecao : quais === 'peca' ? (elemento ? [elemento] : []) : quais === 'iguais' ? iguais : quais === 'etapa' ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa) : []
   const idsAlvo = alvo.map((e) => e.id).join(',')
   useEffect(() => { // as peças escolhidas acendem no 3D: azul ligada, vermelho ainda não
     mostrarEtapa(idsAlvo ? new Set(idsAlvo.split(',')) : null)
     return () => mostrarEtapa(null)
   }, [idsAlvo, mostrarEtapa])
-  if (!elemento && !andar) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D ou escolha o <b>Andar</b> em cima do 3D.</p>
+  if (!elemento && !andar && !nSel) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D, selecione várias (arraste com o botão esquerdo) ou escolha o <b>Andar</b> em cima do 3D.</p>
   const integradas = alvo.filter((e) => tarefasDaPeca(ligacoes, e.id).length > 0)
-  const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
+  const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : quais === 'selecionadas' ? `Peças selecionadas · ${nomeAndar}` : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
   const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || uids.includes(x.uid)) : tarefas
   const jaEmTodas = new Set(alvo.length ? tarefasDaPeca(ligacoes, alvo[0].id).filter((u) => alvo.every((e) => tarefasDaPeca(ligacoes, e.id).includes(u))) : [])
   const nomes = uids.map((u) => nomeTarefa[u] ?? u).join(', ')
@@ -1345,6 +1349,7 @@ function LigarAoCronograma({ elemento, andar: andarDaBarra, nomePav, modelo, pro
       <p className="rotulo" style={{ margin: '10px 0 6px' }}>Ligar ao cronograma</p>
       {elemento && <p className="sub" style={{ margin: '0 0 6px' }}><b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'}</b> · {nomeAndar} — {tarefasDaPeca(ligacoes, elemento.id).length ? <>ligada a <b>{tarefasDaPeca(ligacoes, elemento.id).map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></> : 'ainda sem tarefa'}</p>}
       <p className="sub" style={{ margin: '4px 0 2px' }}><b>1 · Quais peças</b></p>
+      {opc('selecionadas', `As ${nSel} ${nSel === 1 ? 'peça selecionada' : 'peças selecionadas'} no 3D`, nSel > 0)}
       {opc('peca', 'Só esta peça', !!elemento)}
       {opc('iguais', `As ${iguais.length} peças iguais do ${nomeAndar}`, iguais.length > 1)}
       {opc('etapa', `Uma etapa do ${nomeAndar}`, etapas.length > 0)}

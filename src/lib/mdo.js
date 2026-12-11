@@ -111,6 +111,17 @@ export function planejamentoDaEquipe(pecas, equipe) {
 // Soma do valor a pagar de todos os registros (cada serviço medido conta).
 export const totalMedido = (execucoes) => Math.round(execucoes.reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100
 
+// Equipe já alocada nas peças, por serviço (pedido do dono, 10/12: ao reabrir a concretagem, ver quem está nela):
+// junta os registros de todas as peças → { Armação: [ids], Concretagem: [ids] }.
+export function equipeAlocada(pecas, registrosDe) {
+  const r = {}
+  for (const e of pecas) for (const x of registrosDe(e.guid) ?? []) {
+    const s = servicoDoRegistro(x, e)
+    r[s] = [...new Set([...(r[s] ?? []), ...(x.equipe ?? [])])]
+  }
+  return r
+}
+
 // Quem trabalhou em cada peça, somando os serviços (armação + concretagem).
 export function equipeDasPecas(execucoes) {
   const r = {}

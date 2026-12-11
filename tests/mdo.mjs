@@ -160,5 +160,11 @@ conferir('obra 2 não vê os registros da obra 1', (await dados.listarExecucoes(
   const p = m.planejamentoDaEquipe([{ guid: 'x', volume: 2.5 }, { guid: 'y', volume: 1.5 }, { guid: 'z', volume: null }], equipe)
   conferir('planejamento: volume de projeto × R$/m³ de cada um', [p.volume, p.linhas.map((l) => [l.nome, l.valor]), p.total, p.semVolume, p.semPreco.map((f) => f.id)], [4, [['Ana (fictícia)', 160], ['Beto (fictício)', 80]], 240, 1, ['c']])
 }
+{
+  const m = await import('../src/lib/mdo.js')
+  const regs = { A: [{ servico: 'Armação', equipe: ['a', 'b'] }, { servico: 'Concretagem', equipe: ['c'] }], B: [{ servico: 'Armação', equipe: ['b', 'd'] }] }
+  conferir('equipe alocada: junta as peças por serviço, sem repetir', m.equipeAlocada([{ guid: 'A', tipo: 'laje' }, { guid: 'B', tipo: 'laje' }, { guid: 'C', tipo: 'laje' }], (g) => regs[g]),
+    { Armação: ['a', 'b', 'd'], Concretagem: ['c'] })
+}
 console.log(`${ok}/${tot} — MDO por peça do modelo`)
 process.exit(ok === tot ? 0 : 1)

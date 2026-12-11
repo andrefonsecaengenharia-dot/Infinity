@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
 import { formatarPreco } from '../lib/formato.js'
-import { planejamentoDaEquipe, porFuncao, servicoDoRegistro, servicosDasPecas } from '../lib/mdo.js'
+import { equipeAlocada, planejamentoDaEquipe, porFuncao, servicoDoRegistro, servicosDasPecas } from '../lib/mdo.js'
 import { NovoFuncionario } from './medicaoPeca.jsx'
 
 const m3 = (n) => (n == null ? '—' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`)
@@ -46,7 +46,8 @@ export function AbaPlanejamento({ inicioFixo = null, pecas, funcionarios, volume
   const [servico, setServico] = useState(servicos[0])
   const doServico = servicos.includes(servico) ? servico : servicos[0]
   const atual = pecas.length === 1 ? registrosDe(pecas[0].guid).find((r) => servicoDoRegistro(r, pecas[0]) === doServico) : null
-  const [marcados, setMarcados] = useState(() => new Set(atual?.equipe ?? []))
+  const alocada = equipeAlocada(pecas, registrosDe) // quem já está nas peças, por serviço (pedido do dono, 10/12)
+  const [marcados, setMarcados] = useState(() => new Set(alocada[doServico] ?? []))
   const [inicioLivre, setInicio] = useState(atual?.inicio ?? hoje)
   const inicio = inicioFixo ?? inicioLivre // no Plano, o início do serviço é o da concretagem
   const [erro, setErro] = useState(null)
@@ -71,12 +72,20 @@ export function AbaPlanejamento({ inicioFixo = null, pecas, funcionarios, volume
     <div>
       <b>{pecas.length === 1 ? nomeDe(pecas[0]) : `${pecas.length} peças selecionadas`}</b>
       <p className="sub" style={{ margin: '2px 0 8px' }}>Volume de projeto {m3(plano.volume)}{plano.semVolume ? ` · ${plano.semVolume} sem volume (entram com 0)` : ''}{atual ? ` · já planejada (${atual.concluida ? 'concluída' : 'em aberto'})` : ''}</p>
+      {Object.keys(alocada).length > 0 && (
+        <div className="o3d-lancar" style={{ margin: '0 0 8px' }}>
+          <b>Equipe alocada</b>
+          {Object.entries(alocada).map(([s, ids]) => (
+            <p key={s} style={{ margin: '4px 0 0' }}><span className="sub">{s}:</span> {ids.map((id) => funcionarios.find((f) => f.id === id)?.nome ?? 'funcionário removido').join(', ') || '—'}</p>
+          ))}
+        </div>
+      )}
       {servicos.length > 1 && (
         <div className="segmentado" role="tablist" aria-label="Serviço">
           {servicos.map((s) => <button key={s} role="tab" aria-selected={doServico === s} onClick={() => {
             // cada serviço traz a equipe e o início que já tinha planejados
             const r = pecas.length === 1 ? registrosDe(pecas[0].guid).find((x) => servicoDoRegistro(x, pecas[0]) === s) : null
-            setServico(s); setMarcados(new Set(r?.equipe ?? [])); setInicio(r?.inicio ?? hoje); setErro(null)
+            setServico(s); setMarcados(new Set(alocada[s] ?? [])); setInicio(r?.inicio ?? hoje); setErro(null)
           }}>{s}</button>)}
         </div>
       )}

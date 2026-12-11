@@ -18,7 +18,7 @@ import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdad
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
-import { CONJUNTO_APP, CORES_TIPO, COR_SELECAO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
+import { CONJUNTO_APP, CORES_TIPO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../components/medicaoPeca.jsx'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
@@ -502,7 +502,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         arquivos: data.texto,
         corDe: (id) => (porId[id] ? CORES_TIPO[porId[id].tipo] ?? COR_SEM_TIPO : null),
         transparente: (id) => porId[id]?.tipo === 'janela',
-        corSelecao: COR_SELECAO,
+        corSelecao: COR_ESCOLHIDA,
         aoSelecionar: (id, info, mods) => aoTocar.current?.(id, info, mods),
       }))
       .then((v) => { if (!vivo) return v.destruir(); vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
@@ -638,9 +638,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
-    // Selecionando vários: as escolhidas em azul cheio; o resto fica transparente para não se confundir
-    // com o azul de "integrada" da Integração.
-    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_SELECIONADA, opacidade: 1 } : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
+    // Selecionando vários: as escolhidas em branco (pedido do dono, 11/12: o azul é de "integrada");
+    // o resto fica transparente.
+    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
@@ -841,7 +841,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         {aba === 'integracao' && (
           <>
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />
+          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -988,7 +988,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} />}
+        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1306,8 +1306,8 @@ function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
 // Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
 // 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
 // existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
-function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa }) {
-  const andar = elemento?.pavimentoId ?? andarDaBarra ?? selecao[0]?.pavimentoId
+function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa, limparSelecao }) {
+  const andar = elemento?.pavimentoId || andarDaBarra || selecao[0]?.pavimentoId // a barra sem andar vem ''
   const nomeAndar = nomePav[andar] ?? 'andar'
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
   const iguais = elemento ? modelo.elementos.filter((e) => e.guid && e.tipo === elemento.tipo && e.pavimentoId === elemento.pavimentoId) : []
@@ -1347,9 +1347,10 @@ function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePa
     setSalvando(true)
     if (modo === 'existente') {
       if (quais === 'escolher') escolherPecas(uids[0])
-      else { const r = await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uids, nomes); if (!r?.erro) setUids([]) }
+      else { const r = await carga.ligarPecasATarefa(alvo.map((e) => ({ guid: e.guid, atuais: tarefasDaPeca(ligacoes, e.id) })), uids, nomes); if (!r?.erro) { setUids([]); if (quais === 'selecionadas') limparSelecao() } } // tira a seleção branca: as integradas aparecem em azul
     } else {
       const r = await carga.agendar(quais === 'escolher' ? [] : alvo.map((x) => x.guid), { grupo: nomeAndar, nome: nomeNovo, inicio, fim })
+      if (quais === 'selecionadas' && !r?.erro) limparSelecao()
       if (quais === 'escolher' && r?.data?.uid) escolherPecas(r.data.uid)
     }
     setSalvando(false)
@@ -1446,6 +1447,7 @@ function ExportarCronograma({ projeto, nomeObra, hoje, execProj, carga }) {
 }
 
 const COR_SELECIONADA = '#00D1FF'
+const COR_ESCOLHIDA = '#FFFFFF' // peça tocada ou selecionada no 3D (pedido do dono, 11/12); azul fica para integrada
 const COR_INTEGRADA = { cor: COR_SELECIONADA, opacidade: 1 } // Integração: peça já ligada ao cronograma
 const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integração: peça sem tarefa
 

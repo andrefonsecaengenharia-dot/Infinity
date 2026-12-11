@@ -2607,6 +2607,11 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
 
 // Lançar nos blocos (pedido do dono, 10/12): depois de criar o caminhão, o volume dele vai sendo lançado bloco a
 // bloco até esgotar; o mesmo bloco pode receber de vários caminhões (cada bloco mostra quanto já tem e quanto falta).
+// Concluir o lançamento do caminhão (pedido do dono, 10/12): o que sobrou nele conta como perda de concreto.
+function concluirLancamento(k, conc, resta, carga) {
+  if (resta > 0 && !window.confirm(`Concluir o lançamento do caminhão NF ${k.nf}? Sobraram ${m3t(resta)} no caminhão, que vão contar como perda de concreto.`)) return
+  carga.descarregado(conc.id, k.id, true, resta > 0 ? `✓ Lançamento do caminhão NF ${k.nf} concluído · perda ${m3t(resta)}` : `✓ Lançamento do caminhão NF ${k.nf} concluído`)
+}
 // Desde 10/12 (pedido do dono) fica sempre à vista no cartão: volume lançado + Lançar, no elemento tocado no 3D.
 function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe, guidAtual }) {
   const saldo = saldoParaLancar(k, conc)
@@ -2647,6 +2652,7 @@ function LancarNosBlocos({ k, conc, carga, nomeDe, volumeDe, guidAtual }) {
           </div>
           {digitado > 0 && <AvisoSaldo saldo={Math.round((saldo - digitado) * 1000) / 1000} nf={k.nf} depois />}
           {erro && <p className="erro-campo" role="alert">{erro}</p>}
+          <button className="btn leve" style={{ marginTop: 8 }} onClick={() => concluirLancamento(k, conc, saldo, carga)}>✓ Concluir lançamento</button>
         </div>
       )}
     </div>
@@ -2717,7 +2723,7 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
       <span className="gv-barra" style={{ margin: 0 }}>
         {k.descarregado
           ? <button className="link" onClick={() => carga.descarregado(conc.id, k.id, false, `Caminhão NF ${k.nf} reaberto: volta a ter saldo para lançar.`)}>Reabrir caminhão</button>
-          : <button className="btn leve" onClick={() => { if (resta > 0 && !window.confirm(`Concluir o caminhão NF ${k.nf} sem zerar? Os ${m3t(resta)} que sobraram vão contar como perda de concreto.`)) return; carga.descarregado(conc.id, k.id, true, resta > 0 ? `✓ Caminhão NF ${k.nf} concluído · perda ${m3t(resta)}` : `✓ Caminhão NF ${k.nf} concluído`) }}>Concluir caminhão</button>}
+          : <button className="btn leve" onClick={() => concluirLancamento(k, conc, resta, carga)}>Concluir caminhão</button>}
         <button className="btn leve" onClick={editar}>✎ Corrigir</button>
         <button className="link" onClick={() => window.confirm(`Apagar o caminhão NF ${k.nf} e os corpos de prova dele?`) && carga.apagarConcreto(k.id)}>Apagar</button>
       </span>

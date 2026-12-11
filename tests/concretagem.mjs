@@ -287,6 +287,8 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     [conclu.descarregado, conclu.concluidoEm, conclu.saida, m.desfazerConclusao(conclu)], [true, '11:20', '11:20', { id: 'k', nf: '1', m3: 8, chegada: '10:30' }])
   conferir('concluir mantém o fim do lançamento já informado', m.concluirCaminhao({ id: 'k', saida: '11:00' }, '11:20').saida, '11:00')
   conferir('concluído sem zerar: o que sobrou é perda; sem nada lançado, tudo', [m.perdaDoCaminhao({ ...cam, descarregado: true }, conc2), m.perdaDoCaminhao({ id: 'v', nf: '7', m3: 8, descarregado: true }, conc2)], [5, 8])
+  conferir('início da concretagem: o informado, senão a 1ª chegada; sem nada, null',
+    [m.inicioDaConcretagem({ horaInicio: '07:00', caminhoes: [{ chegada: '08:00' }] }), m.inicioDaConcretagem({ caminhoes: [{ chegada: '09:10' }, { chegada: '08:05' }] }), m.inicioDaConcretagem({ caminhoes: [] })], ['07:00', '08:05', null])
   conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', fim: '11:20', trajeto: 30, descarga: 50, total: 80 })
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }

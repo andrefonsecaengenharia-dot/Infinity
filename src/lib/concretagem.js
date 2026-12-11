@@ -176,6 +176,12 @@ export function caminhoesNoElemento(concs, guid) {
   return out
 }
 const entre = (a, b) => (HORA.test(a ?? '') && HORA.test(b ?? '') ? (minutos(b) - minutos(a) + 1440) % 1440 : null)
+// Início da concretagem para o Finalizar do Acompanhamento (pedido do dono, 10/12): a hora informada, senão a
+// chegada do 1º caminhão.
+export function inicioDaConcretagem(conc) {
+  if (HORA.test(conc.horaInicio ?? '')) return conc.horaInicio
+  return (conc.caminhoes ?? []).map((c) => c.chegada).filter((h) => HORA.test(h ?? '')).sort()[0] ?? null
+}
 // Caminhão concluído (pedido do dono, 10/12): zerou = concluído sozinho; concluir sem zerar = o que sobrou é perda.
 // A hora da conclusão vira o fim da descarga quando ele não foi informado (`saidaAuto` para desfazer igual).
 export function concluirCaminhao(c, hora) {

@@ -518,6 +518,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         corDe: (id) => (porId[id] ? CORES_TIPO[porId[id].tipo] ?? COR_SEM_TIPO : null),
         transparente: (id) => porId[id]?.tipo === 'janela',
         corSelecao: COR_ESCOLHIDA,
+        conteudoDaTela: '.o3d-painel, .gat, .o3d-selecao, .o3d-camadas, .o3d-menu',
         aoSelecionar: (id, info, mods) => aoTocar.current?.(id, info, mods),
         aoMenu: (id, info, onde) => aoMenu.current?.(id, info, onde),
       }))

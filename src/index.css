@@ -732,6 +732,14 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
   .o3d-ambientes button { flex: none; }
 }
 
+/* No computador o 3D fica preso no alto enquanto o painel rola: a rodinha o comanda de qualquer lugar da tela. */
+@media (pointer: fine) and (min-width: 900px) and (min-height: 600px) {
+  .o3d { display: flex; flex-direction: column; gap: 8px; }
+  .o3d > div:first-child { display: contents; }
+  .o3d .visor-3d, .o3d.modo-crono .visor-3d { position: sticky; top: 8px; z-index: 4; flex: none; height: 52vh; box-shadow: 0 0 0 9px var(--fundo); }
+  html:has(.o3d .visor-3d) { scroll-padding-top: calc(52vh + 20px); }
+}
+
 .o3d-data-sim { position: absolute; top: 10px; left: 12px; margin: 0; padding: 6px 10px; border-radius: 6px; background: rgba(0,0,0,.6); color: var(--tinta); font-size: 14px; font-weight: 600; letter-spacing: .04em; pointer-events: none; font-variant-numeric: tabular-nums; }
 
 /* Medição: pagamento por funcionário */

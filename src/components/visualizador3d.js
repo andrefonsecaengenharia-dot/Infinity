@@ -19,7 +19,9 @@ const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#F
 
 // arquivos: [{ prefixo, texto }] — os IFCs da obra juntos (arquitetura + estrutura…). O id de
 // cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa.
-export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoMenu, corSelecao }) {
+// conteudoDaTela (opcional): liga a rodinha na tela toda (ver rodinhaNaTelaToda) e diz, por seletor, quais
+// partes continuam rolando com ela (os painéis).
+export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoMenu, corSelecao, conteudoDaTela }) {
   const api = new IfcAPI()
   await api.Init(() => wasmUrl, true)
 
@@ -327,7 +329,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (e.target !== desenho.domElement || e.button !== 1 || caminhar) return
     if (performance.now() - cliqueRodinha < 350) enquadrar(null, 'atual')
     cliqueRodinha = 0
-    if (e.shiftKey) comecarGiro(e); else alvoNaProfundidade(e)
+    controles.zoomToCursor = noQuadro(e) // de fora do quadro, aproxima pelo meio da vista
+    if (e.shiftKey) comecarGiro(e); else if (controles.zoomToCursor) alvoNaProfundidade(e)
     controles.mouseButtons.MIDDLE = e.shiftKey ? null : e.ctrlKey || e.metaKey ? THREE.MOUSE.DOLLY : THREE.MOUSE.PAN
   }, true)
   // Shift apertado com a rodinha já arrastando: passa de mover para girar, como no Revit.
@@ -341,8 +344,31 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const agora = performance.now()
     if (agora - ultimaRodinha > 200) alvoNaProfundidade(e)
     ultimaRodinha = agora
+    controles.zoomToCursor = true
     limparRealce()
   }, { capture: true, passive: true })
+  function noQuadro(e) {
+    const r = desenho.domElement.getBoundingClientRect()
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+  }
+  // ── Rodinha na tela toda (pedido do dono, 12/12) ── fora do quadro, o gesto é repassado ao 3D: apertada,
+  // de qualquer lugar; girando, aproxima em todo lugar menos nos painéis, que rolam (com Ctrl, neles também).
+  // Janela aberta por cima fica de fora.
+  const foraDo3D = (e) => conteudoDaTela && !caminhar && e.target !== desenho.domElement && !e.target.closest?.('.folha, .folha-fundo, [aria-modal="true"]')
+  function aoApertarFora(e) {
+    if (e.button !== 1 || e.pointerType !== 'mouse' || !foraDo3D(e)) return
+    desenho.domElement.dispatchEvent(new PointerEvent('pointerdown', e)) // os controles capturam o mouse: o resto do arrasto já chega no 3D
+  }
+  function semRolagemAutomatica(e) { if (e.button === 1 && foraDo3D(e)) e.preventDefault() }
+  function aoRolarFora(e) {
+    if (!foraDo3D(e) || (!e.ctrlKey && e.target.closest?.(conteudoDaTela))) return
+    e.preventDefault()
+    const r = desenho.domElement.getBoundingClientRect()
+    desenho.domElement.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
+  }
+  window.addEventListener('pointerdown', aoApertarFora, true)
+  window.addEventListener('mousedown', semRolagemAutomatica, true)
+  window.addEventListener('wheel', aoRolarFora, { capture: true, passive: false })
 
   // Cubo de vistas: mostra para onde a câmera olha; clicar numa face olha dali, arrastar gira.
   // No three, +Z é o sul do IFC: é de onde se vê a Frente.
@@ -940,6 +966,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       modoCaminhar(false)
       clearTimeout(espera)
       window.removeEventListener('keydown', aoTab)
+      window.removeEventListener('pointerdown', aoApertarFora, true)
+      window.removeEventListener('mousedown', semRolagemAutomatica, true)
+      window.removeEventListener('wheel', aoRolarFora, true)
       cancelAnimationFrame(quadro)
       observador.disconnect()
       controles.dispose()

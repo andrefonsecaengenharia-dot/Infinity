@@ -330,6 +330,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (e.shiftKey) comecarGiro(e); else alvoNaProfundidade(e)
     controles.mouseButtons.MIDDLE = e.shiftKey ? null : e.ctrlKey || e.metaKey ? THREE.MOUSE.DOLLY : THREE.MOUSE.PAN
   }, true)
+  // Shift apertado com a rodinha já arrastando: passa de mover para girar, como no Revit.
+  pai.addEventListener('pointermove', (e) => {
+    if (giro || !inicio || !(e.buttons & 4) || !e.shiftKey || e.target !== desenho.domElement || caminhar) return
+    controles.state = -1 // os controles largam o arrasto (nenhum gesto)
+    comecarGiro(e)
+  }, true)
   pai.addEventListener('wheel', (e) => {
     if (e.target !== desenho.domElement || caminhar) return
     const agora = performance.now()

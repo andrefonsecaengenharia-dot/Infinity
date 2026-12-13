@@ -861,3 +861,5 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gi-busca { width: 100%; box-sizing: border-box; margin-bottom: 8px; min-height: 44px; padding: 0 12px; border: 2px solid var(--linha); border-radius: 8px; font-size: 16px; background: var(--papel); color: var(--tinta); }
 .gi-lista-alta { max-height: 46vh; }
 .gi-lista label.gi-marcada { background: rgba(46, 230, 104, .1); }
+.gi-titulo { margin: 0; padding: 9px 10px; border-bottom: 1px solid var(--linha); font-size: 13px; font-weight: 700; color: var(--tinta-2); }
+.gi-lista-alta > * { content-visibility: auto; contain-intrinsic-size: auto 44px; } /* cronograma com centenas de linhas: só desenha o que aparece */

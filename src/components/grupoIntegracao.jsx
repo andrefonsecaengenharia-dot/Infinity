@@ -97,10 +97,17 @@ function JanelaDaAcao({ tipo, tarefa, marcados, todos, contexto, aplicar, fechar
   const pronto = tipo === 'datas' ? (modo === 'dias' ? dias.trim() !== '' && dias.trim() !== '-' : true) : tipo === 'desvincular' || por.length > 0 || tirar.length > 0
   const plano = useMemo(() => (pronto ? planejarMudanca({ ...contexto, acao }) : null), [chave, pronto])
   const termo = semAcento(busca.trim())
-  const achadas = termo || tipo !== 'datas' ? contexto.cronograma.projeto.tarefas.filter((t) => !t.resumo && !t.marco && !ehAtual(t.uid) && (!termo || semAcento(`${t.eap ?? t.estrutura} ${t.acima.join(' ')} ${t.nome}`).includes(termo))) : []
+  const achadas = termo || tipo !== 'datas' ? contexto.cronograma.projeto.tarefas.filter((t) => (!termo || semAcento(`${t.eap ?? t.estrutura} ${t.acima.join(' ')} ${t.nome}`).includes(termo))) : []
   const tarefaDe = (uid) => contexto.cronograma.projeto.tarefas.find((t) => t.uid === uid)
-  const linhaDaTarefa = (t, marcada, alternar, travada = false, nota = null) => (
-    <label key={t.uid} className={marcada ? 'gi-marcada' : ''}><input type="checkbox" checked={marcada} disabled={travada} onChange={alternar} />
+  // A lista é o cronograma inteiro, na ordem do arquivo: resumo é título e marco não recebe peça.
+  const itemDoCronograma = (t) => {
+    const recuo = { paddingLeft: 10 + t.acima.length * 12 }
+    if (t.resumo || t.marco) return <p key={t.uid} className="gi-titulo" style={recuo}>{t.eap ?? t.estrutura} {t.nome}{t.marco && !t.resumo ? ' (marco: não recebe peças)' : ''}</p>
+    if (ehAtual(t.uid)) return linhaDaTarefa(t, !tirar.includes(t.uid), () => alternarAtual(t.uid), tipo === 'duplicar', 'tarefa atual', recuo)
+    return linhaDaTarefa(t, por.includes(t.uid), () => alternarNova(t.uid), false, null, recuo)
+  }
+  const linhaDaTarefa = (t, marcada, alternar, travada = false, nota = null, style) => (
+    <label key={t.uid} style={style} className={marcada ? 'gi-marcada' : ''}><input type="checkbox" checked={marcada} disabled={travada} onChange={alternar} />
       <span><b>{t.eap ?? t.estrutura} {t.nome}</b><small>{[t.acima.join(' › '), t.inicio && `${formatarDataCompleta(t.inicio)} a ${formatarDataCompleta(t.fim)}`, nota].filter(Boolean).join(' · ')}</small></span></label>
   )
   async function confirmar() {
@@ -145,10 +152,9 @@ function JanelaDaAcao({ tipo, tarefa, marcados, todos, contexto, aplicar, fechar
             </div>
             <p className="gi-passo"><b>{tipo === 'mover' ? '2 · Marque a tarefa certa' : 'Marque a outra tarefa'}</b>{por.length > 0 && ` · ${por.length} ${por.length === 1 ? 'marcada' : 'marcadas'}`}</p>
             <input className="gi-busca" type="search" autoFocus aria-label="Buscar a tarefa por EDT ou nome" value={busca} placeholder="Buscar por EDT ou nome (ex.: 1.3 ou pilares)" onChange={(e) => setBusca(e.target.value)} />
-            <div className="gi-lista gi-lista-alta" role="group" aria-label="Outras tarefas">
-              {por.filter((u) => !achadas.slice(0, 60).some((t) => t.uid === u)).map((u) => linhaDaTarefa(tarefaDe(u), true, () => alternarNova(u)))}
-              {achadas.slice(0, 60).map((t) => linhaDaTarefa(t, por.includes(t.uid), () => alternarNova(t.uid)))}
-              {achadas.length > 60 && <small className="sub">Mais {achadas.length - 60}: escreva parte do nome para achar.</small>}
+            <div className="gi-lista gi-lista-alta" role="group" aria-label="Cronograma inteiro">
+              {por.filter((u) => !achadas.some((t) => t.uid === u)).map((u) => linhaDaTarefa(tarefaDe(u), true, () => alternarNova(u)))}
+              {achadas.map(itemDoCronograma)}
               {!achadas.length && <small className="sub">Nenhuma tarefa encontrada.</small>}
             </div>
           </>

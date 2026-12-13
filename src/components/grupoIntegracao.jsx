@@ -5,7 +5,7 @@ import { Folha } from './index.jsx'
 
 const NA_TELA = 150 // linhas da lista desenhadas por vez: grupo com milhares de peças não trava a tela
 const semAcento = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-const ACOES = { datas: 'Alterar datas', mover: 'Mover para outra tarefa', duplicar: 'Duplicar vínculo', desvincular: 'Desvincular' }
+const ACOES = { datas: 'Alterar datas', mover: 'Mudar de tarefa', duplicar: 'Duplicar vínculo', desvincular: 'Desvincular' }
 const elementosTxt = (n) => `${n} ${n === 1 ? 'elemento' : 'elementos'}`
 
 // Painel "Elementos integrados juntos": a tarefa da peça tocada, todos os elementos dela e as mudanças em massa.
@@ -76,19 +76,33 @@ function JanelaDaAcao({ tipo, tarefa, marcados, todos, contexto, aplicar, fechar
   const [fim, setFim] = useState(tarefa.fim ?? '')
   const [sucessoras, setSucessoras] = useState(true)
   const [busca, setBusca] = useState('')
-  const [destino, setDestino] = useState(null)
+  // As tarefas em que os marcados já estão aparecem em cima, marcadas: desmarcar tira, marcar outra põe.
+  const atuais = useMemo(() => {
+    const ids = new Set(marcados.map((x) => x.id))
+    return contexto.ligacoes.map((l) => ({ uid: l.uid, n: l.pecas.filter((id) => ids.has(id)).length })).filter((x) => x.n > 0)
+  }, [contexto.ligacoes, marcados])
+  const ehAtual = (uid) => atuais.some((x) => x.uid === uid)
+  const [tirar, setTirar] = useState([])
+  const [por, setPor] = useState([])
+  const alternarAtual = (uid) => setTirar(tirar.includes(uid) ? tirar.filter((u) => u !== uid) : [...tirar, uid])
+  const alternarNova = (uid) => setPor(por.includes(uid) ? por.filter((u) => u !== uid) : [...por, uid])
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState(null)
   const acao = {
     tipo, uid: tarefa.uid, guids: marcados.map((x) => x.guid),
     ...(tipo === 'datas' ? { real, sucessoras, ...(modo === 'dias' ? { dias: dias.trim() === '' ? 0 : Number(dias.replace(',', '.')) } : { inicio, fim }) } : {}),
-    ...(tipo === 'mover' || tipo === 'duplicar' ? { destino } : {}),
+    ...(tipo === 'mover' ? { tirar, por } : tipo === 'duplicar' ? { por } : {}),
   }
   const chave = JSON.stringify([acao, contexto.versao])
-  const pronto = tipo === 'datas' ? (modo === 'dias' ? dias.trim() !== '' && dias.trim() !== '-' : true) : tipo === 'desvincular' || destino
+  const pronto = tipo === 'datas' ? (modo === 'dias' ? dias.trim() !== '' && dias.trim() !== '-' : true) : tipo === 'desvincular' || por.length > 0 || tirar.length > 0
   const plano = useMemo(() => (pronto ? planejarMudanca({ ...contexto, acao }) : null), [chave, pronto])
   const termo = semAcento(busca.trim())
-  const achadas = termo || tipo !== 'datas' ? contexto.cronograma.projeto.tarefas.filter((t) => !t.resumo && !t.marco && t.uid !== tarefa.uid && (!termo || semAcento(`${t.eap ?? t.estrutura} ${t.acima.join(' ')} ${t.nome}`).includes(termo))) : []
+  const achadas = termo || tipo !== 'datas' ? contexto.cronograma.projeto.tarefas.filter((t) => !t.resumo && !t.marco && !ehAtual(t.uid) && (!termo || semAcento(`${t.eap ?? t.estrutura} ${t.acima.join(' ')} ${t.nome}`).includes(termo))) : []
+  const tarefaDe = (uid) => contexto.cronograma.projeto.tarefas.find((t) => t.uid === uid)
+  const linhaDaTarefa = (t, marcada, alternar, travada = false, nota = null) => (
+    <label key={t.uid} className={marcada ? 'gi-marcada' : ''}><input type="checkbox" checked={marcada} disabled={travada} onChange={alternar} />
+      <span><b>{t.eap ?? t.estrutura} {t.nome}</b><small>{[t.acima.join(' › '), t.inicio && `${formatarDataCompleta(t.inicio)} a ${formatarDataCompleta(t.fim)}`, nota].filter(Boolean).join(' · ')}</small></span></label>
+  )
   async function confirmar() {
     setSalvando(true); setErro(null)
     const r = await aplicar(acao)
@@ -125,12 +139,15 @@ function JanelaDaAcao({ tipo, tarefa, marcados, todos, contexto, aplicar, fechar
         )}
         {(tipo === 'mover' || tipo === 'duplicar') && (
           <>
-            <label className="gv-campo">Buscar a tarefa por EDT ou nome<input type="search" autoFocus value={busca} placeholder="ex.: 1.3 ou vigas" onChange={(e) => setBusca(e.target.value)} /></label>
-            <div className="gi-lista" role="radiogroup" aria-label="Tarefa de destino">
-              {achadas.slice(0, 60).map((t) => (
-                <label key={t.uid}><input type="radio" name="gi-destino" checked={destino === t.uid} onChange={() => setDestino(t.uid)} />
-                  <span><b>{t.eap ?? t.estrutura} {t.nome}</b><small>{[t.acima.join(' › '), t.inicio && `${formatarDataCompleta(t.inicio)} a ${formatarDataCompleta(t.fim)}`].filter(Boolean).join(' · ')}</small></span></label>
-              ))}
+            <p className="gi-passo"><b>{tipo === 'mover' ? '1 · Tarefa marcada agora' : 'Já estão em'}</b>{tipo === 'mover' && ' — desmarque a errada'}</p>
+            <div className="gi-lista" role="group" aria-label="Tarefas atuais">
+              {atuais.map(({ uid, n }) => linhaDaTarefa(tarefaDe(uid), !tirar.includes(uid), () => alternarAtual(uid), tipo === 'duplicar', n < marcados.length ? `${n} dos ${marcados.length} elementos` : null))}
+            </div>
+            <p className="gi-passo"><b>{tipo === 'mover' ? '2 · Marque a tarefa certa' : 'Marque a outra tarefa'}</b>{por.length > 0 && ` · ${por.length} ${por.length === 1 ? 'marcada' : 'marcadas'}`}</p>
+            <input className="gi-busca" type="search" autoFocus aria-label="Buscar a tarefa por EDT ou nome" value={busca} placeholder="Buscar por EDT ou nome (ex.: 1.3 ou pilares)" onChange={(e) => setBusca(e.target.value)} />
+            <div className="gi-lista gi-lista-alta" role="group" aria-label="Outras tarefas">
+              {por.filter((u) => !achadas.slice(0, 60).some((t) => t.uid === u)).map((u) => linhaDaTarefa(tarefaDe(u), true, () => alternarNova(u)))}
+              {achadas.slice(0, 60).map((t) => linhaDaTarefa(t, por.includes(t.uid), () => alternarNova(t.uid)))}
               {achadas.length > 60 && <small className="sub">Mais {achadas.length - 60}: escreva parte do nome para achar.</small>}
               {!achadas.length && <small className="sub">Nenhuma tarefa encontrada.</small>}
             </div>

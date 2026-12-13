@@ -91,7 +91,7 @@ function datasNovas(acao, atual) {
 // acao: { tipo: 'datas' | 'mover' | 'duplicar' | 'desvincular', uid, guids, e conforme o tipo:
 //   datas: dias (desloca) ou inicio/fim (exatas); real: true = datas marcadas na obra; nome (da parte nova);
 //          sucessoras: false = não empurrar as seguintes
-//   mover e duplicar: destino (uid) }
+//   mover: tirar e por (uids das tarefas de onde saem e onde entram); duplicar: por }
 // execucao: { guid: { inicio, fim } } marcado na obra; feitas: { id: data do término real } → { erro } ou
 // { projeto, ajustes, pecas, marcas (guid → datas reais novas), uids (tarefas mexidas), destaque, resumo }
 export function planejarMudanca({ cronograma, elementos, ligacoes, acao, execucao = {}, feitas = {}, hoje }) {
@@ -109,32 +109,29 @@ export function planejarMudanca({ cronograma, elementos, ligacoes, acao, execuca
   const plano = { projeto, ajustes, pecas, marcas: null, uids: [acao.uid], destaque: acao.uid, resumo }
   const religar = (mudar) => ({ ...pecas, ...Object.fromEntries(marcadas.map((id) => [porId[id].guid, mudar(tarefasDaPeca(ligacoes, id))])) })
 
-  if (acao.tipo === 'mover' || acao.tipo === 'duplicar') {
-    const destino = projeto.tarefas.find((t) => t.uid === acao.destino)
-    if (!destino || destino.resumo || destino.marco) return { erro: 'Escolha a tarefa de destino.' }
-    if (destino.uid === acao.uid) return { erro: 'Escolha uma tarefa diferente da atual.' }
-    const jaLa = marcadas.filter((id) => tarefasDaPeca(ligacoes, id).includes(destino.uid)).length
-    if (jaLa) {
-      if (acao.tipo === 'duplicar' && jaLa === marcadas.length) return { erro: `Esses elementos já estão em "${destino.nome}".` }
-      resumo.avisos.push(`${jaLa} ${jaLa === 1 ? 'elemento já está' : 'elementos já estão'} em "${destino.nome}".`)
+  if (['mover', 'duplicar', 'desvincular'].includes(acao.tipo)) {
+    // Trocar as tarefas das peças: saem das desmarcadas (`tirar`) e entram nas marcadas (`por`).
+    const tirar = acao.tipo === 'duplicar' ? [] : [...new Set(acao.tirar ?? [acao.uid])]
+    const por = acao.tipo === 'desvincular' ? [] : [...new Set(acao.por ?? [])].filter((u) => !tirar.includes(u))
+    const achar = (u) => projeto.tarefas.find((t) => t.uid === u && !t.resumo && !t.marco)
+    if ([...tirar, ...por].some((u) => !achar(u))) return { erro: 'Tarefa não encontrada no cronograma.' }
+    if (acao.tipo === 'duplicar' && !por.length) return { erro: 'Escolha a tarefa de destino.' }
+    const atuaisDe = Object.fromEntries(marcadas.map((id) => [id, tarefasDaPeca(ligacoes, id)]))
+    const novasDe = (atuais) => [...new Set([...atuais.filter((u) => !tirar.includes(u)), ...por])]
+    if (marcadas.every((id) => novasDe(atuaisDe[id]).length === atuaisDe[id].length && novasDe(atuaisDe[id]).every((u) => atuaisDe[id].includes(u)))) {
+      return { erro: acao.tipo === 'duplicar' ? 'Esses elementos já estão nessa tarefa.' : 'Desmarque a tarefa errada e marque a certa.' }
     }
-    if (acao.tipo === 'mover' && todas) resumo.avisos.push(`"${tarefa.nome}" fica no cronograma, sem elementos.`)
-    resumo.para = destino.nome
-    if (destino.nome === tarefa.nome) { // "Pilares" se repete em cada laje: o grupo diz qual é qual
-      const comGrupo = (t) => [t.acima?.at(-1), t.nome].filter(Boolean).join(' › ')
-      resumo.tarefa = comGrupo(tarefa); resumo.para = comGrupo(destino)
-    }
-    resumo.antes = periodo(tarefa); resumo.depois = periodo(destino)
-    return {
-      ...plano, uids: [acao.uid, destino.uid], destaque: destino.uid,
-      pecas: religar((atuais) => [...new Set([...(acao.tipo === 'mover' ? atuais.filter((u) => u !== acao.uid) : atuais), destino.uid])]),
-    }
-  }
-  if (acao.tipo === 'desvincular') {
-    const outras = marcadas.filter((id) => tarefasDaPeca(ligacoes, id).length > 1).length
-    if (outras) resumo.avisos.push(`${outras} ${outras === 1 ? 'elemento continua ligado' : 'elementos continuam ligados'} a outra tarefa; os demais ficam não vinculados.`)
-    if (todas) resumo.avisos.push(`"${tarefa.nome}" fica no cronograma, sem elementos.`)
-    return { ...plano, pecas: religar((atuais) => atuais.filter((u) => u !== acao.uid)) }
+    const envolvidas = [...new Set([acao.uid, ...tirar, ...por])].map(achar)
+    const repetido = new Set(envolvidas.map((t) => t.nome)).size < envolvidas.length // "Pilares" se repete em cada laje: o grupo diz qual é qual
+    const nomes = (uids) => uids.map((u) => (repetido ? [achar(u).acima?.at(-1), achar(u).nome].filter(Boolean).join(' › ') : achar(u).nome)).join(' + ')
+    resumo.tarefa = nomes(tirar.length ? tirar : [acao.uid]); resumo.para = por.length ? nomes(por) : null
+    resumo.sai = tirar.length > 0
+    if (tirar.length === 1 && por.length === 1) { resumo.antes = periodo(achar(tirar[0])); resumo.depois = periodo(achar(por[0])) }
+    const soltos = marcadas.filter((id) => !novasDe(atuaisDe[id]).length).length
+    if (soltos) resumo.avisos.push(`${soltos} ${soltos === 1 ? 'elemento fica não vinculado' : 'elementos ficam não vinculados'} a nenhuma tarefa.`)
+    const daAcao = new Set(marcadas)
+    for (const u of tirar) if ((ligacoes.find((l) => l.uid === u)?.pecas ?? []).every((id) => daAcao.has(id))) resumo.avisos.push(`"${nomes([u])}" fica no cronograma, sem elementos.`)
+    return { ...plano, uids: envolvidas.map((t) => t.uid), destaque: por[0] ?? acao.uid, pecas: religar(novasDe) }
   }
   if (acao.tipo !== 'datas') return { erro: 'Ação desconhecida.' }
 
@@ -202,10 +199,9 @@ export const NOME_ACAO = { datas: 'Datas alteradas', mover: 'Movidos para outra 
 // A linha de conferência e do histórico: "34 elementos | Tarefa X → Tarefa Y | datas … → … | 2 sucessoras afetadas".
 export function textoDoResumo(tipo, r) {
   const partes = [`${r.n} ${r.n === 1 ? 'elemento' : 'elementos'}`]
-  if (tipo === 'desvincular') partes.push(`${r.tarefa} → sem esta tarefa`)
-  else if (tipo === 'duplicar') partes.push(`${r.tarefa} + ${r.para}`)
-  else partes.push(r.para ? `${r.tarefa} → ${r.para}${r.criada ? ' (tarefa nova)' : ''}` : r.tarefa)
-  if (r.antes && tipo !== 'duplicar') partes.push(`datas ${r.real ? 'reais ' : ''}${r.antes} → ${r.depois}`)
+  if (tipo === 'datas') partes.push(r.para ? `${r.tarefa} → ${r.para} (tarefa nova)` : r.tarefa)
+  else partes.push(!r.para ? `${r.tarefa} → sem esta tarefa` : `${r.tarefa} ${r.sai ? '→' : '+'} ${r.para}`)
+  if (r.antes) partes.push(`datas ${r.real ? 'reais ' : ''}${r.antes} → ${r.depois}`)
   if (tipo === 'datas' && !r.real) partes.push(r.sucessoras.length ? `${r.sucessoras.length} ${r.sucessoras.length === 1 ? 'sucessora afetada' : 'sucessoras afetadas'}` : 'nenhuma sucessora afetada')
   return partes.join(' | ')
 }

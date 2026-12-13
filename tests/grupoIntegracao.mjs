@@ -41,18 +41,21 @@ conferir('texto da confirmação', textoDoResumo('datas', tudo.resumo), '3 eleme
 const no100 = { ...cronograma, projeto: { ...cronograma.projeto, tarefas: tarefas.map((x) => (x.uid === '3' ? { ...x, pct: 100 } : x)) } }
 conferir('sucessora concluída é a marcada na obra, não a de 100% no arquivo', [{}, { '#3': '2026-03-11' }].map((feitas) => planejar({ tipo: 'datas', dias: 7 }, { cronograma: no100, feitas }).resumo.sucessoras.length), [2, 0])
 const repetido = { ...cronograma, projeto: { ...cronograma.projeto, tarefas: tarefas.map((x) => (x.uid === '2' ? { ...x, acima: ['Laje G0'] } : x.uid === '4' ? { ...x, nome: 'Pilares', acima: ['TIP1'] } : x)) } }
-conferir('tarefas de mesmo nome: o resumo mostra o grupo de cada uma', textoDoResumo('mover', planejar({ tipo: 'mover', destino: '4' }, { cronograma: repetido }).resumo).split(' | ')[1], 'Laje G0 › Pilares → TIP1 › Pilares')
+conferir('tarefas de mesmo nome: o resumo mostra o grupo de cada uma', textoDoResumo('mover', planejar({ tipo: 'mover', por: ['4'] }, { cronograma: repetido }).resumo).split(' | ')[1], 'Laje G0 › Pilares → TIP1 › Pilares')
 conferir('sem empurrar: só a tarefa muda', tarefaDe(planejar({ tipo: 'datas', dias: 7, sucessoras: false }), '3'), ['2026-03-09', '2026-03-11'])
 conferir('o cronograma recebido não é mexido', tarefas[1].inicio, '2026-03-02')
 
 const parte = planejar({ tipo: 'datas', guids: ['g1', 'g3'], inicio: '2026-03-09', fim: '2026-03-10' })
 conferir('parte dos elementos: tarefa nova com eles; a original fica com as datas dela', [tarefaDe(parte, '2'), tarefaDe(parte, '5'), parte.pecas, parte.projeto.tarefas.find((x) => x.uid === '5').nome], [['2026-03-02', '2026-03-06'], ['2026-03-09', '2026-03-10'], { g1: ['5'], g3: ['3', '5'] }, 'Pilares – parte 2'])
 conferir('a seguinte espera também a parte nova', [parte.projeto.tarefas.find((x) => x.uid === '3').predecessoras, tarefaDe(parte, '3')], [['2', '5'], ['2026-03-11', '2026-03-13']])
-conferir('mover troca só esta tarefa; as outras ligações da peça ficam', planejar({ tipo: 'mover', destino: '4' }).pecas, { g1: ['4'], g2: ['4'], g3: ['3', '4'] })
-conferir('duplicar acrescenta', planejar({ tipo: 'duplicar', destino: '4', guids: ['g3'] }).pecas, { g3: ['2', '3', '4'] })
+conferir('mover troca só esta tarefa; as outras ligações da peça ficam', planejar({ tipo: 'mover', por: ['4'] }).pecas, { g1: ['4'], g2: ['4'], g3: ['3', '4'] })
+const troca = planejar({ tipo: 'mover', tirar: ['2', '3'], por: ['4'], guids: ['g1', 'g3'] })
+conferir('desmarcar duas e marcar outra: sai das duas (quem estava) e entra na nova', [troca.pecas, textoDoResumo('mover', troca.resumo), troca.resumo.avisos], [{ g1: ['4'], g3: ['4'] }, '2 elementos | Pilares + Vigas → Lajes', ['"Vigas" fica no cronograma, sem elementos.']])
+conferir('marcar outra sem desmarcar a atual: fica nas duas', planejar({ tipo: 'mover', tirar: [], por: ['4'], guids: ['g1'] }).pecas, { g1: ['2', '4'] })
+conferir('duplicar acrescenta', planejar({ tipo: 'duplicar', por: ['4'], guids: ['g3'] }).pecas, { g3: ['2', '3', '4'] })
 conferir('desvincular: fica sem tarefa, ou só com as outras', planejar({ tipo: 'desvincular' }).pecas, { g1: [], g2: [], g3: ['3'] })
-conferir('recusas', [planejar({ tipo: 'mover', destino: '1' }).erro, planejar({ tipo: 'mover', destino: '2' }).erro, planejar({ tipo: 'desvincular', guids: [] }).erro, planejar({ tipo: 'datas', dias: 0 }).erro, planejar({ tipo: 'datas', inicio: '2026-03-10', fim: '2026-03-09' }).erro, Boolean(planejar({ tipo: 'mover', destino: '4', guids: ['outro', 'g1'] }).erro)],
-  ['Escolha a tarefa de destino.', 'Escolha uma tarefa diferente da atual.', 'Marque pelo menos um elemento.', 'Informe quantos dias deslocar (ex.: 5 ou -3).', 'O término não pode ser antes do início.', true])
+conferir('recusas', [planejar({ tipo: 'mover', por: ['1'] }).erro, planejar({ tipo: 'mover', tirar: [], por: ['2'] }).erro, planejar({ tipo: 'desvincular', guids: [] }).erro, planejar({ tipo: 'datas', dias: 0 }).erro, planejar({ tipo: 'datas', inicio: '2026-03-10', fim: '2026-03-09' }).erro, Boolean(planejar({ tipo: 'mover', por: ['4'], guids: ['outro', 'g1'] }).erro)],
+  ['Tarefa não encontrada no cronograma.', 'Desmarque a tarefa errada e marque a certa.', 'Marque pelo menos um elemento.', 'Informe quantos dias deslocar (ex.: 5 ou -3).', 'O término não pode ser antes do início.', true])
 const exec = { g1: { inicio: '2026-03-02', fim: '2026-03-04' }, g2: { inicio: '2026-03-03', fim: null } }
 conferir('datas reais: desloca quem tem, deixa quem não tem', planejar({ tipo: 'datas', real: true, dias: 2 }, { execucao: exec }).marcas, { g1: { inicio: '2026-03-04', fim: '2026-03-06' }, g2: { inicio: '2026-03-05', fim: null } })
 conferir('data real no futuro é recusada', Boolean(planejar({ tipo: 'datas', real: true, dias: 60 }, { execucao: exec }).erro), true)

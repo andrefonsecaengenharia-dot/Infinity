@@ -856,3 +856,8 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 @media (prefers-reduced-motion: reduce) { .gat-linha.gat-pisca, .gi-tarefa.gat-pisca { animation: none; background: rgba(46, 230, 104, .3); } }
 .gi-corrigir { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid #FF9500; border-radius: 8px; }
 .gi-corrigir p { flex: 1 1 280px; margin: 0; font-size: 14px; color: var(--tinta); }
+.gi-passo { margin: 14px 0 6px; font-size: 14px; color: var(--tinta-2); }
+.gi-passo b { color: var(--tinta); }
+.gi-busca { width: 100%; box-sizing: border-box; margin-bottom: 8px; min-height: 44px; padding: 0 12px; border: 2px solid var(--linha); border-radius: 8px; font-size: 16px; background: var(--papel); color: var(--tinta); }
+.gi-lista-alta { max-height: 46vh; }
+.gi-lista label.gi-marcada { background: rgba(46, 230, 104, .1); }

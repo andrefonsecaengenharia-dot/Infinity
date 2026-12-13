@@ -120,6 +120,10 @@ export function planejarMudanca({ cronograma, elementos, ligacoes, acao, execuca
     }
     if (acao.tipo === 'mover' && todas) resumo.avisos.push(`"${tarefa.nome}" fica no cronograma, sem elementos.`)
     resumo.para = destino.nome
+    if (destino.nome === tarefa.nome) { // "Pilares" se repete em cada laje: o grupo diz qual é qual
+      const comGrupo = (t) => [t.acima?.at(-1), t.nome].filter(Boolean).join(' › ')
+      resumo.tarefa = comGrupo(tarefa); resumo.para = comGrupo(destino)
+    }
     resumo.antes = periodo(tarefa); resumo.depois = periodo(destino)
     return {
       ...plano, uids: [acao.uid, destino.uid], destaque: destino.uid,

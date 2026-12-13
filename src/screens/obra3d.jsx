@@ -600,11 +600,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     setVistaTemp((v) => ocultar(v, comando === 'ocultarTipo' ? [...escolhidas, ...doTipo] : escolhidas))
     escolher([])
   }
-  function abrirGrupo(id, acao = null) {
+  function abrirGrupo(id, acao = null, uid = null, guidsFora = []) {
     if (!projeto) return carga.avisar('Carregue o cronograma primeiro.')
     if (!porId[id]?.guid || !tarefasDaPeca(ligacoes, id).length) return carga.avisar('Este elemento ainda não está integrado a nenhuma tarefa.')
-    escolher([id]); setTarefaFixa(null); setItemFixo(null)
-    setForaDoGrupo({ uid: null, guids: new Set() }); setCorGrupo(true); setAcaoGrupo(acao)
+    escolher([id]); setUidAtiv(uid); setTarefaFixa(null); setItemFixo(null)
+    setForaDoGrupo({ uid, guids: new Set(guidsFora) }); setCorGrupo(true); setAcaoGrupo(acao)
     setAba('cronograma'); setPainel(true); setTocando(false); setMarcando(null)
     setTimeout(() => document.getElementById('grupo-integracao')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
   }
@@ -952,6 +952,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <>
               <span>Em azul, {juntas.size === 1 ? 'a outra peça integrada' : `as outras ${juntas.size} peças integradas`} com ela em <b>{tarefasDaPeca(ligacoes, sel.id).map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></span>
               <button className="link" onClick={() => setVistaTemp((v) => isolar(v, [sel.id, ...juntas]))}>Ver só esta etapa</button>
+              <button className="link" onClick={() => abrirGrupo(sel.id, 'mover')}>Mudar todas de tarefa</button>
             </>
           )}
           {elemento?.parte && (
@@ -1004,7 +1005,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         {aba === 'integracao' && (
           <>
           {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
-          <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />
+          <LigarAoCronograma mudarDeTarefa={(uid, fora) => abrirGrupo(sel.id, 'mover', uid, fora)} key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
           </>
@@ -1151,7 +1152,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
         {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
-        {aba === 'cronograma' && <LigarAoCronograma key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />}
+        {aba === 'cronograma' && <LigarAoCronograma mudarDeTarefa={(uid, fora) => abrirGrupo(sel.id, 'mover', uid, fora)} key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
           ? <AbaCronogramaProject contagem={contagemAvanco} pecaTocada={elemento?.guid ? {
@@ -1469,7 +1470,7 @@ function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
 // Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
 // 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
 // existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
-function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa, limparSelecao }) {
+function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa, limparSelecao }) {
   const andar = elemento?.pavimentoId || andarDaBarra || selecao[0]?.pavimentoId // a barra sem andar vem ''
   const nomeAndar = nomePav[andar] ?? 'andar'
   const etapas = andar ? etapasDoAndar(modelo.elementos, andar) : []
@@ -1523,6 +1524,19 @@ function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePa
     <div className="o3d-prazo" style={{ marginTop: 14 }}>
       <p className="rotulo" style={{ margin: '10px 0 6px' }}>Ligar ao cronograma</p>
       {elemento && <p className="sub" style={{ margin: '0 0 6px' }}><b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'}</b> · {nomeAndar} — {tarefasDaPeca(ligacoes, elemento.id).length ? <>ligada a <b>{tarefasDaPeca(ligacoes, elemento.id).map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></> : 'ainda sem tarefa'}</p>}
+      {elemento && tarefasDaPeca(ligacoes, elemento.id).length > 0 && ( // integrou na tarefa errada: leva todas as peças dela, sem selecionar de novo
+        <div className="gi-corrigir">
+          <p><b>Integrou na tarefa errada?</b> Leve todas as peças de uma vez para a tarefa certa, sem selecionar de novo.</p>
+          {tarefasDaPeca(ligacoes, elemento.id).map((u) => {
+            const ids = new Set(ligacoes.find((l) => l.uid === u).pecas)
+            const todas = modelo.elementos.filter((e) => e.guid && ids.has(e.id))
+            const deOutroAndar = todas.filter((e) => e.pavimentoId !== elemento.pavimentoId).map((e) => e.guid) // a tarefa pode ter as certas de um andar e as erradas de outro
+            const qual = tarefasDaPeca(ligacoes, elemento.id).length > 1 ? ` (${nomeTarefa[u]})` : ''
+            const botao = (n, onde, fora) => <button key={`${u}${onde}`} className={`btn${fora.length || !deOutroAndar.length ? '' : ' leve'}`} onClick={() => mudarDeTarefa(u, fora)}>{n === 1 ? 'Mudar a peça' : `Mudar as ${n} peças`}{onde} de tarefa{qual}</button>
+            return deOutroAndar.length ? [botao(todas.length - deOutroAndar.length, ` do ${nomePav[elemento.pavimentoId] ?? 'mesmo andar'}`, deOutroAndar), botao(todas.length, ' de todos os andares', [])] : botao(todas.length, '', [])
+          })}
+        </div>
+      )}
       <p className="sub" style={{ margin: '4px 0 2px' }}><b>1 · Quais peças</b></p>
       {opc('selecionadas', `As ${nSel} ${nSel === 1 ? 'peça selecionada' : 'peças selecionadas'} no 3D`, nSel > 0)}
       {opc('peca', 'Só esta peça', !!elemento)}

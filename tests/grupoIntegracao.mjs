@@ -40,6 +40,8 @@ conferir('todos marcados: muda a própria tarefa, empurra as sucessoras e refaz 
 conferir('texto da confirmação', textoDoResumo('datas', tudo.resumo), '3 elementos | Pilares | datas 02/03/2026 a 06/03/2026 → 09/03/2026 a 13/03/2026 | 2 sucessoras afetadas')
 const no100 = { ...cronograma, projeto: { ...cronograma.projeto, tarefas: tarefas.map((x) => (x.uid === '3' ? { ...x, pct: 100 } : x)) } }
 conferir('sucessora concluída é a marcada na obra, não a de 100% no arquivo', [{}, { '#3': '2026-03-11' }].map((feitas) => planejar({ tipo: 'datas', dias: 7 }, { cronograma: no100, feitas }).resumo.sucessoras.length), [2, 0])
+const repetido = { ...cronograma, projeto: { ...cronograma.projeto, tarefas: tarefas.map((x) => (x.uid === '2' ? { ...x, acima: ['Laje G0'] } : x.uid === '4' ? { ...x, nome: 'Pilares', acima: ['TIP1'] } : x)) } }
+conferir('tarefas de mesmo nome: o resumo mostra o grupo de cada uma', textoDoResumo('mover', planejar({ tipo: 'mover', destino: '4' }, { cronograma: repetido }).resumo).split(' | ')[1], 'Laje G0 › Pilares → TIP1 › Pilares')
 conferir('sem empurrar: só a tarefa muda', tarefaDe(planejar({ tipo: 'datas', dias: 7, sucessoras: false }), '3'), ['2026-03-09', '2026-03-11'])
 conferir('o cronograma recebido não é mexido', tarefas[1].inicio, '2026-03-02')
 

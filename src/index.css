@@ -854,3 +854,5 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-linha.gat-pisca, .gi-tarefa.gat-pisca { animation: gat-pisca .5s ease-in-out 4 alternate; }
 @keyframes gat-pisca { from { background: transparent; } to { background: rgba(46, 230, 104, .45); } }
 @media (prefers-reduced-motion: reduce) { .gat-linha.gat-pisca, .gi-tarefa.gat-pisca { animation: none; background: rgba(46, 230, 104, .3); } }
+.gi-corrigir { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid #FF9500; border-radius: 8px; }
+.gi-corrigir p { flex: 1 1 280px; margin: 0; font-size: 14px; color: var(--tinta); }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
   usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
@@ -9,6 +9,7 @@ import {
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
@@ -250,12 +251,17 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [importando, setImportando] = useState(false) // janela de importar a planilha orçamentária
   const [arquivosEscondidos, setArquivosEscondidos] = useState(() => new Set()) // ids m1, m2… fora do 3D
   const [andar, setAndar] = useState('') // vista por andar: '' = prédio inteiro
-  const [modoSel, setModoSel] = useState(false) // seleção de várias peças: cada toque põe ou tira
+  const [modoSel, setModoSel] = useState(false) // várias peças: true = pelo botão (cada toque põe ou tira); 'mouse' = por Ctrl ou janela, como no Revit (o próximo clique troca a seleção)
   const [concAcomp, setConcAcomp] = useState(null) // concretagem escolhida pela etapa no Acompanhamento (pedido do dono, 10/12)
   const fecharAcomp = useCallback(() => setConcAcomp(null), [])
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
-  const [retangulo, setRetangulo] = useState('') // arrastar no 3D seleciona o que ficar dentro: 'ret' retângulo, 'livre' laço à mão (pedido do dono, 10/12)
+  const [livre, setLivre] = useState(false) // arrastar no 3D contorna as peças à mão (pedido do dono, 10/12)
+  const letra = useRef('') // primeira letra de um atalho (ZF, HH…)
+  const comando3d = useRef(null)
+  const aoMenu = useRef(null)
+  const [vistaTemp, setVistaTemp] = useState(VISTA_LIMPA) // ocultar/isolar temporário do Revit
+  const [menu, setMenu] = useState(null) // menu do botão direito: { x, y }
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
   const [simIdx, setSimIdx] = useState(0) // posição na régua da simulação
@@ -482,12 +488,21 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   useEffect(() => {
     if (caminhando) return
     const aoTeclar = (e) => {
-      if (e.key !== 'Escape' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return
-      setSel(null); setSelecionados(new Set())
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Escape') { setMenu(null); setSel(null); setSelecionados(new Set()); setModoSel((m) => (m === 'mouse' ? false : m)); return }
+      const { comando, antes } = lerAtalho(letra.current, e.key) // ZF, HH, HI… como no Revit
+      letra.current = antes
+      if (comando) comando3d.current?.(comando)
     }
     window.addEventListener('keydown', aoTeclar)
     return () => window.removeEventListener('keydown', aoTeclar)
   }, [caminhando])
+  useEffect(() => {
+    if (!menu) return
+    const fechar = (e) => { if (!e.target.closest?.('.o3d-menu')) setMenu(null) }
+    window.addEventListener('pointerdown', fechar); window.addEventListener('wheel', fechar)
+    return () => { window.removeEventListener('pointerdown', fechar); window.removeEventListener('wheel', fechar) }
+  }, [menu])
   function simular() {
     if (tocando) return setTocando(false)
     if (!sim?.instantes.length) return
@@ -504,6 +519,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         transparente: (id) => porId[id]?.tipo === 'janela',
         corSelecao: COR_ESCOLHIDA,
         aoSelecionar: (id, info, mods) => aoTocar.current?.(id, info, mods),
+        aoMenu: (id, info, onde) => aoMenu.current?.(id, info, onde),
       }))
       .then((v) => { if (!vivo) return v.destruir(); vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
       .catch(() => { if (vivo) setEstado('erro') })
@@ -536,16 +552,63 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (eixo && eixo !== cortando.eixo) setCortando({ ...cortando, eixo })
   }, [cortando, estado, data])
 
+  // A estrutura repetida da arquitetura (só desenho) sai do 3D, senão pisca em cima da do TQS.
+  const naVista = useMemo(() => {
+    const soDesenho = new Set(data.modelo.soDesenho ?? [])
+    const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
+    const ocultas = new Set(vistaTemp.ocultas), isoladas = vistaTemp.isoladas && new Set(vistaTemp.isoladas)
+    return (id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId)) && camadas[tipoDaPeca(id)] !== 'oculta'
+      && !ocultas.has(id) && (!isoladas || isoladas.has(id))
+  }, [data, porId, arquivosEscondidos, andar, modoAndar, chaveCamadas, vistaTemp])
+  // Seleção atual e os comandos do Revit (atalhos de teclado e menu do botão direito).
+  const escolhidas = modoSel ? [...selecionados] : sel ? [sel.id] : []
+  function escolher(ids) { // nenhuma, uma (abre a peça) ou várias
+    setUidAtiv(null); setTocandoAtiv(false); setVerTodas(false)
+    setModoSel(ids.length > 1 ? 'mouse' : false)
+    setSelecionados(new Set(ids.length > 1 ? ids : []))
+    setSel(ids.length === 1 ? { id: ids[0], info: null } : null)
+  }
+  function comandar(comando) {
+    if (comando === 'ajustar') return viz.current?.enquadrar(null, 'atual')
+    if (comando === 'restaurar') return setVistaTemp(VISTA_LIMPA)
+    if (!escolhidas.length) return carga.avisar('Selecione uma peça no 3D primeiro.')
+    const tipos = new Set(escolhidas.map(tipoDaPeca))
+    const doTipo = data.modelo.elementos.filter((e) => tipos.has(e.tipo ?? '')).map((e) => e.id)
+    if (comando === 'iguais') {
+      const chave = (e) => `${e.tipo}|${e.nome}`
+      const chaves = new Set(escolhidas.map((id) => porId[id]).filter(Boolean).map(chave))
+      const iguais = data.modelo.elementos.filter((e) => e.guid && chaves.has(chave(e)) && naVista(e.id)).map((e) => e.id)
+      return iguais.length ? escolher(iguais) : undefined
+    }
+    if (comando === 'isolar') return setVistaTemp((v) => isolar(v, escolhidas))
+    if (comando === 'isolarTipo') return setVistaTemp((v) => isolar(v, [...escolhidas, ...doTipo]))
+    setVistaTemp((v) => ocultar(v, comando === 'ocultarTipo' ? [...escolhidas, ...doTipo] : escolhidas))
+    escolher([])
+  }
+  useEffect(() => {
+    comando3d.current = comandar
+    aoMenu.current = (id3d, info, onde) => { // no Revit, o botão direito numa peça fora da seleção a seleciona
+      const ids = id3d ? viz.current?.partes[id3d] ?? [id3d] : []
+      if (modoSel !== true && !tarefaFixa && !itemFixo && ids.length && !ids.some((i) => escolhidas.includes(i))) { escolher([]); setSel({ id: ids[0], info }) }
+      setMenu(onde)
+    }
+  })
+
   // O 3D chama aoTocar a cada toque; no modo "ligar várias", a peça entra ou sai da tarefa.
   useEffect(() => {
     aoTocar.current = (id3d, info, mods) => {
       const partes = viz.current?.partes ?? {}
-      // Ctrl (ou Shift) + clique: junta à seleção a peça já tocada e esta, sem precisar do botão.
-      if (mods?.somar && !modoSel && id3d && !tarefaFixa && !itemFixo && porId[id3d]?.guid) {
-        return entrarNaSelecao([...(sel?.id && porId[sel.id]?.guid ? [sel.id] : []), ...(partes[id3d] ?? [id3d])])
-      }
-      if (modoSel) {
+      // Como no Revit: Ctrl junta, Shift tira, clique sozinho troca a seleção e no vazio limpa.
+      if ((mods?.somar || mods?.tirar) && modoSel !== true && !tarefaFixa && !itemFixo) {
         if (!id3d) return
+        const ids = partes[id3d] ?? [id3d]
+        if (!porId[ids[0]]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) não entra no 4D/5D.`)
+        return escolher(novaSelecao(escolhidas, ids, mods))
+      }
+      if (modoSel === 'mouse') { setModoSel(false); setSelecionados(new Set()) }
+      if (modoSel === true) {
+        if (!id3d) return
+        if (mods?.tirar) return setSelecionados((s) => new Set(novaSelecao([...s], partes[id3d] ?? [id3d], mods)))
         if (partes[id3d]) { // peça dividida: põe a próxima parte que falta; com todas, tira todas
           return setSelecionados((s) => { const n = new Set(s); const falta = partes[id3d].find((p) => !n.has(p)); if (falta) n.add(falta); else for (const p of partes[id3d]) n.delete(p); return n })
         }
@@ -638,9 +701,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
-    // Selecionando vários: as escolhidas em branco (pedido do dono, 11/12: o azul é de "integrada");
-    // o resto fica transparente.
-    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
+    // Selecionando vários: as escolhidas em branco (pedido do dono, 11/12: o azul é de "integrada").
+    // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
+    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
@@ -682,38 +745,34 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     setModoSel(true)
   }
   useEffect(() => { viz.current?.selecionar(sel?.id ?? null) }, [sel, estado])
+  // Gira em volta do que está selecionado, como no Revit.
+  useEffect(() => { viz.current?.definirPivo(escolhidas) }, [sel, selecionados, modoSel, estado, data])
   useEffect(() => {
     if (!viz.current || estado !== 'pronto') return
-    const ligado = modoSel && retangulo
-    viz.current.modoRetangulo(ligado ? (ids) => setSelecionados((s) => new Set([...s, ...ids.filter((id) => porId[id]?.guid)])) : null, retangulo === 'livre')
-  }, [modoSel, retangulo, estado, data, porId])
+    viz.current.modoLivre(modoSel && livre ? (ids, mods) => setSelecionados((s) => new Set(novaSelecao([...s], ids.filter((id) => porId[id]?.guid), mods.tirar ? mods : { somar: true }))) : null)
+  }, [modoSel, livre, estado, data, porId])
   useEffect(() => {
     if (estado !== 'pronto') return
     vizBase.current?.modoCaminhar(Boolean(caminhando), setCaminhando, () => setCaminhando(''))
   }, [Boolean(caminhando), estado])
-  // Seleção livre direto no mouse (pedido do dono, 10/12): arrastar com o botão esquerdo contorna e seleciona.
+  // Arrastar com o botão esquerdo abre a janela de seleção do Revit (pedido do dono, 12/12).
   useEffect(() => {
     if (!viz.current || estado !== 'pronto') return
-    viz.current.modoLaco((ids) => {
+    viz.current.modoJanela((ids, mods) => {
       const validos = ids.filter((id) => porId[id]?.guid)
-      if (!validos.length) return
-      setModoSel(true)
-      setSelecionados((s) => new Set([...s, ...validos]))
+      if (modoSel === true) setSelecionados((s) => new Set(novaSelecao([...s], validos, mods.tirar ? mods : { somar: true }))) // pelo botão, junta
+      else escolher(novaSelecao(escolhidas, validos, mods))
     })
-  }, [estado, data, porId])
-  // A estrutura repetida da arquitetura (só desenho) sai do 3D, senão pisca em cima da do TQS.
-  useEffect(() => {
-    const soDesenho = new Set(data.modelo.soDesenho ?? [])
-    const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
-    viz.current?.definirVisiveis((id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId)) && camadas[tipoDaPeca(id)] !== 'oculta')
-  }, [estado, data, arquivosEscondidos, andar, modoAndar, chaveCamadas])
+  }, [estado, data, porId, modoSel, selecionados, sel])
+  useEffect(() => { viz.current?.definirVisiveis(naVista) }, [estado, naVista])
   // Trocar de andar (ou as datas de concretagem) enquadra o que ficou visível.
   useEffect(() => { viz.current?.enquadrar() }, [estado, andar, modoAndar])
   useEffect(() => {
-    if (sel && painel && !tarefaFixa && !itemFixo && window.innerWidth < 1100) painelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (sel && painel && !tarefaFixa && !itemFixo && window.matchMedia('(pointer: coarse)').matches) // no mouse a tela não pula: o 3D fica debaixo do cursor
+      painelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [sel])
   useEffect(() => {
-    if (tarefaFixa || itemFixo || modoSel) faixaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (tarefaFixa || itemFixo || modoSel === true) faixaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [tarefaFixa, itemFixo, modoSel])
 
   const elemento = sel ? porId[sel.id] : null
@@ -740,24 +799,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             )}
             <button className="o3d-ferr" aria-pressed={verCamadas} aria-expanded={verCamadas} onClick={() => setVerCamadas(!verCamadas)} title="Escolher as camadas do IFC: preenchida, em grade ou escondida">Camadas{Object.keys(camadas).length ? ` · ${Object.keys(camadas).length}` : ''}</button>
             <button className="o3d-ferr" aria-pressed={Boolean(caminhando)} onClick={() => setCaminhando(caminhando ? '' : 'esperando')} title="Andar dentro do modelo na altura dos olhos">{caminhando ? '✕ Sair do caminhar' : '🚶 Caminhar'}</button>
-            <button className="o3d-ferr" aria-pressed={modoSel} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
+            <button className="o3d-ferr" aria-pressed={Boolean(modoSel)} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
         </div>
         {verCamadas && <PainelCamadas elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} />}
         <div ref={faixaRef}>
-          {modoSel && (
-            <BarraSelecao n={selecionados.size} nomeAndar={andar ? nomePav[andar] : null}
-              selecionarAndar={() => setSelecionados((s) => new Set([...s, ...data.modelo.elementos.filter((e) => e.guid && e.pavimentoId === andar).map((e) => e.id)]))}
-              tarefas={(projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)} nomeTarefa={nomeTarefa} hoje={hoje} lendo={carga.lendo}
-              ligar={(uid) => carga.ligarPecasATarefa([...selecionados].map((id) => ({ guid: porId[id].guid, atuais: tarefasDaPeca(ligacoes, id) })), uid, nomeTarefa[uid] ?? '')}
-              concluir={(fim) => carga.concluirPecas([...selecionados].map((id) => porId[id].guid), fim)}
-              medir={aba === 'medicao' ? null : () => setAba('medicao')}
-              limpar={() => setSelecionados(new Set())} sair={() => { setModoSel(false); setRetangulo('') }}
-              retangulo={retangulo} escolherModo={(m) => setRetangulo(retangulo === m ? '' : m)}
-              itens={[...selecionados].map((id) => porId[id]).filter(Boolean).map((e) => ({ id: e.id, rotulo: `${TIPOS[e.tipo]?.nome ?? e.tipo} · ${e.nome || 'sem nome'}`, andar: nomePav[e.pavimentoId] ?? '' }))}
-              tirar={(ids) => setSelecionados((s) => { const n = new Set(s); for (const id of ids) n.delete(id); return n })} />
-          )}
           {itemFixo && (
             <div className="o3d-modo" role="status">
               <span>Ligando peças ao item <b>{data.orcamentoModelo?.itens.find((i) => i.id === itemFixo)?.descricao}</b>: toque numa peça para pôr ou tirar. {guidsDoFixo.size === 0 ? 'Ainda sem peça.' : guidsDoFixo.size === 1 ? 'Em verde, a peça dele.' : `Em verde, as ${guidsDoFixo.size} peças dele.`}</span>
@@ -782,10 +829,24 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           {estado === 'pronto' && aba === 'simulacao' && instanteSim && <p className="o3d-data-sim" aria-hidden="true">{simModo === 'real' ? 'Executado' : 'Planejado'} · {rotuloDoInstante(instanteSim.t, instanteSim.hora)}</p>}
           {caminhando === 'esperando' && <p className="o3d-dica o3d-dica-forte">Clique no piso onde o boneco começa a andar</p>}
           {caminhando === 'andando' && <CaminharNaTela tecla={(nome, apertada) => vizBase.current?.teclaCaminhar(nome, apertada)} />}
-          {estado === 'pronto' && !caminhando && !sel && !modoSel && aba !== 'simulacao' && <p className="o3d-dica">Clique numa peça para ver os dados · arraste com o botão esquerdo para selecionar à mão livre · aperte a rodinha e arraste para girar · botão direito move</p>}
+          {estado === 'pronto' && !caminhando && !sel && !modoSel && !vistaAlterada(vistaTemp) && aba !== 'simulacao' && <p className="o3d-dica">Rodinha aproxima · apertada move · Shift + rodinha gira · arraste para selecionar · botão direito abre o menu</p>}
           {estado === 'pronto' && aba !== 'simulacao' && (infoSel ?? infoPeca) && <p className="o3d-medidas" role="status">{infoSel ?? infoPeca}</p>}
+          {vistaAlterada(vistaTemp) && <div className="o3d-temp"><button onClick={() => setVistaTemp(VISTA_LIMPA)}>Ocultar/isolar temporário · Restaurar (HR)</button></div>}
+          {menu && <MenuDo3D menu={menu} temSelecao={escolhidas.length > 0} alterada={vistaAlterada(vistaTemp)} comandar={(c) => { setMenu(null); comandar(c) }} propriedades={sel ? () => { setMenu(null); setFichaAberta(true) } : null} />}
           {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar este IFC em 3D. O orçamento no Painel 4D/5D continua valendo.</p>}
         </div>
+        {modoSel && (
+          <BarraSelecao n={selecionados.size} nomeAndar={andar ? nomePav[andar] : null}
+            selecionarAndar={() => setSelecionados((s) => new Set([...s, ...data.modelo.elementos.filter((e) => e.guid && e.pavimentoId === andar).map((e) => e.id)]))}
+            tarefas={(projeto?.tarefas ?? []).filter((x) => !x.resumo && !x.marco && x.inicio)} nomeTarefa={nomeTarefa} hoje={hoje} lendo={carga.lendo}
+            ligar={(uid) => carga.ligarPecasATarefa([...selecionados].map((id) => ({ guid: porId[id].guid, atuais: tarefasDaPeca(ligacoes, id) })), uid, nomeTarefa[uid] ?? '')}
+            concluir={(fim) => carga.concluirPecas([...selecionados].map((id) => porId[id].guid), fim)}
+            medir={aba === 'medicao' ? null : () => setAba('medicao')}
+            limpar={() => (modoSel === true ? setSelecionados(new Set()) : escolher([]))} sair={() => { setModoSel(false); setLivre(false) }}
+            livre={livre} alternarLivre={() => setLivre(!livre)}
+            itens={[...selecionados].map((id) => porId[id]).filter(Boolean).map((e) => ({ id: e.id, rotulo: `${TIPOS[e.tipo]?.nome ?? e.tipo} · ${e.nome || 'sem nome'}`, andar: nomePav[e.pavimentoId] ?? '' }))}
+            tirar={(ids) => setSelecionados((s) => { const n = new Set(s); for (const id of ids) n.delete(id); return n })} />
+        )}
         <div className="o3d-sel" aria-live="polite">
           {sel && (
             <>
@@ -1332,7 +1393,7 @@ function LigarAoCronograma({ elemento, selecao = [], andar: andarDaBarra, nomePa
     mostrarEtapa(idsAlvo ? new Set(idsAlvo.split(',')) : null)
     return () => mostrarEtapa(null)
   }, [idsAlvo, mostrarEtapa])
-  if (!elemento && !andar && !nSel) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D, selecione várias (arraste com o botão esquerdo) ou escolha o <b>Andar</b> em cima do 3D.</p>
+  if (!elemento && !andar && !nSel) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D, selecione várias (arraste com o botão esquerdo ou Ctrl + clique) ou escolha o <b>Andar</b> em cima do 3D.</p>
   const integradas = alvo.filter((e) => tarefasDaPeca(ligacoes, e.id).length > 0)
   const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : quais === 'selecionadas' ? `Peças selecionadas · ${nomeAndar}` : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
   const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || uids.includes(x.uid)) : tarefas
@@ -1451,19 +1512,41 @@ const COR_ESCOLHIDA = '#FFFFFF' // peça tocada ou selecionada no 3D (pedido do 
 const COR_INTEGRADA = { cor: COR_SELECIONADA, opacidade: 1 } // Integração: peça já ligada ao cronograma
 const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integração: peça sem tarefa
 
+// Menu do botão direito no 3D, com os atalhos do Revit ao lado.
+function MenuDo3D({ menu, temSelecao, alterada, comandar, propriedades }) {
+  const ref = useRef(null)
+  const [onde, setOnde] = useState({ left: menu.x, top: menu.y })
+  useLayoutEffect(() => { // não sai do quadro do 3D
+    const m = ref.current, pai = m.offsetParent
+    setOnde({ left: Math.max(4, Math.min(menu.x, pai.clientWidth - m.offsetWidth - 4)), top: Math.max(4, Math.min(menu.y, pai.clientHeight - m.offsetHeight - 4)) })
+  }, [menu])
+  const item = (rotulo, tecla, fazer, ligado) => <button key={rotulo} role="menuitem" disabled={!ligado} onClick={fazer}>{rotulo}<kbd>{tecla}</kbd></button>
+  return (
+    <div className="o3d-menu" role="menu" ref={ref} style={onde} onContextMenu={(e) => e.preventDefault()}>
+      {item('Selecionar todas as iguais na vista', 'SA', () => comandar('iguais'), temSelecao)}
+      {item('Ocultar elemento', 'HH', () => comandar('ocultar'), temSelecao)}
+      {item('Isolar elemento', 'HI', () => comandar('isolar'), temSelecao)}
+      {item('Ocultar categoria', 'HC', () => comandar('ocultarTipo'), temSelecao)}
+      {item('Isolar categoria', 'IC', () => comandar('isolarTipo'), temSelecao)}
+      {item('Restaurar ocultar/isolar', 'HR', () => comandar('restaurar'), alterada)}
+      {item('Ajustar à tela', 'ZF', () => comandar('ajustar'), true)}
+      {item('Propriedades', '', propriedades, Boolean(propriedades))}
+    </div>
+  )
+}
+
 // Seleção de várias peças no 3D: quantas estão marcadas e o que fazer com elas de uma vez —
 // ligar a uma tarefa do cronograma, marcar concluídas (com a data) ou não concluídas.
-function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, medir, limpar, sair, retangulo, escolherModo, itens, tirar }) {
+function BarraSelecao({ n, nomeAndar, selecionarAndar, tarefas, nomeTarefa, hoje, lendo, ligar, concluir, medir, limpar, sair, livre, alternarLivre, itens, tirar }) {
   const [uid, setUid] = useState('')
   const [fim, setFim] = useState(hoje)
   const [erro, setErro] = useState(null)
   const vazio = n === 0
   return (
     <div className="o3d-modo o3d-selecao" role="status">
-      <span><b>{n} {n === 1 ? 'peça selecionada' : 'peças selecionadas'}</b> · {retangulo === 'livre' ? 'clique e arraste no 3D contornando as peças que quiser (o 3D não gira)' : retangulo ? 'arraste no 3D um retângulo em volta das peças (o 3D não gira)' : 'toque nas peças do 3D para pôr ou tirar (em azul); Ctrl + clique também junta'}.</span>
+      <span><b>{n} {n === 1 ? 'peça selecionada' : 'peças selecionadas'}</b> · {livre ? 'arraste no 3D contornando as peças que quiser' : 'Ctrl + clique junta, Shift + clique tira'}.</span>
       <span className="gv-barra" style={{ margin: 0 }}>
-        <button className="btn leve" aria-pressed={retangulo === 'livre'} onClick={() => escolherModo('livre')}>{retangulo === 'livre' ? '✓ Seleção livre (voltar a girar)' : '✎ Seleção livre'}</button>
-        <button className="btn leve" aria-pressed={retangulo === 'ret'} onClick={() => escolherModo('ret')}>{retangulo === 'ret' ? '✓ Por retângulo (voltar a girar)' : '▭ Por retângulo'}</button>
+        <button className="btn leve" aria-pressed={livre} onClick={alternarLivre}>{livre ? '✓ Seleção livre' : '✎ Seleção livre'}</button>
         {nomeAndar && <button className="btn leve" onClick={selecionarAndar}>Selecionar o {nomeAndar} inteiro</button>}
         {!vazio && <button className="link" onClick={limpar}>Limpar</button>}
         <button className="btn" onClick={sair}>Sair da seleção</button>

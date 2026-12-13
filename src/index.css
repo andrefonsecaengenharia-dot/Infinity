@@ -786,4 +786,18 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-medidas { position: absolute; left: 12px; top: 12px; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, .6); color: var(--escuro); font-size: 14px; font-weight: 600; pointer-events: none; max-width: calc(100% - 24px); }
 .o3d-laco { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .o3d-laco polygon { fill: rgba(46, 230, 104, .12); stroke: var(--destaque); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.o3d-retangulo { position: absolute; border: 1.5px dashed var(--destaque); background: rgba(46, 230, 104, .12); pointer-events: none; }
+.o3d-retangulo { position: absolute; border: 1.5px solid #4DA3FF; background: rgba(77, 163, 255, .14); pointer-events: none; }
+.o3d-retangulo.cruza { border: 1.5px dashed var(--destaque); background: rgba(46, 230, 104, .12); }
+.o3d-cubo { position: absolute; right: 22px; top: 22px; width: 64px; height: 64px; }
+.o3d-cubo[hidden] { display: none; }
+.o3d-cubo-dado { position: absolute; inset: 0; transform-style: preserve-3d; touch-action: none; }
+.o3d-cubo-dado button { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 1px solid #6f7f77; border-radius: 0; background: #DDE4E0; color: #16201A; font-size: 11px; font-weight: 700; text-transform: uppercase; backface-visibility: hidden; cursor: pointer; user-select: none; }
+.o3d-cubo-dado button:hover { background: #8CC4FF; }
+.o3d-cubo-casa { position: absolute; right: 88px; top: -10px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .45); color: var(--tinta); font-size: 18px; }
+.o3d-temp { position: absolute; inset: 0; border: 3px solid #00D1FF; border-radius: inherit; pointer-events: none; }
+.o3d-temp button { position: absolute; left: 12px; bottom: 12px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: #00D1FF; color: #04222B; font-size: 13px; font-weight: 700; pointer-events: auto; }
+.o3d-menu { position: absolute; z-index: 5; display: grid; width: 300px; max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--linha); border-radius: 8px; background: #101813; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.o3d-menu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--tinta); font-size: 14px; text-align: left; }
+.o3d-menu button:hover:not(:disabled), .o3d-menu button:focus-visible { background: rgba(77, 163, 255, .25); }
+.o3d-menu button:disabled { opacity: .4; }
+.o3d-menu kbd { font: inherit; font-size: 12px; opacity: .7; }

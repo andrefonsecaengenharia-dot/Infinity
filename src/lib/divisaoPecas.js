@@ -249,9 +249,10 @@ export function envolverDesenho(v, elementos) {
     selecionar: (id) => v.selecionar(paraDesenho(id)),
     foto: (id) => v.foto(paraDesenho(id)),
     centroDe: (id) => v.centroDe(paraDesenho(id)),
-    enquadrar: (ids) => v.enquadrar(ids ? [...new Set(ids.map(paraDesenho))] : ids),
-    // O retângulo devolve peças do desenho: a dividida só por % vira todas as partes dela.
-    modoRetangulo: (fn, livre) => v.modoRetangulo?.(fn && ((ids) => fn(ids.flatMap((id) => partes[id] ?? [id]))), livre),
-    modoLaco: (fn) => v.modoLaco?.(fn && ((ids) => fn(ids.flatMap((id) => partes[id] ?? [id])))),
+    enquadrar: (ids, direcao) => v.enquadrar(ids ? [...new Set(ids.map(paraDesenho))] : ids, direcao),
+    definirPivo: (ids) => v.definirPivo?.([...new Set(ids.map(paraDesenho))]),
+    // A janela e o laço devolvem peças do desenho: a dividida só por % vira todas as partes dela.
+    modoJanela: (fn) => v.modoJanela?.(fn && ((ids, mods) => fn(ids.flatMap((id) => partes[id] ?? [id]), mods))),
+    modoLivre: (fn) => v.modoLivre?.(fn && ((ids, mods) => fn(ids.flatMap((id) => partes[id] ?? [id]), mods))),
   }
 }

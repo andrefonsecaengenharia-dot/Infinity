@@ -124,6 +124,8 @@ export function ligarTarefas(projeto, modelo, ajustes = {}, ajustesPecas = {}) {
 
 // Peças ligadas à mão (clicando) e as tarefas de uma peça.
 export const tarefasDaPeca = (ligacoes, idDaPeca) => ligacoes.filter((l) => l.pecas.includes(idDaPeca)).map((l) => l.uid)
+// As peças integradas junto com esta: as das mesmas tarefas, sem ela.
+export const companheirasDaPeca = (ligacoes, id) => [...new Set(ligacoes.filter((l) => l.pecas.includes(id)).flatMap((l) => l.pecas))].filter((x) => x !== id)
 
 function ligarPorNome(projeto, modelo, ajustes) {
   const chavePav = Object.fromEntries(modelo.pavimentos.map((p) => [pavimentoCitado(p.nome) ?? p.id, p.id]))

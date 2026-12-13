@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import {
   custoAteData, custoPorTarefa, cronogramaDasPecas, ligarTarefas, lerProjectXml, normalizar, pavimentoCitado,
-  desvioDaTarefa, fotografarLinhaDeBase, linhaDeBaseDoArquivo, resumoDaLigacao, semanasDoProjeto, trocarCronograma, situacaoPeloProject, tarefasDaPeca, tarefasNaData, tiposCitados, SEM_PAVIMENTO,
+  companheirasDaPeca, desvioDaTarefa, fotografarLinhaDeBase, linhaDeBaseDoArquivo, resumoDaLigacao, semanasDoProjeto, trocarCronograma, situacaoPeloProject, tarefasDaPeca, tarefasNaData, tiposCitados, SEM_PAVIMENTO,
 } from '../src/lib/project.js'
 import { lerIfc } from '../src/lib/ifc.js'
 import { precosPadrao } from '../src/lib/orcamento4d.js'
@@ -72,6 +72,8 @@ const uidPilaresT = lig.find((l) => l.pecas.includes(pilarTerreo)).uid
 const uidEletr = projeto.tarefas.find((t) => t.nome === 'Instalações elétricas').uid
 const comPeca = ligarTarefas(projeto, modelo, {}, { [guidPilar]: [uidEletr] })
 conferir('peça ligada à mão sai da tarefa automática e entra na escolhida', [tarefasDaPeca(comPeca, pilarTerreo), comPeca.find((l) => l.uid === uidPilaresT).pecas.length], [[uidEletr], 5])
+conferir('integradas junto: as das mesmas tarefas, sem repetir e sem a própria', companheirasDaPeca([{ uid: 1, pecas: ['a', 'b'] }, { uid: 2, pecas: ['a', 'b', 'c'] }, { uid: 3, pecas: ['d'] }], 'a'), ['b', 'c'])
+conferir('peça sem tarefa não tem companheiras', companheirasDaPeca([{ uid: 1, pecas: ['b'] }], 'a'), [])
 conferir('peça em duas tarefas escolhidas', tarefasDaPeca(ligarTarefas(projeto, modelo, {}, { [guidPilar]: [uidPilaresT, uidEletr] }), pilarTerreo).sort(), [uidPilaresT, uidEletr].sort())
 conferir('lista vazia tira a peça de todas as tarefas', tarefasDaPeca(ligarTarefas(projeto, modelo, {}, { [guidPilar]: [] }), pilarTerreo), [])
 // IFC revisado: o Revit exportou de novo e todos os números internos (#) mudaram

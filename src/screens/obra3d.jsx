@@ -37,7 +37,7 @@ import { acompanhamento, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronogra
 import { montarOrcamento4D, TIPOS } from '../lib/orcamento4d.js'
 import {
   cronogramaDasPecas, custoAteData, custoPorTarefa, desvioDaTarefa, ligarTarefas, resumoDaLigacao, semanasDoProjeto,
-  tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoNaoExecutado, executadoXProjetado, pendenciasDaLigacao,
+  companheirasDaPeca, tarefasDaPeca, tarefasNaData, SEM_PAVIMENTO, curvaS, executadoNaoExecutado, executadoXProjetado, pendenciasDaLigacao,
   CORES_4D, estiloDoAvanco, pesoNaTarefa, situacaoNoAvanco, SITUACOES_AVANCO,
 } from '../lib/project.js'
 import { percentual } from '../lib/regras.js'
@@ -659,6 +659,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     return () => clearInterval(passo)
   }, [tocandoAtiv, ganttAtiv])
   useEffect(() => { if (tocandoAtiv && ganttAtiv && diaAtiv >= ganttAtiv.fim) setTocandoAtiv(false) }, [diaAtiv, tocandoAtiv, ganttAtiv])
+  // Integração: tocar numa peça integrada acende as outras da mesma etapa (pedido do dono, 14/12).
+  const juntas = useMemo(() => new Set(aba === 'integracao' && projeto && sel && !modoSel ? companheirasDaPeca(ligacoes, sel.id) : []), [aba, projeto, sel, modoSel, ligacoes])
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
   const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
@@ -666,6 +668,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       // Integração (pedido do dono, 13/12): integrada ao cronograma sempre em laranja, não integrada em vermelho;
       // ligando a uma tarefa, as dela em branco (as escolhidas) e as de outra tarefa em laranja.
       : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : ligadas.has(id) ? COR_INTEGRADA : etapaVista && !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
+      : juntas.has(id) ? COR_JUNTAS
       : etapaVista ? (ligadas.has(id) ? COR_INTEGRADA : !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
@@ -705,7 +708,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
@@ -858,6 +861,12 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 {elemento?.guid && <button className="link" onClick={() => setDividindo(!dividindo)}>{elemento.parte ? 'Partes' : 'Dividir'}</button>}
                 <button className="link" onClick={() => setSel(null)}>Limpar</button>
               </span>
+            </>
+          )}
+          {juntas.size > 0 && (
+            <>
+              <span>Em azul, {juntas.size === 1 ? 'a outra peça integrada' : `as outras ${juntas.size} peças integradas`} com ela em <b>{tarefasDaPeca(ligacoes, sel.id).map((u) => nomeTarefa[u]).filter(Boolean).join(', ')}</b></span>
+              <button className="link" onClick={() => setVistaTemp((v) => isolar(v, [sel.id, ...juntas]))}>Ver só esta etapa</button>
             </>
           )}
           {elemento?.parte && (
@@ -1511,6 +1520,7 @@ function ExportarCronograma({ projeto, nomeObra, hoje, execProj, carga }) {
 const COR_SELECIONADA = '#00D1FF'
 const COR_ESCOLHIDA = '#FFFFFF' // peça tocada ou selecionada no 3D (pedido do dono, 11/12)
 const COR_INTEGRADA = { cor: '#FF9500', opacidade: 1 } // Integração: peça já ligada ao cronograma
+const COR_JUNTAS = { cor: COR_SELECIONADA, opacidade: 1 } // Integração: as outras peças da mesma etapa da tocada
 const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integração: peça sem tarefa
 
 // Menu do botão direito no 3D, com os atalhos do Revit ao lado.

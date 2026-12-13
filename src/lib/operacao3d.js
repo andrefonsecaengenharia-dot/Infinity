@@ -29,12 +29,14 @@ export function novaSelecao(atuais, ids, { somar = false, tirar = false } = {}) 
 }
 
 // Atalhos de duas letras do Revit. Devolve { comando, antes }: antes = a letra guardada para a próxima tecla.
-export const ATALHOS = { ZF: 'ajustar', ZE: 'ajustar', HH: 'ocultar', HI: 'isolar', HC: 'ocultarTipo', IC: 'isolarTipo', HR: 'restaurar', SA: 'iguais' }
+export const ATALHOS = { ZF: 'tudo', ZE: 'tudo', ZS: 'selecao', ZR: 'regiao', ZP: 'anterior', HH: 'ocultar', HI: 'isolar', HC: 'ocultarTipo', IC: 'isolarTipo', HR: 'restaurar', SA: 'iguais' }
 export function lerAtalho(antes, tecla) {
   const t = /^[a-z]$/i.test(tecla) ? tecla.toUpperCase() : ''
   const comando = ATALHOS[antes + t] ?? null
   return { comando, antes: comando ? '' : t }
 }
+
+export const DE_NAVEGAR = ['tudo', 'selecao', 'regiao', 'anterior'] // movem só a câmera
 
 // Ocultar/isolar temporário: { ocultas, isoladas } (listas; isoladas null = nada isolado).
 export const VISTA_LIMPA = { ocultas: [], isoladas: null }

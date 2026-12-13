@@ -5,11 +5,14 @@
 // instância nos dois; a peça aparece em um ou no outro conforme a opacidade, com a cor por instância.
 // Formas repetidas do IFC (mesma geometria) vão para a placa de vídeo uma vez só.
 import * as THREE from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
+import { anguloDe } from '../lib/navegacao3d.js'
 import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
+import { criarCaixaDeCorte } from './caixaDeCorte.js'
+import { criarCuboDeVistas } from './cuboDeVistas.js'
+import { criarNavegacao } from './navegacaoRevit.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
@@ -19,7 +22,7 @@ const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#F
 
 // arquivos: [{ prefixo, texto }] — os IFCs da obra juntos (arquitetura + estrutura…). O id de
 // cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa.
-// conteudoDaTela (opcional): liga a rodinha na tela toda (ver rodinhaNaTelaToda) e diz, por seletor, quais
+// conteudoDaTela (opcional): liga a rodinha na tela toda (ver navegacaoRevit.js) e diz, por seletor, quais
 // partes continuam rolando com ela (os painéis).
 export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoMenu, corSelecao, conteudoDaTela }) {
   const api = new IfcAPI()
@@ -217,40 +220,58 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
   for (const id of pecas.keys()) aplicar(id)
 
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000)
   const desenho = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false })
   desenho.localClippingEnabled = true // as partes de uma peça cortada são a peça recortada por planos
-  desenho.setPixelRatio(Math.min(window.devicePixelRatio, 2)) // ao girar cai para 1 (ver os controles)
-  desenho.domElement.style.touchAction = 'none'
+  desenho.setPixelRatio(Math.min(window.devicePixelRatio, 2)) // ao navegar cai para 1 (ver aoComecar)
   desenho.domElement.setAttribute('aria-label', 'Modelo 3D do projeto. Rodinha aproxima; apertada, move; com Shift, gira.')
   pai.appendChild(desenho.domElement)
-  const controles = new OrbitControls(camera, desenho.domElement)
-  controles.enableDamping = false
-  // Mouse igual ao Revit (pedido do dono, 12/12): rodinha aproxima no cursor; apertada move; Shift + rodinha
-  // gira em volta da seleção; Ctrl + rodinha apertada aproxima; dois cliques na rodinha ajustam à tela.
-  // Com modoJanela, o esquerdo arrastado seleciona; sem ele, gira. No toque, um dedo gira.
-  controles.zoomToCursor = true
-  controles.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
+
+  // Navegação do Revit: a câmera mora em navegacaoRevit.js (nav.camera); aqui ficam as peças e o desenho.
+  const resolucaoCheia = Math.min(window.devicePixelRatio, 2)
+  const nav = criarNavegacao({
+    pai, dom: desenho.domElement, conteudoDaTela,
+    desenhar: () => desenhar(), desenharJa: () => desenharJa(),
+    aoComecar() { limparRealce(); if (resolucaoCheia > 1) desenho.setPixelRatio(1) }, // andando, mais leve
+    aoTerminar() { if (resolucaoCheia > 1) desenho.setPixelRatio(resolucaoCheia) },
+    pontoSob: (e) => pecasSob(e).ponto,
+    caixaModelo: () => caixaAVista(),
+    caixaSelecao: () => caixaDaSelecao(),
+    chao: () => alturaDoChao(),
+    desligada: () => Boolean(caminhar),
+    reservado: (e) => caixaCorte.setaSob(e) !== null,
+    esquerdoLivre: () => !aoJanela && !aoLivre, // com a janela de seleção, o esquerdo é dela
+    toqueLivre: () => !aoLivre,
+    aoToqueLongo: (e) => { if (!aoTocarChao && !corte) escolher(e, {}) },
+  })
+  const caixaCorte = criarCaixaDeCorte({ dom: desenho.domElement, nav, desenhar: () => desenhar() })
 
   let pendente = false
   let destruido = false // depois de destruir, um quadro já agendado não pode desenhar (os blocos já foram liberados)
   let quadro = 0
-  const desenhar = () => {
+  function desenharJa() {
+    cancelAnimationFrame(quadro)
+    pendente = false
+    if (destruido) return
+    nav.antesDeDesenhar(); caixaCorte.antesDeDesenhar()
+    desenho.clippingPlanes = caixaCorte.planos()
+    desenho.autoClear = true
+    desenho.render(cena, nav.camera)
+    desenho.clippingPlanes = [] // o pivô e as setas da caixa vão por cima, inteiros
+    desenho.autoClear = false
+    desenho.clearDepth()
+    desenho.render(nav.sobre, nav.camera)
+    cubo.desenhar(Boolean(caminhar))
+  }
+  function desenhar() {
     if (pendente || destruido) return
     pendente = true
-    quadro = requestAnimationFrame(() => { pendente = false; if (!destruido) { desenho.render(cena, camera); girarCubo() } })
+    quadro = requestAnimationFrame(desenharJa)
   }
-  controles.addEventListener('change', desenhar)
-  // Enquanto gira, desenha em resolução 1 (mais leve); ao soltar, volta à cheia.
-  const resolucaoCheia = Math.min(window.devicePixelRatio, 2)
-  controles.addEventListener('start', () => { if (resolucaoCheia > 1) desenho.setPixelRatio(1) })
-  controles.addEventListener('end', () => { if (resolucaoCheia > 1) { desenho.setPixelRatio(resolucaoCheia); desenhar() } })
 
   function ajustarTamanho() {
     const { clientWidth: w, clientHeight: h } = pai
     if (!w || !h) return
-    camera.aspect = w / h
-    camera.updateProjectionMatrix()
+    nav.tamanho(w, h)
     desenho.setSize(w, h)
     desenhar()
   }
@@ -260,158 +281,70 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const caixaDe = (ids) => { const c = new THREE.Box3(); for (const id of ids) c.union(pecas.get(id).caixa); return c }
   const visiveis = () => [...pecas.keys()].filter((id) => pecas.get(id).visivel && !pecas.get(id).cortada)
 
-  // ids: enquadra só essas peças (a simulação enquadra o prédio, não o terreno todo).
-  // direcao: de onde olhar (padrão = a vista 3D inicial); 'atual' mantém a vista e só ajusta à tela.
-  function enquadrar(ids, direcao) {
-    if (caminhar) return desenhar() // caminhando, a câmera é o boneco
-    const lista = ids ? ids.filter((id) => pecas.has(id)) : visiveis()
-    const caixa = caixaDe(lista.length ? lista : visiveis())
-    if (caixa.isEmpty()) return desenhar()
-    const centro = caixa.getCenter(new THREE.Vector3())
-    const raio = caixa.getSize(new THREE.Vector3()).length() / 2
-    const dist = raio / Math.sin((camera.fov * Math.PI) / 360) * 1.05
-    const dir = direcao === 'atual' ? camera.position.clone().sub(controles.target) : new THREE.Vector3(...(direcao ?? [1, 0.8, 1.2]))
-    camera.position.copy(centro).add(dir.normalize().multiplyScalar(dist))
-    camera.near = Math.max(0.05, dist / 500); camera.far = dist * 20
-    camera.updateProjectionMatrix()
-    controles.target.copy(centro)
-    controles.update()
-    desenhar()
+  // O que dá para ver agora: sem as escondidas, as apagadas e o que a caixa de corte tirou.
+  function caixaAVista(ids) {
+    const lista = ids?.length ? ids : visiveis()
+    const acesas = lista.filter((id) => !(pecas.get(id).estilo?.opacidade <= 0.02))
+    const c = caixaCorte.recortar(caixaDe(acesas.length ? acesas : lista))
+    return c.isEmpty() ? caixaDe(lista) : c
+  }
+  let pivoIds = []
+  const definirPivo = (ids) => { pivoIds = ids }
+  function caixaDaSelecao() {
+    const ids = (pivoIds.length ? pivoIds : [selecionado]).filter((id) => pecas.has(id))
+    return ids.length ? caixaDe(ids) : null
+  }
+  // Com terreno (IFCSITE à vista ou a grade do canteiro), a câmera não gira para baixo do chão.
+  function alturaDoChao() {
+    if (grade) return chaoY
+    const terreno = visiveis().filter((id) => pecas.get(id).classe === 'IFCSITE')
+    return terreno.length ? caixaDe(terreno).max.y : null
   }
 
-  // ── Navegação do Revit ──
+  // ids: enquadra só essas peças (a simulação enquadra o prédio, não o terreno todo).
+  // direcao: de onde olhar (padrão = a vista 3D inicial); 'atual' mantém a vista e só ajusta à tela.
+  const VISTA_3D = [1, 0.8, 1.2]
+  function enquadrar(ids, direcao, opcoes) {
+    if (caminhar) return desenhar() // caminhando, a câmera é o boneco
+    nav.enquadrar(caixaAVista(ids?.filter((id) => pecas.has(id))), direcao === 'atual' ? nav.estado : anguloDe(direcao ?? VISTA_3D), opcoes)
+  }
+  // Home: a vista que a pessoa guardou (fica neste aparelho, por modelo) ou a vista 3D inicial.
+  const chaveCasa = `infinity:home3d:${arquivos.map((a) => a.texto.length).join('-')}`
+  function lerCasa() {
+    try {
+      const c = JSON.parse(localStorage.getItem(chaveCasa))
+      return c && [...c.pos, c.yaw, c.pitch, c.dist].every(Number.isFinite) && c.pos.length === 3 && c.dist > 0 ? c : null
+    } catch { return null }
+  }
+  function irParaCasa() {
+    const c = lerCasa()
+    if (!c) return enquadrar()
+    if (Boolean(c.orto) !== nav.ortogonal) nav.comandos.projecao()
+    nav.irPara({ pos: c.pos, yaw: c.yaw, pitch: c.pitch, dist: c.dist })
+  }
+  function definirCasa() { try { localStorage.setItem(chaveCasa, JSON.stringify({ ...nav.estado, orto: nav.ortogonal })) } catch { /* sem espaço no aparelho: fica a inicial */ } }
+  function alternarCaixa() {
+    if (caixaCorte.ligada()) caixaCorte.desligar(); else caixaCorte.ligar(caixaDaSelecao() ?? caixaAVista())
+    for (const f of nav.avisos) f()
+  }
+  const cubo = criarCuboDeVistas(pai, nav, { caixa: () => caixaAVista(), irParaCasa, definirCasa, corte: { ligada: caixaCorte.ligada, alternar: alternarCaixa } })
+  // Atalhos: 'tudo', 'selecao', 'regiao', 'anterior'… (ver comandos em navegacaoRevit.js)
+  function navegar(comando) { if (!caminhar) nav.comandos[comando]?.() }
+
   const raio = new THREE.Raycaster()
   function mirar(e) {
     const r = desenho.domElement.getBoundingClientRect()
-    raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
+    raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), nav.camera)
   }
   // Peças debaixo do mouse, da mais perto para a mais longe (sem repetir). O raio só acerta instância
   // visível; nas partes cortadas ele não sabe do recorte: só vale o ponto do lado de dentro dos planos.
   function pecasSob(e) {
     mirar(e)
     const acertos = comFacesDasGrades(() => raio.intersectObjects([solido, vidro, ...malhasCortadas], false))
-      .filter((h) => !h.object.userData.id || (h.object.visible && h.object.material.clippingPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4)))
+      .filter((h) => caixaCorte.tem(h.point) && (!h.object.userData.id || (h.object.visible && h.object.material.clippingPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4))))
     const ids = [...new Set(acertos.map((h) => h.object.userData.id ?? (h.object === solido ? idDaInstancia.s : idDaInstancia.v)[h.batchId]).filter(Boolean))]
     return { ids, ponto: acertos[0]?.point ?? null }
   }
-  // O alvo da câmera vai para a distância do que está debaixo do mouse: aproximar não trava no meio do
-  // caminho e mover acompanha o cursor, perto ou longe.
-  function alvoNaProfundidade(e) {
-    const { ponto } = pecasSob(e)
-    if (!ponto) return
-    const dir = camera.getWorldDirection(new THREE.Vector3())
-    const d = ponto.clone().sub(camera.position).dot(dir)
-    if (d > camera.near) controles.target.copy(camera.position).addScaledVector(dir, d)
-  }
-  let pivoIds = []
-  const definirPivo = (ids) => { pivoIds = ids }
-  let giro = null // { x, y, pivo }
-  function comecarGiro(e) {
-    const ids = pivoIds.filter((id) => pecas.has(id))
-    giro = { x: e.clientX, y: e.clientY, pivo: ids.length ? caixaDe(ids).getCenter(new THREE.Vector3()) : controles.target.clone() }
-  }
-  function girar(e) {
-    const h = desenho.domElement.clientHeight || 1
-    const dx = e.clientX - giro.x, dy = e.clientY - giro.y
-    giro.x = e.clientX; giro.y = e.clientY
-    const phi = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controles.target)).phi
-    const novo = Math.min(Math.PI - 0.001, Math.max(0.001, phi - (2 * Math.PI * dy) / h))
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (-2 * Math.PI * dx) / h)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), novo - phi))
-    for (const v of [camera.position, controles.target]) v.sub(giro.pivo).applyQuaternion(q).add(giro.pivo)
-    controles.update()
-    desenhar()
-  }
-  let ultimaRodinha = 0, cliqueRodinha = 0
-  desenho.domElement.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // sem a rolagem automática do navegador
-  // Na captura: antes dos controles, para escolher o que a rodinha apertada faz.
-  pai.addEventListener('pointerdown', (e) => {
-    if (e.target !== desenho.domElement || e.button !== 1 || caminhar) return
-    if (performance.now() - cliqueRodinha < 350) enquadrar(null, 'atual')
-    cliqueRodinha = 0
-    controles.zoomToCursor = noQuadro(e) // de fora do quadro, aproxima pelo meio da vista
-    if (e.shiftKey) comecarGiro(e); else if (controles.zoomToCursor) alvoNaProfundidade(e)
-    controles.mouseButtons.MIDDLE = e.shiftKey ? null : e.ctrlKey || e.metaKey ? THREE.MOUSE.DOLLY : THREE.MOUSE.PAN
-  }, true)
-  // Shift apertado com a rodinha já arrastando: passa de mover para girar, como no Revit.
-  pai.addEventListener('pointermove', (e) => {
-    if (giro || !inicio || !(e.buttons & 4) || !e.shiftKey || e.target !== desenho.domElement || caminhar) return
-    controles.state = -1 // os controles largam o arrasto (nenhum gesto)
-    comecarGiro(e)
-  }, true)
-  pai.addEventListener('wheel', (e) => {
-    if (e.target !== desenho.domElement || caminhar) return
-    const agora = performance.now()
-    if (agora - ultimaRodinha > 200) alvoNaProfundidade(e)
-    ultimaRodinha = agora
-    controles.zoomToCursor = true
-    limparRealce()
-  }, { capture: true, passive: true })
-  function noQuadro(e) {
-    const r = desenho.domElement.getBoundingClientRect()
-    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
-  }
-  // ── Rodinha na tela toda (pedido do dono, 12/12) ── fora do quadro, o gesto é repassado ao 3D: apertada,
-  // de qualquer lugar; girando, aproxima em todo lugar menos nos painéis, que rolam (com Ctrl, neles também).
-  // Janela aberta por cima fica de fora.
-  const foraDo3D = (e) => conteudoDaTela && !caminhar && e.target !== desenho.domElement && !e.target.closest?.('.folha, .folha-fundo, [aria-modal="true"]')
-  function aoApertarFora(e) {
-    if (e.button !== 1 || e.pointerType !== 'mouse' || !foraDo3D(e)) return
-    desenho.domElement.dispatchEvent(new PointerEvent('pointerdown', e)) // os controles capturam o mouse: o resto do arrasto já chega no 3D
-  }
-  function semRolagemAutomatica(e) { if (e.button === 1 && foraDo3D(e)) e.preventDefault() }
-  function aoRolarFora(e) {
-    if (!foraDo3D(e) || (!e.ctrlKey && e.target.closest?.(conteudoDaTela))) return
-    e.preventDefault()
-    const r = desenho.domElement.getBoundingClientRect()
-    desenho.domElement.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }))
-  }
-  window.addEventListener('pointerdown', aoApertarFora, true)
-  window.addEventListener('mousedown', semRolagemAutomatica, true)
-  window.addEventListener('wheel', aoRolarFora, { capture: true, passive: false })
-
-  // Cubo de vistas: mostra para onde a câmera olha; clicar numa face olha dali, arrastar gira.
-  // No three, +Z é o sul do IFC: é de onde se vê a Frente.
-  const cubo = document.createElement('div')
-  cubo.className = 'o3d-cubo'
-  const dado = document.createElement('div')
-  dado.className = 'o3d-cubo-dado'
-  let cuboArrastou = false
-  for (const [nome, css, dir] of [
-    ['Frente', '', [0, 0, 1]], ['Direita', 'rotateY(90deg)', [1, 0, 0]], ['Atrás', 'rotateY(180deg)', [0, 0, -1]], ['Esquerda', 'rotateY(-90deg)', [-1, 0, 0]],
-    ['Superior', 'rotateX(90deg)', [0, 1, 0.001]], ['Inferior', 'rotateX(-90deg)', [0, -1, 0.001]],
-  ]) {
-    const f = document.createElement('button')
-    f.type = 'button'; f.textContent = nome; f.title = `Vista ${nome.toLowerCase()}`
-    f.style.transform = `${css} translateZ(32px)`
-    f.addEventListener('click', () => { if (!cuboArrastou) enquadrar(null, dir) })
-    dado.appendChild(f)
-  }
-  const casa = document.createElement('button')
-  casa.type = 'button'; casa.className = 'o3d-cubo-casa'; casa.textContent = '⌂'; casa.title = 'Vista 3D inicial'
-  casa.setAttribute('aria-label', 'Vista 3D inicial')
-  casa.addEventListener('click', () => enquadrar())
-  cubo.append(casa, dado)
-  pai.appendChild(cubo)
-  function girarCubo() {
-    cubo.hidden = Boolean(caminhar)
-    const m = camera.matrixWorldInverse.elements
-    // O CSS tem o Y para baixo: troca o sinal do que cruza com ele.
-    dado.style.transform = `matrix3d(${m[0]},${-m[1]},${m[2]},0,${-m[4]},${m[5]},${-m[6]},0,${m[8]},${-m[9]},${m[10]},0,0,0,0,1)`
-  }
-  dado.addEventListener('pointerdown', (e) => {
-    const de = [e.clientX, e.clientY]
-    cuboArrastou = false
-    const mover = (ev) => {
-      if (!cuboArrastou && Math.hypot(ev.clientX - de[0], ev.clientY - de[1]) < 4) return
-      if (!giro) comecarGiro(ev)
-      cuboArrastou = true
-      girar(ev)
-    }
-    const soltar = () => { giro = null; for (const [t, f] of [['pointermove', mover], ['pointerup', soltar], ['pointercancel', soltar]]) window.removeEventListener(t, f) }
-    window.addEventListener('pointermove', mover); window.addEventListener('pointerup', soltar); window.addEventListener('pointercancel', soltar)
-  })
-
   // Realce: o contorno azul da peça debaixo do mouse, antes do clique. Tab passa para a que está atrás.
   const matRealce = new THREE.LineBasicMaterial({ color: '#4DA3FF', depthTest: false })
   const realce = new THREE.Group()
@@ -439,12 +372,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function limparRealce() { clearTimeout(espera); sob = []; vez = 0; realcar(null) }
   desenho.domElement.addEventListener('pointerleave', limparRealce)
   function aoTab(e) {
+    if (e.key === 'F8') { e.preventDefault(); cubo.alternar(); return desenhar() }
+    if (e.key === 'Escape' && nav.cancelar()) return e.stopImmediatePropagation() // o Esc larga o comando antes de tirar a seleção
     if (e.key !== 'Tab' || !sob.length || ehCampo(document.activeElement)) return
     e.preventDefault()
     vez = (vez + (e.shiftKey ? sob.length - 1 : 1)) % sob.length
     realcar(sob[vez])
   }
-  window.addEventListener('keydown', aoTab)
+  window.addEventListener('keydown', aoTab, true)
 
   // ── Seleção ── clique escolhe a peça; com modoJanela, arrastar com o esquerdo abre a janela do Revit
   // (esquerda → direita: só o que ficar inteiro dentro; direita → esquerda: o que encostar).
@@ -463,9 +398,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   laco2d.style.display = 'none'
   pai.appendChild(laco2d)
   let aoJanela = null
-  let gesto = null // o que o arrasto atual faz: 'ret', 'laco' ou nada (gira)
-  function modoJanela(fn) { aoJanela = fn; controles.mouseButtons.LEFT = fn ? null : THREE.MOUSE.ROTATE }
-  function modoLivre(fn) { aoLivre = fn; controles.touches.ONE = fn ? null : THREE.TOUCH.ROTATE; laco2d.style.display = 'none' } // a rodinha segue navegando
+  let gesto = null // o que o arrasto atual faz: 'ret', 'laco' ou nada
+  function modoJanela(fn) { aoJanela = fn }
+  function modoLivre(fn) { aoLivre = fn; laco2d.style.display = 'none' } // a rodinha segue navegando
   // Ponto dentro do polígono (raio para a direita, conta os cruzamentos).
   function dentro(x, y, pol) {
     let d = false
@@ -478,10 +413,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const pontoDaTela = new THREE.Vector3()
   function pecasNoGesto(ret) { // ret = a janela; sem ela, o laço
     const r = desenho.domElement.getBoundingClientRect()
-    const naTela = () => { pontoDaTela.project(camera); return pontoDaTela.z > 1 ? null : [(pontoDaTela.x + 1) / 2 * r.width + r.left, (1 - pontoDaTela.y) / 2 * r.height + r.top] } // atrás da câmera não conta
+    const naTela = () => { pontoDaTela.project(nav.camera); return pontoDaTela.z > 1 ? null : [(pontoDaTela.x + 1) / 2 * r.width + r.left, (1 - pontoDaTela.y) / 2 * r.height + r.top] } // atrás da câmera não conta
     const ids = []
     for (const [id, p] of pecas) {
-      if (!p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02)) continue
+      if (!p.visivel || p.cortada || (p.estilo && p.estilo.opacidade <= 0.02) || !caixaCorte.toca(p.caixa)) continue
       if (!ret) {
         p.caixa.getCenter(pontoDaTela)
         const c = naTela()
@@ -504,10 +439,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       caminhar.yaw -= (e.clientX - olhar[0]) * 0.004
       caminhar.pitch = Math.max(-1.45, Math.min(1.45, caminhar.pitch - (e.clientY - olhar[1]) * 0.004))
       olhar = [e.clientX, e.clientY]
-      camera.quaternion.setFromEuler(new THREE.Euler(caminhar.pitch, caminhar.yaw, 0, 'YXZ'))
-      return desenhar()
+      return nav.levar({ yaw: caminhar.yaw, pitch: caminhar.pitch })
     }
-    if (giro) return girar(e)
+    if (nav.ocupada()) return
     if (!e.buttons && e.pointerType === 'mouse' && !corte && !aoTocarChao && !caminhar) {
       clearTimeout(espera)
       espera = setTimeout(() => { if (destruido) return; sob = pecasSob(e).ids; sobEm = [e.clientX, e.clientY]; vez = 0; realcar(sob[0] ?? null) }, 40) // no repouso do mouse: o raio pesa em IFC grande
@@ -526,11 +460,20 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     quadro2d.classList.toggle('cruza', ehCruzamento({ x0: inicio[0], x1: e.clientX }))
     quadro2d.hidden = false
   })
-  function largarGesto() { gesto = null; giro = null; olhar = null; quadro2d.hidden = true; laco2d.style.display = 'none' }
+  const infoDe = (id) => (id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
+  const pecaEm = (e) => (realcada && Math.hypot(e.clientX - sobEm[0], e.clientY - sobEm[1]) < 3 ? realcada : pecasSob(e).ids[0] ?? null) // parado, a realçada (com Tab, a de trás)
+  function escolher(e, mods) { const id = pecaEm(e); aoSelecionar(id, infoDe(id), mods) }
+  let esperaToque = null // { id, onde, fazer }
+  function largarGesto() { gesto = null; olhar = null; quadro2d.hidden = true; laco2d.style.display = 'none' }
   desenho.domElement.addEventListener('pointercancel', () => { largarGesto(); inicio = null })
   desenho.domElement.addEventListener('pointerdown', (e) => {
     clearTimeout(espera)
-    if (e.button === 1) limparRealce() // a vista vai mudar
+    if (esperaToque) { // toque logo depois de outro: no mesmo lugar é o duplo (enquadra); longe, vale o primeiro
+      const { id, onde, fazer } = esperaToque
+      clearTimeout(id); esperaToque = null
+      if (Math.hypot(e.clientX - onde[0], e.clientY - onde[1]) >= 30) fazer()
+    }
+    if (nav.ocupada()) { largarGesto(); inicio = null; return } // a câmera está com o gesto
     inicio = [e.clientX, e.clientY]; laco = [[e.clientX, e.clientY]]
     olhar = caminhar && !caminhar.esperando ? [e.clientX, e.clientY] : null
     gesto = caminhar || corte || aoTocarChao || e.button !== 0 ? null : aoLivre ? 'laco' : aoJanela && e.pointerType === 'mouse' ? 'ret' : null
@@ -547,15 +490,18 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       return (g === 'laco' ? aoLivre : aoJanela)(ids, mods)
     }
     if (andou) return
-    if (e.button === 1) { cliqueRodinha = performance.now(); return } // clique sem arrastar: o próximo, logo em seguida, ajusta à tela
+    if (e.button === 1 || (e.pointerType === 'touch' && !caminhar && !nav.toqueLimpo)) return // rodinha; toque longo ou duplo
     const livreParaEscolher = !aoTocarChao && !caminhar && !corte
-    const escolhida = () => (realcada && Math.hypot(e.clientX - sobEm[0], e.clientY - sobEm[1]) < 3 ? realcada : pecasSob(e).ids[0] ?? null) // parado, a realçada (com Tab, a de trás)
-    const infoDe = (id) => (id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
     if (e.button === 2) {
-      if (livreParaEscolher && aoMenu) { const id = escolhida(), r = pai.getBoundingClientRect(); aoMenu(id, infoDe(id), { x: e.clientX - r.left, y: e.clientY - r.top }) }
+      if (livreParaEscolher && aoMenu) { const id = pecaEm(e), r = pai.getBoundingClientRect(); aoMenu(id, infoDe(id), { x: e.clientX - r.left, y: e.clientY - r.top }) }
       return
     }
-    if (livreParaEscolher) { const id = escolhida(); return aoSelecionar(id, infoDe(id), mods) }
+    if (livreParaEscolher) {
+      if (e.pointerType !== 'touch') return escolher(e, mods)
+      const fazer = () => { esperaToque = null; if (!destruido) escolher(e, mods) } // espera para ver se vem o toque duplo
+      esperaToque = { id: setTimeout(fazer, 330), onde: [e.clientX, e.clientY], fazer }
+      return
+    }
     mirar(e)
     if (aoTocarChao) {
       const ponto = raio.ray.intersectPlane(planoChao, new THREE.Vector3())
@@ -603,7 +549,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (teclas.has('tras')) mov.sub(frente)
     if (teclas.has('dir')) mov.add(lado)
     if (teclas.has('esq')) mov.sub(lado)
-    const pos = camera.position
+    const pos = new THREE.Vector3(...nav.estado.pos)
     if (mov.lengthSq()) {
       mov.normalize()
       const cintura = pos.clone(); cintura.y -= OLHOS * 0.55
@@ -616,7 +562,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       const piso = acertoEm(joelho, baixo, 6)[0]
       if (piso) pos.y = piso.point.y + OLHOS
     }
-    desenhar()
+    nav.levar({ pos: pos.toArray() })
     caminhar.quadro = requestAnimationFrame(andarUmQuadro)
   }
   function tecla(nome, apertada) {
@@ -635,36 +581,29 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
   function comecarACaminhar(ponto) {
     caminhar.esperando = false
-    const dir = new THREE.Vector3(); camera.getWorldDirection(dir)
-    caminhar.yaw = Math.atan2(-dir.x, -dir.z)
+    caminhar.yaw = nav.estado.yaw
     caminhar.pitch = 0
-    camera.position.set(ponto.x, ponto.y + OLHOS, ponto.z)
-    camera.near = 0.05; camera.far = Math.max(camera.far, 500)
-    camera.updateProjectionMatrix()
-    camera.quaternion.setFromEuler(new THREE.Euler(0, caminhar.yaw, 0, 'YXZ'))
+    nav.levar({ pos: [ponto.x, ponto.y + OLHOS, ponto.z], yaw: caminhar.yaw, pitch: 0, dist: 5 })
     caminhar.aoMudar?.('andando')
-    desenhar()
   }
   function modoCaminhar(ligar, aoMudar, sair) {
     if (ligar && !caminhar) {
-      caminhar = { esperando: true, aoMudar, sair, antes: { pos: camera.position.clone(), alvo: controles.target.clone(), near: camera.near, far: camera.far } }
-      controles.enabled = false
+      nav.cancelar()
+      caminhar = { esperando: true, aoMudar, sair, antes: nav.estado, orto: nav.ortogonal }
+      nav.emPerspectiva()
       limparRealce()
       window.addEventListener('keydown', aoTeclar)
       window.addEventListener('keyup', aoTeclar)
       aoMudar?.('esperando')
     } else if (!ligar && caminhar) {
       cancelAnimationFrame(caminhar.quadro)
-      const a = caminhar.antes
+      const { antes, orto } = caminhar
       caminhar = null
       teclas.clear()
       window.removeEventListener('keydown', aoTeclar)
       window.removeEventListener('keyup', aoTeclar)
-      camera.position.copy(a.pos); camera.near = a.near; camera.far = a.far
-      camera.updateProjectionMatrix()
-      controles.enabled = true
-      controles.target.copy(a.alvo); controles.update()
-      desenhar()
+      nav.levar(antes)
+      if (orto) nav.comandos.projecao()
     }
   }
 
@@ -885,10 +824,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     desenhar()
   }
 
-  // Desenha uma vez com a câmera olhando para a caixa, em fundo claro, e devolve a imagem.
+  // Desenha uma vez, com uma câmera própria olhando para a caixa, em fundo claro, e devolve a imagem.
   function fotografar(caixa, direcao, folga) {
     limparRealce()
-    const antes = { pos: camera.position.clone(), alvo: controles.target.clone(), near: camera.near, far: camera.far }
+    const camera = new THREE.PerspectiveCamera(45, pai.clientWidth / (pai.clientHeight || 1))
     const centro = caixa.getCenter(new THREE.Vector3())
     const raioCaixa = Math.max(caixa.getSize(new THREE.Vector3()).length() / 2, 0.5)
     const dist = (raioCaixa / Math.sin((camera.fov * Math.PI) / 360)) * folga
@@ -898,16 +837,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     camera.lookAt(centro)
     const fundo = cena.background
     cena.background = new THREE.Color('#F4F6F5') // fundo claro: o relatório é impresso em papel branco
-    semGrades(() => desenho.render(cena, camera))
+    desenho.autoClear = true
+    semGrades(() => desenho.render(cena, camera)) // a foto sai sem a caixa de corte
     const imagem = desenho.domElement.toDataURL('image/jpeg', 0.85)
     cena.background = fundo
-    camera.position.copy(antes.pos); camera.near = antes.near; camera.far = antes.far
-    camera.updateProjectionMatrix()
-    controles.target.copy(antes.alvo); controles.update()
     return imagem
   }
 
-  // Foto da peça para o relatório: enquadra a peça (com um pouco do entorno) e devolve a câmera.
+  // Foto da peça para o relatório: enquadra a peça (com um pouco do entorno).
   function foto(id) {
     if (!pecas.has(id)) return null
     const anterior = selecionado
@@ -939,7 +876,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
 
   ajustarTamanho()
-  enquadrar()
+  enquadrar(null, undefined, { duracao: 0, guardarAntes: false })
 
   return {
     fotoDoConjunto,
@@ -958,6 +895,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     modoJanela,
     modoLivre,
     definirPivo,
+    navegar,
     modoCaminhar,
     teclaCaminhar: tecla,
     modoGrades,
@@ -965,13 +903,11 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       destruido = true
       modoCaminhar(false)
       clearTimeout(espera)
-      window.removeEventListener('keydown', aoTab)
-      window.removeEventListener('pointerdown', aoApertarFora, true)
-      window.removeEventListener('mousedown', semRolagemAutomatica, true)
-      window.removeEventListener('wheel', aoRolarFora, true)
+      window.removeEventListener('keydown', aoTab, true)
+      if (esperaToque) clearTimeout(esperaToque.id)
       cancelAnimationFrame(quadro)
       observador.disconnect()
-      controles.dispose()
+      cubo.destruir(); caixaCorte.destruir(); nav.destruir()
       solido.dispose(); vidro.dispose(); matSolido.dispose(); matVidro.dispose()
       for (const p of pecas.values()) if (p.mat) p.mat.dispose()
       for (const f of formas) f.g.dispose()
@@ -981,7 +917,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (grades) { grades.linhas.geometry.dispose(); grades.linhas.material.dispose() }
       desenho.dispose()
       desenho.domElement.remove()
-      cubo.remove(); quadro2d.remove(); laco2d.remove()
+      quadro2d.remove(); laco2d.remove()
       matRealce.dispose(); for (const c of contornos.values()) c.dispose()
     },
   }

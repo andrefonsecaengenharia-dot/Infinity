@@ -9,7 +9,7 @@ import {
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
-import { VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
+import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
@@ -570,7 +570,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     setSel(ids.length === 1 ? { id: ids[0], info: null } : null)
   }
   function comandar(comando) {
-    if (comando === 'ajustar') return viz.current?.enquadrar(null, 'atual')
+    if (DE_NAVEGAR.includes(comando)) return viz.current?.navegar(comando)
     if (comando === 'restaurar') return setVistaTemp(VISTA_LIMPA)
     if (!escolhidas.length) return carga.avisar('Selecione uma peça no 3D primeiro.')
     const tipos = new Set(escolhidas.map(tipoDaPeca))
@@ -1530,7 +1530,9 @@ function MenuDo3D({ menu, temSelecao, alterada, comandar, propriedades }) {
       {item('Ocultar categoria', 'HC', () => comandar('ocultarTipo'), temSelecao)}
       {item('Isolar categoria', 'IC', () => comandar('isolarTipo'), temSelecao)}
       {item('Restaurar ocultar/isolar', 'HR', () => comandar('restaurar'), alterada)}
-      {item('Ajustar à tela', 'ZF', () => comandar('ajustar'), true)}
+      {item('Ajustar à tela', 'ZF', () => comandar('tudo'), true)}
+      {item('Zoom na seleção', 'ZS', () => comandar('selecao'), temSelecao)}
+      {item('Vista anterior', 'ZP', () => comandar('anterior'), true)}
       {item('Propriedades', '', propriedades, Boolean(propriedades))}
     </div>
   )

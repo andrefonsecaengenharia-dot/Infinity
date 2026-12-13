@@ -797,11 +797,16 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-retangulo { position: absolute; border: 1.5px solid #4DA3FF; background: rgba(77, 163, 255, .14); pointer-events: none; }
 .o3d-retangulo.cruza { border: 1.5px dashed var(--destaque); background: rgba(46, 230, 104, .12); }
 .o3d-cubo { position: absolute; right: 22px; top: 22px; width: 64px; height: 64px; }
-.o3d-cubo[hidden] { display: none; }
 .o3d-cubo-dado { position: absolute; inset: 0; transform-style: preserve-3d; touch-action: none; }
-.o3d-cubo-dado button { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 1px solid #6f7f77; border-radius: 0; background: #DDE4E0; color: #16201A; font-size: 11px; font-weight: 700; text-transform: uppercase; backface-visibility: hidden; cursor: pointer; user-select: none; }
-.o3d-cubo-dado button:hover { background: #8CC4FF; }
-.o3d-cubo-casa { position: absolute; right: 88px; top: -10px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .45); color: var(--tinta); font-size: 18px; }
+.o3d-cubo-dado > div { position: absolute; inset: 0; display: grid; grid-template: 12px 1fr 12px / 12px 1fr 12px; border: 1px solid #6f7f77; background: #DDE4E0; backface-visibility: hidden; }
+.o3d-cubo-dado button { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #16201A; font-size: 9px; font-weight: 700; text-transform: uppercase; white-space: nowrap; display: grid; place-items: center; overflow: visible; cursor: pointer; user-select: none; }
+.o3d-cubo-dado button.aceso { background: #8CC4FF; }
+.o3d-cubo-casa { position: absolute; right: 88px; top: -10px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .45); color: var(--tinta); }
+.o3d-cubo-menu { top: 104px; right: 12px; width: 250px; }
+.o3d-nav { position: absolute; right: 12px; top: 116px; max-height: calc(100% - 124px); overflow-y: auto; scrollbar-width: none; display: grid; gap: 1px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .55); }
+.o3d-nav button { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--tinta); cursor: pointer; }
+.o3d-nav button:hover, .o3d-cubo-casa:hover { background: rgba(77, 163, 255, .3); }
+.o3d-nav button[aria-pressed="true"] { background: var(--destaque); color: #04140A; }
 .o3d-temp { position: absolute; inset: 0; border: 3px solid #00D1FF; border-radius: inherit; pointer-events: none; }
 .o3d-temp button { position: absolute; left: 12px; bottom: 12px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: #00D1FF; color: #04222B; font-size: 13px; font-weight: 700; pointer-events: auto; }
 .o3d-menu { position: absolute; z-index: 5; display: grid; width: 300px; max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--linha); border-radius: 8px; background: #101813; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }

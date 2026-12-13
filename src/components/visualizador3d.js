@@ -24,7 +24,7 @@ const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#F
 // cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa.
 // conteudoDaTela (opcional): liga a rodinha na tela toda (ver navegacaoRevit.js) e diz, por seletor, quais
 // partes continuam rolando com ela (os painéis).
-export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoMenu, corSelecao, conteudoDaTela }) {
+export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoDuplo, aoMenu, corSelecao, conteudoDaTela }) {
   const api = new IfcAPI()
   await api.Init(() => wasmUrl, true)
 
@@ -463,11 +463,19 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const infoDe = (id) => (id ? { classe: pecas.get(id).classe, nome: pecas.get(id).nome } : null)
   const pecaEm = (e) => (realcada && Math.hypot(e.clientX - sobEm[0], e.clientY - sobEm[1]) < 3 ? realcada : pecasSob(e).ids[0] ?? null) // parado, a realçada (com Tab, a de trás)
   function escolher(e, mods) { const id = pecaEm(e); aoSelecionar(id, infoDe(id), mods) }
+  // Dois cliques na peça (no toque, dois toques enquadram).
+  desenho.domElement.addEventListener('dblclick', (e) => {
+    if (!aoDuplo || toque || e.button !== 0 || e.ctrlKey || e.shiftKey || aoTocarChao || caminhar || corte || nav.ocupada()) return
+    const id = pecaEm(e)
+    if (id) aoDuplo(id, infoDe(id))
+  })
+  let toque = false // o último toque foi com o dedo
   let esperaToque = null // { id, onde, fazer }
   function largarGesto() { gesto = null; olhar = null; quadro2d.hidden = true; laco2d.style.display = 'none' }
   desenho.domElement.addEventListener('pointercancel', () => { largarGesto(); inicio = null })
   desenho.domElement.addEventListener('pointerdown', (e) => {
     clearTimeout(espera)
+    toque = e.pointerType === 'touch'
     if (esperaToque) { // toque logo depois de outro: no mesmo lugar é o duplo (enquadra); longe, vale o primeiro
       const { id, onde, fazer } = esperaToque
       clearTimeout(id); esperaToque = null

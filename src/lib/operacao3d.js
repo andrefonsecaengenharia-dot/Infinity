@@ -28,11 +28,11 @@ export function novaSelecao(atuais, ids, { somar = false, tirar = false } = {}) 
   return [...new Set(somar ? [...atuais, ...ids] : ids)]
 }
 
-// Atalhos de duas letras do Revit. Devolve { comando, antes }: antes = a letra guardada para a próxima tecla.
-export const ATALHOS = { ZF: 'tudo', ZE: 'tudo', ZS: 'selecao', ZR: 'regiao', ZP: 'anterior', HH: 'ocultar', HI: 'isolar', HC: 'ocultarTipo', IC: 'isolarTipo', HR: 'restaurar', SA: 'iguais' }
+// Atalhos de duas letras do Revit, mais o G do grupo de integração. Devolve { comando, antes }: antes = a letra guardada para a próxima tecla.
+export const ATALHOS = { ZF: 'tudo', ZE: 'tudo', ZS: 'selecao', ZR: 'regiao', ZP: 'anterior', HH: 'ocultar', HI: 'isolar', HC: 'ocultarTipo', IC: 'isolarTipo', HR: 'restaurar', SA: 'iguais', G: 'grupo' }
 export function lerAtalho(antes, tecla) {
   const t = /^[a-z]$/i.test(tecla) ? tecla.toUpperCase() : ''
-  const comando = ATALHOS[antes + t] ?? null
+  const comando = ATALHOS[antes + t] ?? ATALHOS[t] ?? null
   return { comando, antes: comando ? '' : t }
 }
 

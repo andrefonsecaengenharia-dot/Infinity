@@ -24,6 +24,7 @@ igual(novaSelecao(['a', 'b'], ['b', 'c'], { tirar: true }), ['a'], 'Shift tira')
 igual(novaSelecao(['a'], []), [], 'clique no vazio limpa')
 
 igual(lerAtalho('', 'z'), { comando: null, antes: 'Z' }, 'guarda a primeira letra')
+igual([lerAtalho('', 'g').comando, lerAtalho('H', 'g').comando], ['grupo', 'grupo'], 'G sozinho abre o grupo')
 igual(lerAtalho('Z', 'f'), { comando: 'tudo', antes: '' }, 'ZF')
 igual(lerAtalho('Z', 'p'), { comando: 'anterior', antes: '' }, 'ZP')
 igual(lerAtalho('X', 'h'), { comando: null, antes: 'H' }, 'letra errada recomeça')

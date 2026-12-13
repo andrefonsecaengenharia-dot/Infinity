@@ -274,7 +274,7 @@ export function trocarCronograma(anterior, projetoNovo) {
   const mesmaFonte = Boolean(anterior) && !chavesPeloNome(projetoNovo) && (anterior.projeto.fonte ?? 'xml') === projetoNovo.fonte
   const ajustes = mesmaFonte ? Object.fromEntries(Object.entries(anterior.ajustes ?? {}).filter(([uid]) => existe.has(uid))) : {}
   const pecas = mesmaFonte ? Object.fromEntries(Object.entries(anterior.pecas ?? {}).map(([g, uids]) => [g, uids.filter((u) => existe.has(u))])) : {}
-  return { ajustes, pecas, linhaDeBase: linhaDeBaseDoArquivo(projetoNovo) ?? anterior?.linhaDeBase ?? null }
+  return { ajustes, pecas, linhaDeBase: linhaDeBaseDoArquivo(projetoNovo) ?? anterior?.linhaDeBase ?? null, ...(anterior?.historico && { historico: anterior.historico }) }
 }
 
 export const tarefasNaData = (projeto, data) => projeto.tarefas.filter((t) => !t.resumo && t.inicio && t.fim && t.inicio <= data && t.fim >= data)

@@ -8,6 +8,7 @@ import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
+import { NOME_ACAO, planejarMudanca, textoDoResumo } from './grupoIntegracao.js'
 import { agendarTarefa, apagarTarefa, criarTarefa, cronogramaVazio, editarTarefa, validarTarefa } from './cronogramaEdicao.js'
 import { adivinharDisciplina, DISCIPLINAS, juntarModelos, prefixoDo } from './federacao.js'
 import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, validarProducao, valorDaMedicao } from './mdo.js'
@@ -817,7 +818,7 @@ export async function carregarProjectExemplo() {
 export function obterProject() {
   const erro = exigirCronograma()
   if (erro) return falha(erro)
-  return ok(cronogramas[obraAtualId] ? copia(cronogramas[obraAtualId]) : null)
+  return ok(cronogramas[obraAtualId] ? { ...copia(cronogramas[obraAtualId]), podeDesfazer: Boolean(desfazeres[obraAtualId]?.length) } : null)
 }
 
 // ajuste = { pavimentoId, tipos } ou null para voltar à ligação automática.
@@ -1103,11 +1104,20 @@ async function pctPelasMarcas(obra, guids, r) {
   const alvo = new Set(modelo.elementos.filter((e) => guids.includes(e.guid)).map((e) => e.id))
   const uids = ligacoes.filter((l) => l.pecas.some((id) => alvo.has(id))).map((l) => l.uid)
   if (!uids.length) return r
+  const projeto = comPctDasMarcas(obra, c.projeto, modelo, ligacoes, uids)
+  if (projeto === c.projeto) return r
+  c.projeto = projeto
+  const s = await salvo('cronograma', true, obra)
+  return s.erro ? { data: r.data, erro: `A marcação foi salva, mas o % do cronograma não: ${s.erro}` } : r
+}
+
+// O cronograma com o % dessas tarefas refeito pelas peças marcadas (o mesmo objeto, se nada muda).
+function comPctDasMarcas(obra, original, modelo, ligacoes, uids) {
   const fim = fimRealDasPecas(modelo.elementos, Object.values(execucaoObra[obra] ?? {}), Object.values(execucoes[obra] ?? {}))
   const o = orcamentosModelo[obra]
   const custo = o ? calcularOrcamento({ ...o, medidas: medidasDaObra(obra) }, modelo.elementos).custoPorPecaId : null
   const pcts = pctDasTarefasPelasPecas({ ligacoes, uids, feita: (id) => Boolean(fim[id]), pesoDe: (id) => custo?.[id] ?? 0 })
-  let projeto = c.projeto
+  let projeto = original
   for (const uid of Object.keys(pcts)) {
     const tarefa = projeto.tarefas.find((x) => String(x.uid) === uid && !x.resumo)
     if (!tarefa) continue
@@ -1118,10 +1128,81 @@ async function pctPelasMarcas(obra, guids, r) {
     if (tarefa.pctAntesDasMarcas == null) projeto = { ...projeto, tarefas: projeto.tarefas.map((x) => (x === tarefa ? { ...x, pctAntesDasMarcas: piso } : x)) }
     if (novo !== tarefa.pct) projeto = editarTarefa(projeto, tarefa.uid, { pct: novo })
   }
-  if (projeto === c.projeto) return r
-  c.projeto = projeto
-  const s = await salvo('cronograma', true, obra)
-  return s.erro ? { data: r.data, erro: `A marcação foi salva, mas o % do cronograma não: ${s.erro}` } : r
+  return projeto
+}
+
+// ── Grupo de integração: mudar de uma vez as peças de uma tarefa (datas, mover, desvincular, duplicar) ──
+// As regras e o resumo que a pessoa confirma saem de planejarMudanca (grupoIntegracao.js). Cada ação
+// fica no histórico do cronograma; o desfazer volta tudo o que ela mexeu, só nesta sessão (memória)
+// e só se nada mudou depois, para não apagar o que veio em seguida.
+const desfazeres = {} // obra → [{ id, antes, depois }], a última por cima
+const LIMITE_DESFAZER = 10
+const LIMITE_HISTORICO = 200
+const retrato = (obra) => { const c = cronogramas[obra]; return JSON.stringify([c.projeto, c.ajustes, c.pecas, execucaoObra[obra] ?? null]) }
+
+export async function mudarGrupo(acao) {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const obra = obraAtualId
+  const c = cronogramas[obra]
+  const modelo = modeloComPartes(obra)
+  if (!c || !modelo) return falha('Carregue o IFC e o cronograma antes.')
+  if (!Array.isArray(acao?.guids) || acao.guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
+  const marcadas = execucaoObra[obra] ?? {}
+  const feitasAgora = () => fimRealDasPecas(modelo.elementos, Object.values(execucaoObra[obra] ?? {}), Object.values(execucoes[obra] ?? {}))
+  let plano
+  try {
+    plano = planejarMudanca({ cronograma: c, elementos: modelo.elementos, ligacoes: ligarTarefas(c.projeto, modelo, c.ajustes, c.pecas), acao, execucao: marcadas, feitas: feitasAgora(), hoje: hojeISO() })
+  } catch (e) { return falha(e.message) }
+  if (plano.erro) return falha(plano.erro)
+  const antes = retrato(obra)
+  if (plano.marcas) {
+    const d = (execucaoObra[obra] ??= {})
+    for (const [guid, { inicio, fim }] of Object.entries(plano.marcas)) d[guid] = { ...d[guid], guid, inicio, fim, horaFim: fim ? d[guid]?.horaFim ?? null : null, por: usuarioAtual.nome }
+    const r = await salvo('execucao_obra', true, obra)
+    if (r.erro) return r
+  }
+  const atual = cronogramas[obra]
+  Object.assign(atual, { projeto: plano.projeto, ajustes: plano.ajustes, pecas: plano.pecas })
+  const ligacoes = ligarTarefas(atual.projeto, modelo, atual.ajustes, atual.pecas)
+  const guidDe = Object.fromEntries(modelo.elementos.map((e) => [e.id, e.guid]))
+  const feitas = feitasAgora()
+  const refazer = ligacoes.filter((l) => (plano.marcas ? l.pecas.some((id) => plano.marcas[guidDe[id]]) : plano.uids.includes(l.uid))
+    && (l.pecas.some((id) => feitas[id]) || atual.projeto.tarefas.find((x) => x.uid === l.uid)?.pctAntesDasMarcas != null)).map((l) => l.uid)
+  if (refazer.length) atual.projeto = comPctDasMarcas(obra, atual.projeto, modelo, ligacoes, refazer)
+  const id = crypto.randomUUID()
+  const { resumo } = plano
+  atual.historico = [{
+    id, em: agoraLocal(new Date()), por: usuarioAtual.nome, acao: NOME_ACAO[acao.tipo], n: resumo.n, texto: textoDoResumo(acao.tipo, resumo),
+    sucessoras: resumo.sucessoras.slice(0, 30).map(({ nome, antes: a, depois: b }) => ({ nome, antes: a, depois: b })), desfeito: null,
+  }, ...(atual.historico ?? [])].slice(0, LIMITE_HISTORICO)
+  const depois = retrato(obra)
+  const r = await salvo('cronograma', true, obra)
+  if (r.erro) return plano.marcas ? falha(`As datas reais foram salvas, mas o cronograma não: ${r.erro}`) : r
+  desfazeres[obra] = [...(desfazeres[obra] ?? []), { id, antes, depois }].slice(-LIMITE_DESFAZER)
+  return ok({ destaque: plano.destaque, resumo })
+}
+
+export async function desfazerGrupo() {
+  const erro = exigirCronograma()
+  if (erro) return falha(erro)
+  const obra = obraAtualId
+  const ultima = desfazeres[obra]?.at(-1)
+  if (!ultima || !cronogramas[obra]) return falha('Não há mudança em massa para desfazer.')
+  if (retrato(obra) !== ultima.depois) { delete desfazeres[obra]; return falha('O cronograma ou as marcações mudaram depois dessa ação. Para não apagar a mudança mais nova, o desfazer não foi feito.') }
+  const [projeto, ajustes, pecas, marcas] = JSON.parse(ultima.antes)
+  if (JSON.stringify(marcas) !== JSON.stringify(execucaoObra[obra] ?? null)) {
+    if (marcas) execucaoObra[obra] = marcas
+    else delete execucaoObra[obra]
+    const r = await salvo('execucao_obra', true, obra)
+    if (r.erro) return r
+  }
+  const c = cronogramas[obra]
+  Object.assign(c, { projeto, ajustes, pecas, historico: (c.historico ?? []).map((h) => (h.id === ultima.id ? { ...h, desfeito: { em: agoraLocal(new Date()), por: usuarioAtual.nome } } : h)) })
+  const r = await salvo('cronograma', true, obra)
+  if (r.erro) return r
+  desfazeres[obra].pop()
+  return ok(true)
 }
 
 // ── Qualidade do concreto na peça ──

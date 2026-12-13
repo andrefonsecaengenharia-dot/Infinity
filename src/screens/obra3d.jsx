@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  mudarGrupo, desfazerGrupo, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
@@ -14,13 +14,15 @@ import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, par
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
 import { caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
-import { guidDaPeca } from '../lib/divisaoPecas.js'
+import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
 import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../components/medicaoPeca.jsx'
+import { GrupoDeIntegracao, HistoricoDoGrupo } from '../components/grupoIntegracao.jsx'
+import { trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
@@ -107,6 +109,9 @@ export function Obra3D({ goto }) {
       recarregar()
       return { erro: null }
     },
+    // Mudança em massa no grupo de integração e o desfazer dela (a ação inteira de uma vez).
+    mudarGrupo: async (acao) => { const r = await mudarGrupo(acao); if (!r.erro) avisar(`✓ ${r.data.resumo.n} ${r.data.resumo.n === 1 ? 'elemento atualizado' : 'elementos atualizados'} no cronograma · Ctrl+Z desfaz`); recarregar(); return r },
+    desfazerGrupo: async () => { const r = await desfazerGrupo(); avisar(r.erro ?? '✓ Mudança em massa desfeita'); recarregar() },
     comecar: () => ler(comecarCronogramaNoApp(), () => avisar('Cronograma novo começado: toque numa peça para criar a primeira tarefa')),
     // Devolve o resultado para a janela saber se deu certo (e não limpar o que foi digitado).
     salvarTarefa: async (uid, dados, opcoes) => { const r = await salvarTarefa(uid, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(uid ? 'Tarefa salva' : 'Tarefa criada'); recarregar() } return r },
@@ -261,6 +266,12 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const comando3d = useRef(null)
   const aoMenu = useRef(null)
   const [vistaTemp, setVistaTemp] = useState(VISTA_LIMPA) // ocultar/isolar temporário do Revit
+  // Grupo de integração (pedido do dono, 12/12): desmarcados da tarefa `uid`, a ação aberta e se o 3D mostra o grupo.
+  const [foraDoGrupo, setForaDoGrupo] = useState({ uid: null, guids: new Set() })
+  const [acaoGrupo, setAcaoGrupo] = useState(null)
+  const [corGrupo, setCorGrupo] = useState(true)
+  const [piscando, setPiscando] = useState(null) // uid da tarefa que acabou de mudar
+  const aoDuplo = useRef(null)
   const [menu, setMenu] = useState(null) // menu do botão direito: { x, y }
   const [modoAndar, setModoAndar] = useState('so') // 'so' = só o andar; 'ate' = até o andar (corte)
   const [tocando, setTocando] = useState(false) // simulação 4D tocando (aba Simulação)
@@ -489,6 +500,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (caminhando) return
     const aoTeclar = (e) => {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.ctrlKey || e.metaKey || e.altKey) return
+      if (document.querySelector('.folha')) return // com uma janela aberta, o teclado é dela
       if (e.key === 'Escape') { setMenu(null); setSel(null); setSelecionados(new Set()); setModoSel((m) => (m === 'mouse' ? false : m)); return }
       const { comando, antes } = lerAtalho(letra.current, e.key) // ZF, HH, HI… como no Revit
       letra.current = antes
@@ -520,6 +532,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         corSelecao: COR_ESCOLHIDA,
         conteudoDaTela: '.o3d-painel, .gat, .o3d-selecao, .o3d-camadas, .o3d-menu',
         aoSelecionar: (id, info, mods) => aoTocar.current?.(id, info, mods),
+        aoDuplo: (id, info) => aoDuplo.current?.(id, info),
         aoMenu: (id, info, onde) => aoMenu.current?.(id, info, onde),
       }))
       .then((v) => { if (!vivo) return v.destruir(); vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
@@ -573,6 +586,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (DE_NAVEGAR.includes(comando)) return viz.current?.navegar(comando)
     if (comando === 'restaurar') return setVistaTemp(VISTA_LIMPA)
     if (!escolhidas.length) return carga.avisar('Selecione uma peça no 3D primeiro.')
+    if (comando.startsWith('grupo')) return abrirGrupo(escolhidas[0], { grupoDatas: 'datas', grupoMover: 'mover' }[comando] ?? null)
     const tipos = new Set(escolhidas.map(tipoDaPeca))
     const doTipo = data.modelo.elementos.filter((e) => tipos.has(e.tipo ?? '')).map((e) => e.id)
     if (comando === 'iguais') {
@@ -586,8 +600,51 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     setVistaTemp((v) => ocultar(v, comando === 'ocultarTipo' ? [...escolhidas, ...doTipo] : escolhidas))
     escolher([])
   }
+  function abrirGrupo(id, acao = null) {
+    if (!projeto) return carga.avisar('Carregue o cronograma primeiro.')
+    if (!porId[id]?.guid || !tarefasDaPeca(ligacoes, id).length) return carga.avisar('Este elemento ainda não está integrado a nenhuma tarefa.')
+    escolher([id]); setTarefaFixa(null); setItemFixo(null)
+    setForaDoGrupo({ uid: null, guids: new Set() }); setCorGrupo(true); setAcaoGrupo(acao)
+    setAba('cronograma'); setPainel(true); setTocando(false); setMarcando(null)
+    setTimeout(() => document.getElementById('grupo-integracao')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
+  async function aplicarNoGrupo(acao) {
+    const r = await carga.mudarGrupo(acao)
+    if (r.erro) return r
+    setAcaoGrupo(null); setForaDoGrupo({ uid: null, guids: new Set() })
+    setUidAtiv(r.data.destaque); setPiscando(r.data.destaque)
+    return r
+  }
+  useEffect(() => { // a linha da tarefa que mudou pisca por 2 segundos
+    if (!piscando) return undefined
+    const fim = setTimeout(() => setPiscando(null), 2000)
+    return () => clearTimeout(fim)
+  }, [piscando])
+  const podeDesfazer = Boolean(data.cronograma?.podeDesfazer)
+  const desfazerRef = useRef(null)
+  useEffect(() => { desfazerRef.current = podeDesfazer ? carga.desfazerGrupo : null })
+  useEffect(() => {
+    const aoTeclar = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || document.querySelector('.folha') || !desfazerRef.current) return
+      e.preventDefault()
+      const desfazer = desfazerRef.current
+      desfazerRef.current = null // segurar a tecla não desfaz duas
+      desfazer()
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+  }, [])
   useEffect(() => {
     comando3d.current = comandar
+    // Dois cliques: o grupo todo. No Cronograma ele já está no painel (remarca todos); nas outras abas vira seleção no 3D.
+    aoDuplo.current = (id3d) => {
+      if (tarefaFixa || itemFixo || modoSel === true || !projeto) return
+      const id = sel && idNoDesenho(sel.id) === idNoDesenho(id3d) ? sel.id : viz.current?.partes[id3d]?.[0] ?? id3d
+      const grupo = [id, ...companheirasDaPeca(ligacoes, id)].filter((x) => porId[x]?.guid)
+      if (!tarefasDaPeca(ligacoes, id).length) return carga.avisar('Este elemento ainda não está integrado a nenhuma tarefa.')
+      if (aba === 'cronograma') return abrirGrupo(id)
+      escolher(grupo)
+    }
     aoMenu.current = (id3d, info, onde) => { // no Revit, o botão direito numa peça fora da seleção a seleciona
       const ids = id3d ? viz.current?.partes[id3d] ?? [id3d] : []
       if (modoSel !== true && !tarefaFixa && !itemFixo && ids.length && !ids.some((i) => escolhidas.includes(i))) { escolher([]); setSel({ id: ids[0], info }) }
@@ -603,6 +660,13 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       if ((mods?.somar || mods?.tirar) && modoSel !== true && !tarefaFixa && !itemFixo) {
         if (!id3d) return
         const ids = partes[id3d] ?? [id3d]
+        const doGrupo = grupo ? ids.filter((i) => grupo.ids.has(i)).map((i) => porId[i].guid) : []
+        if (doGrupo.length) { // com o grupo aberto, Ctrl + clique marca e desmarca dentro dele
+          const n = new Set(grupo.fora)
+          const marcar = mods.somar && doGrupo.every((g) => n.has(g))
+          for (const g of doGrupo) if (marcar) n.delete(g); else n.add(g)
+          return setForaDoGrupo({ uid: grupo.uid, guids: n })
+        }
         if (!porId[ids[0]]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) não entra no 4D/5D.`)
         return escolher(novaSelecao(escolhidas, ids, mods))
       }
@@ -619,7 +683,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       }
       const id = id3d ? parteDoToque(id3d, sel?.id, partes) : id3d // tocar de novo na peça dividida passa para a outra parte
       setSel(id ? { id, info } : null)
-      setUidAtiv(null); setTocandoAtiv(false); setVerTodas(false)
+      setUidAtiv(null); setTocandoAtiv(false); setVerTodas(false); setCorGrupo(true); setAcaoGrupo(null)
       if (id && !tarefaFixa && !itemFixo) { setPainel(true); if (aba === 'ifc') setAba('acompanhamento') }
       if (itemFixo && id) {
         if (!porId[id]?.guid) return carga.avisar('Esta peça não entra no orçamento (o tipo dela ainda não é reconhecido).')
@@ -640,6 +704,15 @@ function Painel3D({ data, goto, carga, nomeObra }) {
 const naCrono = aba === 'cronograma' && Boolean(projeto)
   const uidDaPeca = naCrono && sel ? tarefasDaPeca(ligacoes, sel.id)[0] ?? null : null
   const uidAtivo = naCrono ? uidAtiv ?? uidDaPeca : null
+  // O grupo da peça tocada: a tarefa (a da aba escolhida), as peças dela e as desmarcadas.
+  const grupo = useMemo(() => {
+    const uids = naCrono && sel && !modoSel && !tarefaFixa && porId[sel.id]?.guid ? tarefasDaPeca(ligacoes, sel.id) : []
+    if (!uids.length) return null
+    const uid = uids.includes(uidAtiv) ? uidAtiv : uids[0]
+    const ids = new Set(ligacoes.find((l) => l.uid === uid).pecas.filter((id) => porId[id]?.guid))
+    return { uid, uids, ids, fora: foraDoGrupo.uid === uid ? foraDoGrupo.guids : new Set() }
+  }, [naCrono, sel, modoSel, tarefaFixa, uidAtiv, foraDoGrupo, ligacoes, porId])
+  const grupoNo3D = grupo && corGrupo && !tocandoAtiv && !(etapaVista?.size > 1) ? grupo : null
   const todasAtiv = verTodas || uidDaPeca == null // sem peça tocada (ou peça sem tarefa): o cronograma inteiro
   const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: projetoMarcado.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projetoMarcado])
   const diaAtiv = ganttAtiv ? (dataAtiv && dataAtiv >= ganttAtiv.inicio && dataAtiv <= ganttAtiv.fim ? dataAtiv : hoje < ganttAtiv.inicio ? ganttAtiv.inicio : hoje > ganttAtiv.fim ? ganttAtiv.fim : hoje) : null
@@ -669,7 +742,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       // ligando a uma tarefa, as dela em branco (as escolhidas) e as de outra tarefa em laranja.
       : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : ligadas.has(id) ? COR_INTEGRADA : etapaVista && !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
       : juntas.has(id) ? COR_JUNTAS
-      : etapaVista ? (ligadas.has(id) ? COR_INTEGRADA : !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
+      : grupoNo3D ? (!grupoNo3D.ids.has(id) ? { cor: '#55625B', opacidade: 0.12 } : grupoNo3D.fora.has(porId[id].guid) ? COR_DESMARCADA : COR_JUNTAS)
+      : etapaVista && !(naCrono && etapaVista.size === 1) ? (ligadas.has(id) ? COR_INTEGRADA : !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
       : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       // mais de um caminhão (magenta) ganha da cor de concreto (pedido do dono, 10/12)
@@ -708,7 +782,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
@@ -748,7 +822,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     setSelecionados(new Set(ids))
     setModoSel(true)
   }
-  useEffect(() => { viz.current?.selecionar(sel?.id ?? null) }, [sel, estado])
+  const selDesmarcada = Boolean(grupoNo3D?.fora.has(porId[sel?.id]?.guid)) // desmarcada mostra a cor dela, não o branco
+  useEffect(() => { viz.current?.selecionar(selDesmarcada ? null : sel?.id ?? null) }, [sel, estado, selDesmarcada])
   // Gira em volta do que está selecionado, como no Revit.
   useEffect(() => { viz.current?.definirPivo(escolhidas) }, [sel, selecionados, modoSel, estado, data])
   useEffect(() => {
@@ -779,6 +854,16 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     if (tarefaFixa || itemFixo || modoSel === true) faixaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [tarefaFixa, itemFixo, modoSel])
 
+  const itensDoGrupo = useMemo(() => (grupo ? [...grupo.ids].map((id) => {
+    const e = porId[id], m = comMedidas(e, medidasApp)
+    return {
+      id, guid: e.guid, nome: e.nome || 'Sem nome no IFC', categoria: TIPOS[e.tipo]?.nome ?? e.tipo, pavimento: nomePav[e.pavimentoId] ?? 'Sem pavimento',
+      trecho: trechoDaPeca(data.modelo.parametros?.[e.parte?.idInteiro ?? id], data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros),
+      qtd: m.volume != null ? `${numero(m.volume, 3)} m³` : m.area != null ? `${numero(m.area, 2)} m²` : m.comprimento != null ? `${numero(m.comprimento, 2)} m` : '—', volume: m.volume ?? 0,
+    }
+  }).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })) : []), [grupo?.uid, data, porId])
+  const volumeDoGrupo = itensDoGrupo.reduce((s, x) => s + x.volume, 0)
+  const totalDoGrupo = volumeDoGrupo ? `${numero(volumeDoGrupo, 3)} m³` : ''
   const elemento = sel ? porId[sel.id] : null
   const pecaSel = sel ? pecas[sel.id] : null
   const uidSel = sel && projeto ? tarefasDaPeca(ligacoes, sel.id)[0] : null
@@ -889,12 +974,19 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         {Object.entries(ABAS).filter(([id]) => !['integracao', 'simulacao', 'execucao'].includes(id) || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
       </nav>
 
+      {grupo && (
+        <GrupoDeIntegracao key={grupo.uid} uid={grupo.uid} tarefas={grupo.uids.map((u) => projetoMarcado.tarefas.find((t) => t.uid === u))} trocarTarefa={(u) => { setUidAtiv(u); setCorGrupo(true); setAcaoGrupo(null) }}
+          piscando={piscando === grupo.uid} itens={itensDoGrupo} total={totalDoGrupo} fora={grupo.fora} mudarFora={(guids) => { setForaDoGrupo({ uid: grupo.uid, guids }); setCorGrupo(true) }}
+          acao={acaoGrupo} abrirAcao={setAcaoGrupo} aplicar={aplicarNoGrupo} destacado={Boolean(grupoNo3D)} destacar={() => { setTocandoAtiv(false); setCorGrupo(true) }} fechar={() => { setSel(null); setAcaoGrupo(null) }}
+          contexto={{ cronograma: data.cronograma, elementos: data.modelo.elementos, ligacoes, execucao: execPorGuid, feitas: fimReal, hoje, versao: JSON.stringify(data.cronograma.historico?.[0] ?? null) }} />
+      )}
+      {naCrono && <HistoricoDoGrupo historico={data.cronograma.historico} podeDesfazer={podeDesfazer} desfazer={carga.desfazerGrupo} />}
       {ganttAtiv && (
         <GanttDaAtividade g={ganttAtiv} dia={diaAtiv} uid={uidAtivo} tocando={tocandoAtiv}
-          tocar={() => { if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setPinturaCrono('plano'); setTocandoAtiv(!tocandoAtiv) }}
+          tocar={() => { setCorGrupo(false); if (diaAtiv >= ganttAtiv.fim) setDataAtiv(ganttAtiv.inicio); setPinturaCrono('plano'); setTocandoAtiv(!tocandoAtiv) }}
           parar={() => { setTocandoAtiv(false); setDataAtiv(ganttAtiv.inicio) }}
-          mudarDia={(d) => { setTocandoAtiv(false); setPinturaCrono('plano'); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)}
-          pintura={pinturaCrono} mudarPintura={(p) => { setTocandoAtiv(false); setPinturaCrono(p) }}
+          piscando={piscando} mudarDia={(d) => { setCorGrupo(false); setTocandoAtiv(false); setPinturaCrono('plano'); setDataAtiv(d) }} escolher={(u) => setUidAtiv(u)}
+          pintura={pinturaCrono} mudarPintura={(p) => { setCorGrupo(false); setTocandoAtiv(false); setPinturaCrono(p) }}
           todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)}
           andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execCron?.obra ?? null} critico={critico} />
       )}
@@ -1521,6 +1613,8 @@ const COR_SELECIONADA = '#00D1FF'
 const COR_ESCOLHIDA = '#FFFFFF' // peça tocada ou selecionada no 3D (pedido do dono, 11/12)
 const COR_INTEGRADA = { cor: '#FF9500', opacidade: 1 } // Integração: peça já ligada ao cronograma
 const COR_JUNTAS = { cor: COR_SELECIONADA, opacidade: 1 } // Integração: as outras peças da mesma etapa da tocada
+const numero = (x, casas) => x.toLocaleString('pt-BR', { maximumFractionDigits: casas })
+const COR_DESMARCADA = { cor: '#FFD60A', opacidade: 1 } // grupo de integração: elemento desmarcado na lista
 const COR_NAO_INTEGRADA = { cor: CORES_4D.atrasada, opacidade: 1 } // Integração: peça sem tarefa
 
 // Menu do botão direito no 3D, com os atalhos do Revit ao lado.
@@ -1543,6 +1637,9 @@ function MenuDo3D({ menu, temSelecao, alterada, comandar, propriedades }) {
       {item('Ajustar à tela', 'ZF', () => comandar('tudo'), true)}
       {item('Zoom na seleção', 'ZS', () => comandar('selecao'), temSelecao)}
       {item('Vista anterior', 'ZP', () => comandar('anterior'), true)}
+      {item('Ver elementos integrados juntos', 'G', () => comandar('grupo'), temSelecao)}
+      {item('Alterar data do grupo', '', () => comandar('grupoDatas'), temSelecao)}
+      {item('Mover grupo para outra tarefa', '', () => comandar('grupoMover'), temSelecao)}
       {item('Propriedades', '', propriedades, Boolean(propriedades))}
     </div>
   )
@@ -4202,7 +4299,7 @@ function AbaExecucao({ obra, pecas }) {
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
 // A barra de cada tarefa mostra a evolução: a parte executada (o "% feito" do cronograma, que sobe
 // quando as peças são marcadas como concluídas) em verde e o que falta em vermelho.
-function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, obra, critico = null }) {
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, obra, critico = null, piscando = null }) {
   const verCritico = pintura === 'critico' && critico
   const nCriticas = verCritico ? g.linhas.filter((x) => critico.criticas.has(x.uid)).length : 0
   const pct = (x) => `${Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
@@ -4250,7 +4347,7 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
           const feito = Math.min(100, Math.max(0, x.pct))
           const andando = Math.min(100 - feito, andamentoDe[x.uid] ?? 0)
           return (
-            <button key={x.uid} className={`gat-linha${verCritico ? (critico.criticas.has(x.uid) ? ' gat-critica' : ' gat-fora') : ''}`} aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
+            <button key={x.uid} className={`gat-linha${verCritico ? (critico.criticas.has(x.uid) ? ' gat-critica' : ' gat-fora') : ''}${x.uid === piscando ? ' gat-pisca' : ''}`} aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
               <span className="gat-nome">{verCritico && critico.criticas.has(x.uid) && <i className="gat-tag-critica">crítica</i>}{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo}</small></span>
               <span className="gat-faixa">
                 <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_4D.atrasada }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>

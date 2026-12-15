@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { cronogramaParaXml, diasUteis, htmlCronogramaGantt } from '../src/lib/relatorioCronograma.js'
 import { lerProjectXml } from '../src/lib/project.js'
 import { agendarTarefa, cronogramaVazio } from '../src/lib/cronogramaEdicao.js'
-import { ETAPAS, etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../src/lib/etapasObra.js'
+import { alternarEtapa, ETAPAS, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDaEtapaNoAndar, pecasDosTiposNoAndar } from '../src/lib/etapasObra.js'
 import { lerIfc } from '../src/lib/ifc.js'
 
 let ok = 0
@@ -44,7 +44,18 @@ const terreo = modelo.pavimentos.find((p2) => p2.nome === 'Térreo').id
 const est = pecasDaEtapaNoAndar(modelo.elementos, terreo, 'estrutura')
 conferir('estrutura do térreo: pilares, vigas, lajes e escadas só do térreo', [est.length > 0, est.every((e) => ['pilar', 'viga', 'laje', 'escada'].includes(e.tipo) && e.pavimentoId === terreo)], [true, true])
 conferir('etapas do andar só com as que têm peças', etapasDoAndar(modelo.elementos, terreo).every((e) => e.pecas > 0 && ETAPAS[e.id]), true)
-conferir('nome da tarefa da etapa', [nomeDaEtapa('alvenaria', '2º Pavimento'), nomeDaEtapa('estrutura', null)], ['Alvenaria · 2º Pavimento', 'Estrutura'])
+// Várias etapas de uma vez
+const pecaDe = (tipo, n) => ({ id: `#${n}`, guid: `g${n}`, tipo, pavimentoId: 'a' })
+const andarA = [pecaDe('pilar', 1), pecaDe('pilar', 2), pecaDe('viga', 3), pecaDe('laje', 4), pecaDe('parede', 5), { ...pecaDe('laje', 6), pavimentoId: 'b' }]
+const etA = etapasDoAndar(andarA, 'a')
+const et = (id) => etA.find((e) => e.id === id)
+const marcar = (...ids) => ids.reduce((t, id) => alternarEtapa(et(id), t), [])
+const nomeA = (tipos) => nomeDasEtapas(etA, tipos, 'A')
+conferir('pilares e lajes juntos: só as peças delas no andar', pecasDosTiposNoAndar(andarA, 'a', marcar('pilares', 'lajes')).map((e) => e.guid), ['g1', 'g2', 'g4'])
+conferir('estrutura marca pilares, vigas e lajes; tirar as vigas deixa pilares e lajes', [['pilares', 'vigas', 'lajes'].every((id) => etapaMarcada(et(id), marcar('estrutura'))), etapaMarcada(et('estrutura'), marcar('estrutura', 'vigas')), marcar('estrutura', 'vigas')], [true, false, ['pilar', 'laje']])
+conferir('nada marcado, nenhuma peça', pecasDosTiposNoAndar(andarA, 'a', []), [])
+conferir('nome da tarefa das etapas', [nomeA(marcar('pilares', 'lajes')), nomeA(marcar('estrutura')), nomeA(marcar('pilares', 'lajes', 'alvenaria')), nomeA(marcar('todas')), nomeDasEtapas(etA, ['parede'], null)],
+  ['Pilares e Lajes · A', 'Estrutura · A', 'Pilares, Lajes e Alvenaria · A', 'Todas as peças do andar · A', 'Alvenaria'])
 const todasT = pecasDaEtapaNoAndar(modelo.elementos, terreo, 'todas')
 conferir('todas: o andar inteiro, de todos os tipos, só do andar', [todasT.length, todasT.every((e) => e.pavimentoId === terreo)], [modelo.elementos.filter((e) => e.guid && e.pavimentoId === terreo).length, true])
 conferir('todas soma as outras etapas do andar', todasT.length >= est.length && etapasDoAndar(modelo.elementos, terreo).some((e) => e.id === 'todas'), true)

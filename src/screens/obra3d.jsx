@@ -26,7 +26,7 @@ import { trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
-import { etapasDoAndar, nomeDaEtapa, pecasDaEtapaNoAndar } from '../lib/etapasObra.js'
+import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
 import { cronogramaParaXml, htmlCronogramaGantt } from '../lib/relatorioCronograma.js'
 import { registrosPorPeca, servicoDoRegistro, situacaoDosServicos, situacaoMdo, totalMedido } from '../lib/mdo.js'
 import { htmlControleTecnologico } from '../lib/relatorioControleTecnologico.js'
@@ -1468,7 +1468,7 @@ function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
 }
 
 // Ligar ao cronograma numa forma só (pedido do dono, 10/12: eram duas caixas, "Ligar esta peça" e "Etapa no andar").
-// 1 quais peças (esta peça, as iguais do andar, uma etapa do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
+// 1 quais peças (esta peça, as iguais do andar, uma ou várias etapas do andar ou escolher no 3D uma a uma) → 2 a tarefa (que já
 // existe ou nova, com datas) → um botão. "Desligar" tira do cronograma as peças escolhidas que já estão ligadas.
 function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andarDaBarra, nomePav, modelo, projeto, ligacoes, nomeTarefa, hoje, carga, escolherPecas, mostrarEtapa, limparSelecao }) {
   const andar = elemento?.pavimentoId || andarDaBarra || selecao[0]?.pavimentoId // a barra sem andar vem ''
@@ -1481,7 +1481,7 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
   const nSel = selecao.length
   const temSel = nSel > 0, temPeca = !!elemento
   useEffect(() => { setQuais((q) => (temSel ? 'selecionadas' : q === 'selecionadas' ? (temPeca ? 'peca' : 'etapa') : q)) }, [temSel, temPeca])
-  const [etapa, setEtapa] = useState((etapas.find((x) => x.id !== 'todas') ?? etapas[0])?.id ?? '')
+  const [tiposMarcados, setTiposMarcados] = useState([]) // várias etapas de uma vez (pedido do dono, 15/12)
   const [modo, setModo] = useState(tarefas.length ? 'existente' : 'nova')
   const [uids, setUids] = useState([]) // várias tarefas de uma vez (pedido do dono, 10/12)
   const [filtro, setFiltro] = useState('')
@@ -1490,7 +1490,7 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const [confirmarDesligar, setConfirmarDesligar] = useState(false)
-  const alvo = quais === 'selecionadas' ? selecao : quais === 'peca' ? (elemento ? [elemento] : []) : quais === 'iguais' ? iguais : quais === 'etapa' ? pecasDaEtapaNoAndar(modelo.elementos, andar, etapa) : []
+  const alvo = quais === 'selecionadas' ? selecao : quais === 'peca' ? (elemento ? [elemento] : []) : quais === 'iguais' ? iguais : quais === 'etapa' ? pecasDosTiposNoAndar(modelo.elementos, andar, tiposMarcados) : []
   const idsAlvo = alvo.map((e) => e.id).join(',')
   useEffect(() => { // as peças escolhidas acendem no 3D: laranja ligada, vermelho ainda não
     mostrarEtapa(idsAlvo ? new Set(idsAlvo.split(',')) : null)
@@ -1498,7 +1498,7 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
   }, [idsAlvo, mostrarEtapa])
   if (!elemento && !andar && !nSel) return <p className="sub" style={{ marginTop: 14 }}>Para ligar ao cronograma, toque numa peça no 3D, selecione várias (arraste com o botão esquerdo ou Ctrl + clique) ou escolha o <b>Andar</b> em cima do 3D.</p>
   const integradas = alvo.filter((e) => tarefasDaPeca(ligacoes, e.id).length > 0)
-  const nomeNovo = quais === 'etapa' ? nomeDaEtapa(etapa, nomeAndar) : quais === 'selecionadas' ? `Peças selecionadas · ${nomeAndar}` : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
+  const nomeNovo = quais === 'etapa' ? nomeDasEtapas(etapas, tiposMarcados, nomeAndar) : quais === 'selecionadas' ? `Peças selecionadas · ${nomeAndar}` : `${TIPOS[elemento?.tipo]?.nome ?? 'Serviço'} · ${nomeAndar}`
   const visiveis = filtro.trim() ? tarefas.filter((x) => semAcento(nomeTarefa[x.uid] ?? x.nome).includes(semAcento(filtro)) || uids.includes(x.uid)) : tarefas
   const jaEmTodas = new Set(alvo.length ? tarefasDaPeca(ligacoes, alvo[0].id).filter((u) => alvo.every((e) => tarefasDaPeca(ligacoes, e.id).includes(u))) : [])
   const nomes = uids.map((u) => nomeTarefa[u] ?? u).join(', ')
@@ -1507,7 +1507,7 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
     if (modo === 'existente' && !uids.length) return setErro('Marque pelo menos uma tarefa do cronograma.')
     if (modo === 'existente' && quais === 'escolher' && uids.length > 1) return setErro('Para escolher as peças no 3D, marque uma tarefa só.')
     if (modo === 'nova') { const e = validarExecucaoPeca({ inicio, fim }); if (e) return setErro(e === 'Escolha a data de início.' ? e : 'O término não pode ser antes do início.') }
-    if (quais !== 'escolher' && !alvo.length) return setErro('Nenhuma peça para ligar.')
+    if (quais !== 'escolher' && !alvo.length) return setErro(quais === 'etapa' ? 'Marque pelo menos uma etapa do andar.' : 'Nenhuma peça para ligar.')
     setSalvando(true)
     if (modo === 'existente') {
       if (quais === 'escolher') escolherPecas(uids[0])
@@ -1541,13 +1541,13 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
       {opc('selecionadas', `As ${nSel} ${nSel === 1 ? 'peça selecionada' : 'peças selecionadas'} no 3D`, nSel > 0)}
       {opc('peca', 'Só esta peça', !!elemento)}
       {opc('iguais', `As ${iguais.length} peças iguais do ${nomeAndar}`, iguais.length > 1)}
-      {opc('etapa', `Uma etapa do ${nomeAndar}`, etapas.length > 0)}
+      {opc('etapa', `Etapas do ${nomeAndar} (marque uma ou várias)`, etapas.length > 0)}
       {quais === 'etapa' && (
-        <label className="gv-campo" style={{ marginLeft: 26 }}>Etapa
-          <select value={etapa} onChange={(e) => setEtapa(e.target.value)}>
-            {[...etapas].sort((a, b) => (b.id === 'todas') - (a.id === 'todas')).map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</option>)}
-          </select>
-        </label>
+        <div role="group" aria-label="Etapas do andar" style={{ marginLeft: 26 }}>
+          {[...etapas].sort((a, b) => (b.id === 'todas') - (a.id === 'todas')).map((x) => (
+            <label key={x.id} className="marcar-linha"><input type="checkbox" checked={etapaMarcada(x, tiposMarcados)} onChange={() => { setTiposMarcados(alternarEtapa(x, tiposMarcados)); setConfirmarDesligar(false); setErro(null) }} />{x.nome} <small>({x.pecas} {x.pecas === 1 ? 'peça' : 'peças'})</small></label>
+          ))}
+        </div>
       )}
       {opc('escolher', 'Escolher no 3D, uma a uma (depois de escolher a tarefa)')}
       {quais !== 'escolher' && <p className="sub" style={{ margin: '4px 0 0' }}>{alvo.length} {alvo.length === 1 ? 'peça' : 'peças'} · no 3D, laranja já ligada ao cronograma, vermelho ainda não ({integradas.length} {integradas.length === 1 ? 'ligada' : 'ligadas'}).</p>}
@@ -1571,7 +1571,7 @@ function LigarAoCronograma({ mudarDeTarefa, elemento, selecao = [], andar: andar
         </>
       ) : (
         <>
-          <p className="sub" style={{ margin: '8px 0 0' }}>Tarefa <b>{nomeNovo}</b> no grupo <b>{nomeAndar}</b> (se já existir, as datas mudam).</p>
+          <p className="sub" style={{ margin: '8px 0 0' }}>Tarefa <b>{quais === 'etapa' && !alvo.length ? '(marque as etapas acima)' : nomeNovo}</b> no grupo <b>{nomeAndar}</b> (se já existir, as datas mudam).</p>
           <div className="o3d-datas">
             <label className="gv-campo">Início<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
             <label className="gv-campo">Término<input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} /></label>

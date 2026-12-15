@@ -15,7 +15,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
@@ -1345,6 +1345,21 @@ export function usarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3, hora = n
   if (!conc.pecas.includes(guid)) conc.pecas = [...conc.pecas, guid]
   const etapa = lista.find((e) => ehEtapaDoPlano(e) && e.concretagemId === conc.id)
   if (etapa && !lista.some((e) => ehEtapaDoPlano(e) && e.pecas.includes(guid))) etapa.pecas = [...etapa.pecas, guid]
+  return salvo('concretagens', copia(lista))
+}
+
+// Altera o volume que o caminhão já lançou no elemento (pedido do dono, 15/12); 0 tira o elemento do caminhão.
+export function alterarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3, hora = null) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  const cam = conc?.caminhoes.find((c) => c.id === caminhaoId)
+  if (!cam) return falha('Caminhão não encontrado.')
+  const r = alterarNoElemento(cam, conc, guid, m3, hora)
+  if (r.erro) return falha(r.erro)
+  conc.caminhoes = conc.caminhoes.map((c) => (c.id === caminhaoId ? { ...r.caminhao, por: usuarioAtual.nome } : c))
   return salvo('concretagens', copia(lista))
 }
 

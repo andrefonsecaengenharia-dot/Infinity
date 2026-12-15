@@ -103,6 +103,33 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   conferir('lançar de novo na mesma peça troca o valor (não soma)', perdaDoCaminhao((await dados.usarCaminhaoNaPeca(so.id, cam.id, guids[1], 5)).data.find((c) => c.id === so.id).caminhoes[0], conc2), 0)
   conferir('validar uso: volume zero', validarUsoDoCaminhao(cam, conc0, guids[1], 0), 'Volume na peça: maior que 0 e até 20 m³.')
 }
+// Alterar o volume lançado no elemento, também com o caminhão concluído (pedido do dono, 15/12).
+{
+  const ult = (r) => r.data.filter((c) => c.pecas && !c.plano).at(-1)
+  const a = ult(await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [guids[0], guids[1]] }))
+  const ler = (r) => r.data.find((c) => c.id === a.id).caminhoes[0]
+  const k = ler(await dados.salvarCaminhaoDoDia(a.id, { nf: '7070', m3: 8.5, chegada: '08:20', slump: 14, abatimentos: [14], distribuicao: [{ guid: guids[0], m3: 8.5 }] }, '08:50'))
+  const r = ler(await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], 4.9, '09:00'))
+  conferir('alterar de 8,5 para 4,9: reabre o caminhão com 3,6 de saldo e o mesmo fim da descarga', [k.descarregado, r.distribuicao, r.descarregado, r.saida, caminhoesParaLancar([{ ...a, caminhoes: [r] }]).map((x) => x.saldo)], [true, [{ guid: guids[0], m3: 4.9 }], undefined, '08:50', [3.6]])
+  conferir('alterar não passa do volume do caminhão', (await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], 9)).erro, 'O caminhão (NF 7070) só tem 8,5 m³ para este elemento.')
+  conferir('alterar recusa elemento sem lançamento, texto e negativo', [(await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[1], 1)).erro, (await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], NaN)).erro, (await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], -1)).erro], ['O caminhão (NF 7070) não tem concreto lançado neste elemento.', 'Volume no elemento: de 0 a 20 m³.', 'Volume no elemento: de 0 a 20 m³.'])
+  await dados.marcarCaminhaoDescarregado(a.id, k.id, true, '09:10')
+  const p = ler(await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], 5))
+  conferir('concluído com perda continua concluído e a perda muda', [p.descarregado, p.concluidoEm, perdaDoCaminhao(p, a)], [true, '09:10', 3.5])
+  await dados.marcarCaminhaoDescarregado(a.id, k.id, false)
+  const z = ler(await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], 8.5, '09:20'))
+  conferir('alterar até zerar conclui o caminhão', [z.descarregado, z.concluidoEm], [true, '09:20'])
+  const t = ler(await dados.alterarCaminhaoNaPeca(a.id, k.id, guids[0], 0))
+  conferir('0 tira o elemento e o caminhão volta inteiro', [t.distribuicao, caminhoesParaLancar([{ ...a, caminhoes: [t] }]).map((x) => x.saldo)], [[], [8.5]])
+  await dados.apagarConcretagemDoDia(a.id)
+  const u = ult(await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [guids[0]] }))
+  const ku = (await dados.salvarCaminhaoDoDia(u.id, { nf: '7171', m3: 8, chegada: '08:20', slump: 14, abatimentos: [14] }, '08:50')).data.find((c) => c.id === u.id).caminhoes[0]
+  const tirou = (await dados.alterarCaminhaoNaPeca(u.id, ku.id, guids[0], 0)).data.find((c) => c.id === u.id)
+  conferir('concretagem de um elemento só: tirar funciona e o caminhão não volta sozinho para ele', [caminhoesParaLancar([tirou]).map((x) => x.saldo), (await import('../src/lib/concretagem.js')).caminhoesNoElemento([tirou], guids[0])], [[8], []])
+  const volta = (await dados.usarCaminhaoNaPeca(u.id, ku.id, guids[0], 8, '15:00')).data.find((c) => c.id === u.id).caminhoes[0]
+  conferir('corrigir horas depois mantém o fim da descarga', [volta.descarregado, volta.saida], [true, '08:50'])
+  await dados.apagarConcretagemDoDia(u.id)
+}
 conferir('a mesma nota fiscal duas vezes é recusada', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', m3: 7, chegada: '08:40', slump: 10, abatimentos: [10] })).erro, 'A nota fiscal 1234 já está nesta concretagem.')
 const rr = await dados.registrarRompimento(k1.id, { idade: 28, mpa: [31, 32] })
 conferir('rompimento no caminhão da concretagem', rr.data.find((c) => c.id === c1.id).caminhoes[0].rompimentos.map((x) => [x.idade, x.mpa]), [[28, [31, 32]]])

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  mudarGrupo, desfazerGrupo, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
@@ -13,7 +13,7 @@ import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vista
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -130,6 +130,7 @@ export function Obra3D({ goto }) {
       const conc = r.data?.find((c) => c.id === concId), cam = conc?.caminhoes?.find((c) => c.id === camId)
       avisar(`✓ Lançado: a peça tem ${String(m3).replace('.', ',')} m³ deste caminhão${cam && caminhaoZerou(cam, conc) ? ` · o caminhão NF ${cam.nf} zerou e foi concluído` : ''}`); recarregar()
     } return r },
+    alterarCaminhao: async (concId, camId, guid, m3, aviso) => { const r = await alterarCaminhaoNaPeca(concId, camId, guid, m3, new Date().toTimeString().slice(0, 5)); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
     salvarCanteiro: async (c, msg) => { const r = await salvarCanteiro(c); if (r.erro) avisar(r.erro); else { avisar(msg); recarregar() } return r },
     registrarRompimento: async (id, x) => { const r = await registrarRompimento(id, x); if (r.erro) return r; avisar(`Rompimento de ${x.idade} dias registrado`); recarregar(); return r },
     // Caminhão + corpos de prova de uma vez (formulário do caminhão): grava tudo, depois um aviso só.
@@ -2845,6 +2846,50 @@ function AvisoSaldo({ saldo, nf, depois = false }) {
   return <p className="sub" role="status" style={{ margin: '6px 0 0' }}>{depois ? 'Depois deste lançamento o' : 'O'} caminhão NF {nf} fica com <b>{m3t(saldo)}</b> para lançar.</p>
 }
 
+// O que um caminhão lançou no elemento tocado, com "Alterar" (pedido do dono, 15/12): corrige os m³ ou tira o elemento.
+function LancadoNoElemento({ c, conc, guid, projeto, lancado, carga, aoAlterar }) {
+  const [m3, setM3] = useState(null) // null = só mostrando
+  const [erro, setErro] = useState(null)
+  const [salvando, setSalvando] = useState(false)
+  const cam = conc.caminhoes.find((k) => k.id === c.camId)
+  const valor = m3?.trim() ? lerNumero(m3) : null
+  const previa = valor != null ? alterarNoElemento(cam, conc, guid, valor) : null
+  const sobra = previa?.caminhao ? perdaDoCaminhao(previa.caminhao, conc) || saldoParaLancar(previa.caminhao, conc) : 0
+  const passa = previa?.caminhao ? passouDoProjeto(Math.round((lancado - c.noElemento + valor) * 1000) / 1000, projeto) : 0
+  async function salvar(novo) {
+    if (novo == null) return setErro('Digite os m³ que este caminhão lançou no elemento.')
+    setSalvando(true)
+    const r = await carga.alterarCaminhao(c.concId, c.camId, guid, novo, novo > 0 ? `✓ Caminhão NF ${c.nf}: agora ${m3t(novo)} neste elemento` : `✓ Caminhão NF ${c.nf} tirado deste elemento`)
+    setSalvando(false)
+    if (r.erro) return setErro(r.erro)
+    setErro(null); setM3(null); aoAlterar()
+  }
+  return (
+    <div>
+      <div className="o3d-cam-resumo" style={{ cursor: 'default' }}>
+        <DesenhoCaminhao resta={c.m3 > 0 && !c.descarregado ? c.saldo / c.m3 : 0} />
+        <span style={{ flex: 1, minWidth: 0 }}>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''}: <b>{m3t(c.noElemento)}</b> neste elemento<br />
+          <small className="sub">{c.descarregado ? '✓ concluído' : c.saldo > 0 ? `resta ${m3t(c.saldo)} no caminhão` : '✓ caminhão zerado'}</small></span>
+        {m3 === null && <button className="btn leve" aria-label={`Alterar o volume do caminhão NF ${c.nf} neste elemento`} onClick={() => { setErro(null); setM3(String(c.noElemento).replace('.', ',')) }}>✎ Alterar</button>}
+      </div>
+      {m3 !== null && (
+        <div className="o3d-lancar">
+          <label className="gv-campo">m³ deste caminhão neste elemento<input autoFocus inputMode="decimal" value={m3} onChange={(e) => { setM3(e.target.value); setErro(null) }} onKeyDown={(e) => { if (e.key === 'Enter' && !salvando) salvar(valor) }} /></label>
+          {previa?.caminhao && <p className="sub" role="status" style={{ margin: '6px 0 0' }}>{sobra === 0 ? 'O caminhão fica zerado.' : previa.caminhao.descarregado ? <>O caminhão continua concluído, com perda de <b>{m3t(sobra)}</b>.</> : <>{c.descarregado ? 'O caminhão reabre e fica' : 'O caminhão fica'} com <b>{m3t(sobra)}</b> para lançar em outro elemento.</>}</p>}
+          {conc.finalizada && sobra > 0 && !previa.caminhao.descarregado && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ Esta concretagem já foi finalizada: lance a sobra em outro elemento ou conclua o caminhão, para ela contar como perda.</p>}
+          {passa > 0 && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ O elemento fica {m3t(passa)} acima do projeto.</p>}
+          {(erro ?? previa?.erro) && <p className="erro-campo" role="alert">{erro ?? previa.erro}</p>}
+          <span className="gv-barra" style={{ margin: '8px 0 0' }}>
+            <button className="btn" disabled={salvando} onClick={() => salvar(valor)}>{salvando ? 'Salvando…' : 'Salvar volume'}</button>
+            <button className="link" disabled={salvando} onClick={() => salvar(0)}>Tirar deste elemento</button>
+            <button className="link" onClick={() => { setM3(null); setErro(null) }}>Cancelar</button>
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Concreto no elemento (pedido do dono, 10/12): toca o elemento, escolhe o caminhão de onde sai o concreto e digita os
 // m³; o caminhão desenhado mostra o que sai e o que resta. Vai-se lançando em vários elementos até ele zerar (alerta).
 // O mesmo elemento recebe de outro caminhão: "+ Adicionar caminhão".
@@ -2889,11 +2934,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
         </p>
       )}
       {noElemento.map((c) => (
-        <div key={c.camId} className="o3d-cam-resumo" style={{ cursor: 'default' }}>
-          <DesenhoCaminhao resta={c.m3 > 0 && !c.descarregado ? c.saldo / c.m3 : 0} />
-          <span>NF {c.nf}{c.numero ? ` (nº ${c.numero})` : ''}: <b>{m3t(c.noElemento)}</b> neste elemento<br />
-            <small className="sub">{c.descarregado ? (c.saldo > 0 ? '✓ concluído (sobra é perda)' : '✓ concluído') : c.saldo > 0 ? `resta ${m3t(c.saldo)} no caminhão` : '✓ caminhão zerado'}</small></span>
-        </div>
+        <LancadoNoElemento key={c.camId} c={c} conc={concs.find((x) => x.id === c.concId)} guid={guid} projeto={projeto} lancado={lancado} carga={carga} aoAlterar={() => setZerou(null)} />
       ))}
       {abrir ? (
         disponiveis.length ? (

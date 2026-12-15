@@ -113,6 +113,7 @@ const r3x = (n) => Math.round(n * 1000) / 1000
 // Distribuição do caminhão nas peças: a informada ou, se a concretagem tem uma peça só, o caminhão todo nela.
 export function distribuicaoDoCaminhao(c, conc) {
   if (c.distribuicao?.length) return c.distribuicao
+  if (c.nadaLancado) return [] // tiraram o último elemento dele: não volta sozinho para a peça única
   return conc.pecas?.length === 1 && c.m3 > 0 ? [{ guid: conc.pecas[0], m3: c.m3 }] : []
 }
 export function validarDistribuicao(dist, m3, pecas) {
@@ -201,14 +202,36 @@ export function temposDoCaminhao(c) {
 export function perdaDoCaminhao(c, conc) {
   return c.descarregado && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0 // nada lançado = tudo perda
 }
+// O máximo que o caminhão pode ter neste elemento: a nota menos o que ele lançou nos outros.
+const maximoNoElemento = (c, conc, guid) => r3x(c.m3 - distribuicaoDoCaminhao(c, conc).filter((d) => d.guid !== guid).reduce((s, d) => s + d.m3, 0))
 // Lançar m³ do caminhão numa peça: troca o que já havia dela neste caminhão e não passa do volume da nota.
 export function validarUsoDoCaminhao(c, conc, guid, m3) {
   if (c.descarregado) return `O caminhão (NF ${c.nf}) já foi marcado como descarregado: desfaça a marca para lançar mais.`
   if (!(m3 > 0 && m3 <= 20)) return 'Volume na peça: maior que 0 e até 20 m³.'
-  const outros = distribuicaoDoCaminhao(c, conc).filter((d) => d.guid !== guid).reduce((s, d) => s + d.m3, 0)
-  const saldo = r3x(c.m3 - outros)
+  const saldo = maximoNoElemento(c, conc, guid)
   if (m3 > saldo + 0.0005) return `O caminhão (NF ${c.nf}) só tem ${String(saldo).replace('.', ',')} m³ para lançar.`
   return null
+}
+// Alterar o que o caminhão já lançou num elemento (pedido do dono, 15/12): m3 = o volume certo; 0 tira o elemento.
+// Vale também com o caminhão concluído: o que zerou e volta a ter sobra reabre (a sobra vai para outro elemento);
+// o concluído com perda continua concluído e a perda muda; se passar a zerar, conclui. Não altera o que recebeu.
+export function alterarNoElemento(c, conc, guid, m3, hora = null) {
+  const dist = distribuicaoDoCaminhao(c, conc)
+  if (!dist.some((d) => d.guid === guid)) return { erro: `O caminhão (NF ${c.nf}) não tem concreto lançado neste elemento.` }
+  if (!(m3 >= 0 && m3 <= 20)) return { erro: 'Volume no elemento: de 0 a 20 m³.' }
+  const max = maximoNoElemento(c, conc, guid)
+  if (m3 > max + 0.0005) return { erro: `O caminhão (NF ${c.nf}) só tem ${String(max).replace('.', ',')} m³ para este elemento.` }
+  const distribuicao = m3 > 0 ? dist.map((d) => (d.guid === guid ? { guid, m3 } : d)) : dist.filter((d) => d.guid !== guid)
+  const zerava = caminhaoZerou(c, conc)
+  const novo = { ...c, distribuicao, nadaLancado: !distribuicao.length }
+  const zera = caminhaoZerou(novo, conc)
+  if (zera && !c.descarregado) return { caminhao: concluirCaminhao(novo, hora) }
+  if (!zera && zerava && c.descarregado) {
+    // reabre mantendo o fim da descarga: corrigir o volume horas depois não muda a hora em que o caminhão descarregou
+    const { descarregado: _d, concluidoEm: _c, ...aberto } = novo
+    return { caminhao: aberto }
+  }
+  return { caminhao: novo }
 }
 // Por peça: m³ lançado e de quais caminhões (nota fiscal). semCaminhao = caminhão sem a parte distribuída.
 export function lancadoPorPeca(conc, excetoCaminhao = null) {

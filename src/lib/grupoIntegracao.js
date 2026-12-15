@@ -194,6 +194,15 @@ export function planejarMudanca({ cronograma, elementos, ligacoes, acao, execuca
   return { ...plano, projeto: p, ajustes: ajustesNovos, pecas: pecasNovas, uids: [...new Set([acao.uid, uid])], destaque: uid, resumo }
 }
 
+// O grupo aberto na aba Cronograma: a tarefa escolhida lá ganha; sem ela, a primeira tarefa da peça tocada.
+// uids são as tarefas para alternar no painel: as da peça, ou só a escolhida quando a peça não é dela.
+export function grupoAberto(ligacoes, { idPeca = null, uid = null }) {
+  const daPeca = idPeca ? tarefasDaPeca(ligacoes, idPeca) : []
+  const escolhida = uid ?? daPeca[0]
+  const pecas = ligacoes.find((l) => l.uid === escolhida)?.pecas ?? []
+  return pecas.length ? { uid: escolhida, uids: daPeca.includes(escolhida) ? daPeca : [escolhida], pecas } : null
+}
+
 export const NOME_ACAO = { datas: 'Datas alteradas', mover: 'Movidos para outra tarefa', duplicar: 'Vínculo duplicado', desvincular: 'Desvinculados' }
 
 // A linha de conferência e do histórico: "34 elementos | Tarefa X → Tarefa Y | datas … → … | 2 sucessoras afetadas".

@@ -1,7 +1,7 @@
 // Grupo de integração: mudanças em massa nas peças de uma tarefa (datas, mover, desvincular, duplicar).
 import { readFileSync } from 'node:fs'
 import * as dados from '../src/lib/dados.js'
-import { moverSucessoras, nomeDaParte, planejarMudanca, textoDoResumo, trechoDaPeca } from '../src/lib/grupoIntegracao.js'
+import { grupoAberto, moverSucessoras, nomeDaParte, planejarMudanca, textoDoResumo, trechoDaPeca } from '../src/lib/grupoIntegracao.js'
 import { ligarTarefas, tarefasDaPeca } from '../src/lib/project.js'
 import { hojeISO, somarDias } from '../src/lib/datas.js'
 
@@ -92,6 +92,11 @@ await dados.salvarLinhaDeBase()
 const outra = (await abrir()).projeto.tarefas.find((x) => !x.resumo && !x.marco && x.uid !== grupo.uid)
 await dados.salvarTarefa(outra.uid, { ...outra, nome: 'Renomeada' })
 conferir('se o cronograma mudou depois, desfazer é recusado (não apaga a mudança nova)', [Boolean((await dados.desfazerGrupo()).erro), (await abrir()).projeto.tarefas.some((x) => x.nome === 'Renomeada')], [true, true])
+const lig = [{ uid: '2', pecas: ['#1', '#2'] }, { uid: '3', pecas: ['#2'] }, { uid: '4', pecas: [] }]
+conferir('tarefa escolhida no cronograma abre as peças dela, sem tocar em peça', grupoAberto(lig, { uid: '2' }), { uid: '2', uids: ['2'], pecas: ['#1', '#2'] })
+conferir('peça tocada abre a primeira tarefa dela; escolher a outra troca', [grupoAberto(lig, { idPeca: '#2' }), grupoAberto(lig, { idPeca: '#2', uid: '3' })], [{ uid: '2', uids: ['2', '3'], pecas: ['#1', '#2'] }, { uid: '3', uids: ['2', '3'], pecas: ['#2'] }])
+conferir('tarefa que não é da peça tocada: vale a escolhida', grupoAberto(lig, { idPeca: '#1', uid: '3' }), { uid: '3', uids: ['3'], pecas: ['#2'] })
+conferir('tarefa sem peça, tarefa apagada ou nada escolhido: sem grupo', [grupoAberto(lig, { uid: '4' }), grupoAberto(lig, { uid: '99' }), grupoAberto(lig, {}), grupoAberto(lig, { idPeca: '#9' })], [null, null, null, null])
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data)
 conferir('equipe de campo não muda o grupo', Boolean((await dados.mudarGrupo({ tipo: 'desvincular', uid: grupo.uid, guids: dois })).erro), true)
 

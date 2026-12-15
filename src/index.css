@@ -679,6 +679,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-linha[aria-pressed=true] { background: rgba(61, 220, 108, .12); }
 .gat-nome { display: grid; padding: 8px 10px; font-size: 13px; font-weight: 600; border-right: 1px solid var(--linha); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gat-nome small { font-weight: 400; color: var(--tinta-2); font-size: 11px; }
+.gat-nome small .gat-integrada { font-weight: 600; color: #FF9500; } /* a cor da peça integrada no 3D */
 .gat-faixa { position: relative; min-height: 38px; }
 .gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; overflow: hidden; min-width: 4px; }
 .gat-barra { display: flex; }
@@ -748,6 +749,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .mdo-pagamentos li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-bottom: 1px solid var(--linha); font-size: 13px; }
 .mdo-pagamentos small { grid-column: 1; color: var(--tinta-2); }
 .mdo-pagamentos b { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--destaque); }
+.o3d-ligada { margin-top: 10px; padding: 10px; border: 1px solid var(--linha); border-radius: 8px; background: var(--papel-2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .o3d-desligar { margin-top: 10px; padding: 10px; border: 1px solid #FF5A52; border-radius: 8px; display: grid; gap: 8px; }
 .o3d-conc { text-align: left; background: none; color: inherit; font: inherit; cursor: pointer; width: 100%; }
 .o3d-conc:hover { border-color: var(--borda-neon); }

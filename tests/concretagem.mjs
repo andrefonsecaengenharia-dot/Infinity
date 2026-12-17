@@ -325,6 +325,8 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('término: vale no dia e virando a noite; recusa sem hora, antes do início, no futuro e sem início',
     [prob('2026-11-28', '12:30'), prob('2026-11-29', '01:10'), prob('2026-11-28', ''), prob('2026-11-28', '06:00'), prob('2026-12-17', '14:54'), prob('2026-11-28', '12:30', { ...retro, horaInicio: null })],
     [null, null, 'Informe a hora do término.', 'O término não pode ser antes do início da concretagem.', 'O término não pode ser no futuro.', 'Falta a hora de início da concretagem.'])
+  conferir('dia do concreto completo: o da última concretagem da peça; incompleta fica de fora',
+    m.diaDoConcretoCompleto([{ id: '1', data: '2026-11-28', pecas: ['A', 'B'], caminhoes: [] }, { id: '2', data: '2026-11-30', pecas: ['A'], caminhoes: [] }], new Set(['A'])), { A: '2026-11-30' })
   conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', fim: '11:20', trajeto: 30, descarga: 50, total: 80 })
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }

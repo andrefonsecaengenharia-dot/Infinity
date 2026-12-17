@@ -1,5 +1,5 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
-import { dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 import { CORES_4D } from '../src/lib/project.js'
 
 let ok = 0
@@ -15,19 +15,24 @@ conferir('dia e volta', dataDoNum(D('2026-12-01')), '2026-12-01')
 conferir('hora no número', D('2026-12-01', '12:00') - D('2026-12-01'), 0.5)
 conferir('rótulo com hora', rotuloDoInstante(D('2026-12-01', '08:30'), true), 'ter 01/12/2026 · 08:30')
 
-// Tarefa de 4 dias com 4 pilares em 2 andares: o de baixo primeiro, um dia cada.
 const tarefas = [{ uid: 1, nome: 'Pilares', inicio: '2026-12-01', fim: '2026-12-04' }, { uid: 2, nome: 'Grupo', resumo: true, inicio: '2026-12-01', fim: '2026-12-10' }]
-const elev = { a: 3, b: 0, c: 3, d: 0 }
-const j = janelasDasPecas({ tarefas, ligacoes: [{ uid: 1, pecas: ['a', 'b', 'c', 'd'] }, { uid: 2, pecas: ['x'] }], elevacaoDe: (id) => elev[id] })
-conferir('andar de baixo primeiro, um dia por peça', ['b', 'd', 'a', 'c'].map((id) => j[id].de - D('2026-12-01')), [0, 1, 2, 3])
-conferir('resumo não anima', j.x, undefined)
+const j = { a: { de: D('2026-12-03'), ate: D('2026-12-04') } }
 conferir('futura', situacaoNaSimulacao(j.a, D('2026-12-02')).estado, 'futura')
 conferir('em construção no meio do dia dela', situacaoNaSimulacao(j.a, D('2026-12-03', '12:00')), { estado: 'construindo', f: 0.5 })
 conferir('pronta depois do fim', situacaoNaSimulacao(j.a, D('2026-12-05')).estado, 'pronta')
 conferir('executada fica verde', estiloNaSimulacao({ estado: 'pronta', f: 1 }), { cor: CORES_4D.concluida, opacidade: 1 })
 conferir('em construção em laranja, ficando sólida', estiloNaSimulacao({ estado: 'construindo', f: 1 }).opacidade, 1)
-const j2 = janelasDasPecas({ tarefas: [...tarefas, { uid: 3, inicio: '2026-12-10', fim: '2026-12-11' }], ligacoes: [{ uid: 1, pecas: ['a'] }, { uid: 3, pecas: ['a'] }] })
-conferir('peça em duas tarefas: do primeiro início ao último fim', [j2.a.de, j2.a.ate].map((x) => dataDoNum(x)), ['2026-12-01', '2026-12-12'])
+{
+  const prazo = { inicio: '2026-12-05', fim: '2026-12-10' }
+  const s = (data, fim = null, p = prazo) => situacaoNoPrazo({ prazo: p, fim, data, hoje: '2026-12-17' })
+  conferir('prazo da integração: antes, no prazo (o último dia ainda vale) e atrasada', [s('2026-12-04'), s('2026-12-05'), s('2026-12-10'), s('2026-12-11')], ['futura', 'no_prazo', 'no_prazo', 'atrasada'])
+  conferir('executada só a partir do dia em que foi feita, com ou sem tarefa', [s('2026-12-12', '2026-12-13'), s('2026-12-13', '2026-12-13'), s('2026-12-01', '2026-12-01', null), s('2026-12-12', null, null)], ['atrasada', 'executada', 'executada', 'sem_prazo'])
+  const vence20 = { inicio: '2026-12-16', fim: '2026-12-20' }
+  conferir('data no futuro: só é atraso o que já venceu hoje', [s('2027-01-30', null, vence20), s('2027-01-30')], ['no_prazo', 'atrasada'])
+  conferir('cores: verde, vermelho, amarelo; futura não aparece', ['executada', 'atrasada', 'no_prazo'].map((x) => estiloNoPrazo(x).cor).concat(estiloNoPrazo('futura').opacidade), [CORES_4D.concluida, CORES_4D.atrasada, CORES_4D.vinculada, 0])
+  const andar = { p1: { de: D('2026-12-01'), ate: D('2026-12-05') } }
+  conferir('sem integração vale o prazo do andar; com ela, só o da tarefa', [prazosDaSimulacao({ pecas: {}, elementos: [{ id: 'a', pavimentoId: 'p1' }, { id: 'b', pavimentoId: 'p2' }], janelasAndares: andar }), prazosDaSimulacao({ pecas: { b: prazo }, elementos: [{ id: 'a', pavimentoId: 'p1' }], janelasAndares: andar })], [{ a: { inicio: '2026-12-01', fim: '2026-12-04' } }, { b: prazo }])
+}
 
 // Material: 100 sacos chegam dia 01, tarefa consome 150 em 4 dias, mais 100 chegam dia 03.
 const cimento = { nome: 'Cimento', unidade: 'saco', entregas: [{ data: '2026-12-01', quantidade: 100 }, { data: '2026-12-03', quantidade: 100 }], consumo: { uid: 1, quantidade: 150 } }
@@ -57,7 +62,7 @@ conferir('sem saída fica 1 h', caminhaoNoInstante({ data: '2026-12-02', chegada
 // Régua: um instante por dia; no dia do caminhão, de 10 em 10 min ao redor dele.
 const inst = instantesDaSimulacao({ inicio: '2026-12-01', fim: '2026-12-03', caminhoes: [cam] })
 conferir('3 dias + o fim do último + passos de 10 min no dia 02', [inst.filter((x) => !x.hora).length, inst.filter((x) => x.hora).length], [4, 13])
-conferir('o último instante é o fim do último dia: a tarefa que acaba nele está pronta', [dataDoNum(inst.at(-1).t), situacaoNaSimulacao(janelasDasPecas({ tarefas: [{ uid: 9, inicio: '2026-12-03', fim: '2026-12-03' }], ligacoes: [{ uid: 9, pecas: ['z'] }] }).z, inst.at(-1).t).estado], ['2026-12-04', 'pronta'])
+conferir('o último instante é o fim do último dia: a tarefa que acaba nele está pronta', [dataDoNum(inst.at(-1).t), situacaoNaSimulacao({ de: D('2026-12-03'), ate: D('2026-12-04') }, inst.at(-1).t).estado], ['2026-12-04', 'pronta'])
 conferir('caminhão à meia-noite e meia não repete o instante do dia', new Set(instantesDaSimulacao({ inicio: '2026-12-02', fim: '2026-12-02', caminhoes: [{ data: '2026-12-02', chegada: '00:10' }] }).map((x) => x.t)).size, instantesDaSimulacao({ inicio: '2026-12-02', fim: '2026-12-02', caminhoes: [{ data: '2026-12-02', chegada: '00:10' }] }).length)
 conferir('em ordem', inst.every((x, i) => i === 0 || x.t > inst[i - 1].t), true)
 conferir('primeiro passo do dia 02 é 07:30', rotuloDoInstante(inst.find((x) => x.hora).t, true), 'qua 02/12/2026 · 07:30')

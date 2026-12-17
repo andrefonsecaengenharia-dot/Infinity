@@ -8,12 +8,12 @@ import {
 } from '../lib/dados.js'
 import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
-import { dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -463,26 +463,24 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }
   const sim = useMemo(() => {
     if (!projeto) return null
-    const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
     const real = simModo === 'real'
     const comPeca = new Set(data.modelo.elementos.map((e) => e.pavimentoId))
-    const andares = janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos.filter((p) => comPeca.has(p.id)) })
-    let janelas
-    if (real) janelas = janelasReais({ inicioReal, fimReal })
-    else {
-      // Planejado: o andar inteiro (todas as peças dele) aparece quando o nível começa e fica verde quando termina;
-      // a peça ligada a uma tarefa segue a janela da tarefa.
-      janelas = janelasDasPecas({ tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0 })
-      for (const e of data.modelo.elementos) if (!janelas[e.id] && andares.janelas[e.pavimentoId]) janelas[e.id] = andares.janelas[e.pavimentoId]
-    }
+    const integrada = Object.keys(pecas).length > 0
+    // Planejado: cada peça pelo prazo da tarefa a que foi integrada, contra o dia em que foi executada (término
+    // marcado ou todo o concreto lançado).
+    const janelas = real ? janelasReais({ inicioReal, fimReal }) : {}
+    const prazos = real ? {} : prazosDaSimulacao({ pecas, elementos: data.modelo.elementos, janelasAndares: integrada ? {} : janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos.filter((p) => comPeca.has(p.id)) }).janelas })
+    const diaConcreto = diaDoConcretoCompleto(concDia, lancConcluido)
+    const fimDe = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, fimReal[e.id] ?? diaConcreto[e.guid]]).filter(([, d]) => d))
+    const ids = Object.keys(real ? janelas : { ...prazos, ...fimDe })
     const caminhoes = (data.concretagens ?? []).filter((c) => c.data && c.chegada)
     // Executado: do primeiro dia marcado até hoje. Planejado: do início ao fim do cronograma.
     const datas = (real ? [...Object.values(inicioReal), ...Object.values(fimReal), ...caminhoes.map((c) => c.data)].filter((d) => d <= hoje).concat(hoje)
       : [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)]).sort()
     const idDoGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
     const instantes = datas.length && (!real || Object.keys(janelas).length) ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : []
-    return { janelas, caminhoes, idDoGuid, real, instantes, modoAndares: andares.modo, andaresLigados: Object.keys(andares.janelas).length }
-  }, [base, simModo])
+    return { janelas, ids, caminhoes, idDoGuid, real, instantes, integrada, semTarefa: data.modelo.elementos.filter((e) => !prazos[e.id] && !fimDe[e.id]).length, situacao: (id, t) => situacaoNoPrazo({ prazo: prazos[id], fim: fimDe[id], data: dataDoNum(t), hoje }) }
+  }, [base, simModo, concDia, lancConcluido])
   const instanteSim = sim?.instantes[Math.min(simIdx, sim.instantes.length - 1)] ?? null
   const tSim = instanteSim?.t ?? 0
   const [dataEscolhida, setDataEscolhida] = useState(null)
@@ -786,7 +784,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' ? estiloDaExecucao(Boolean(fimReal[id] && fimReal[id] <= hoje) || concretoPronto(id))
-      : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
+      : aba === 'simulacao' && sim ? (sim.real ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim)) : estiloNoPrazo(sim.situacao(id, tSim)))
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'critico' ? (!critico?.pecas.has(id) ? { cor: '#55625B', opacidade: 0.1 } // caminho crítico: as peças das tarefas críticas; feitas em verde
         : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: CORES_4D.atrasada, opacidade: 1 })
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
@@ -809,7 +807,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
-    if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
+    if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(sim.ids)
   }, [estado, aba, sim])
   // Canteiro na simulação: portão, pilhas de material (altura = saldo) e caminhões do concreto.
   useEffect(() => {
@@ -4300,8 +4298,10 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
     setDigitada({ valor, idx: i })
     setIdx(i)
   }
-  const conta = { futura: 0, construindo: 0, pronta: 0 }
-  for (const j of Object.values(sim.janelas)) conta[situacaoNaSimulacao(j, atual.t).estado]++
+  const conta = {}
+  for (const id of sim.ids) { const s = sim.real ? situacaoNaSimulacao(sim.janelas[id], atual.t).estado : sim.situacao(id, atual.t); conta[s] = (conta[s] ?? 0) + 1 }
+  const legenda = sim.real ? [['pronta', 'Executadas', CORES_4D.concluida], ['construindo', 'Em execução', CORES_4D.vinculada], ['futura', 'Ainda vêm', '#55625B']]
+    : [['executada', 'Executadas', CORES_4D.concluida], ['atrasada', 'Não executadas, em atraso', CORES_4D.atrasada], ['no_prazo', 'Não executadas, dentro do prazo', CORES_4D.vinculada], ['futura', 'Ainda vêm (não aparecem)', '#55625B']]
   const PERTO = { x: 0, z: 0 }
   const naObra = sim.caminhoes.map((c) => ({ c, p: caminhaoNoInstante(c, atual.t, PERTO, PERTO) })).filter((x) => x.p)
   const FASE = { chegando: 'chegando', descarregando: 'descarregando', saindo: 'saindo' }
@@ -4312,9 +4312,7 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
     <div className="sim">
       {escolherModo}
       <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece amarela no dia do início e fica verde no término.'
-        : sim.modoAndares === 'ordem' ? `Os andares aparecem na ordem do cronograma (${sim.andaresLigados} andares, de baixo para cima: o nível que começa primeiro é o andar mais baixo). Amarelo em execução, verde concluído.`
-        : sim.modoAndares === 'nome' ? `Cada andar (${sim.andaresLigados} ligados pelo nome) aparece amarelo quando o nível começa no cronograma e fica verde quando termina.`
-        : 'A torre cresce na ordem do cronograma: cada peça aparece quando a tarefa dela começa.'}</p>
+        : `Em cada data: verde, o que já foi executado; vermelho, o que não foi executado e passou do prazo; amarelo, o que não foi executado e está dentro do prazo. ${sim.integrada ? 'O prazo é o da tarefa a que a peça foi integrada.' : 'Nenhuma peça integrada ainda: o prazo é o do andar no cronograma.'}`}</p>
       <p className="sim-data" aria-live="polite">{rotuloDoInstante(atual.t, atual.hora)}</p>
       <input type="range" min={0} max={sim.instantes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} aria-label="Data da simulação" className="sim-regua" />
       <div className="sim-controles">
@@ -4330,9 +4328,8 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
       </div>
       {!sim.real && <EtapaNaData etapa={etapaNaData(tarefas, dataVista)} data={dataVista} />}
       <ul className="o3d-contagem">
-        <li><span className="cor-data" style={{ background: CORES_4D.concluida }} />Executadas<b>{conta.pronta}</b></li>
-        <li><span className="cor-data" style={{ background: CORES_4D.vinculada }} />Em execução<b>{conta.construindo}</b></li>
-        <li><span className="cor-data" style={{ background: '#55625B' }} />Ainda vêm<b>{conta.futura}</b></li>
+        {legenda.map(([s, nome, cor]) => <li key={s}><i style={{ background: cor }} />{nome}<b>{conta[s] ?? 0}</b></li>)}
+        {!sim.real && sim.semTarefa > 0 && <li><i style={{ border: "1px dashed #9AA5A0" }} />Sem tarefa na integração (não aparecem)<b>{sim.semTarefa}</b></li>}
       </ul>
 
       <p className="rotulo" style={{ margin: '16px 0 6px' }}>Caminhões na obra agora</p>

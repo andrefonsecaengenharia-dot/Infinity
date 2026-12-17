@@ -282,6 +282,13 @@ export function pecasComLancamentoConcluido(concs, volumeDe = () => null) {
   return new Set(Object.keys(lancado).filter((g) => { const p = volumeDe(g); return p > 0 && lancado[g] >= p * (1 - TOLERANCIA_IFC) }))
 }
 
+// Dia em que a peça recebeu todo o concreto: o da última concretagem dela. concluidas: pecasComLancamentoConcluido.
+export function diaDoConcretoCompleto(concs, concluidas) {
+  const dias = {}
+  for (const conc of (concs ?? []).filter(ehConcretagemDoDia)) for (const g of conc.pecas) if (concluidas.has(g) && (!dias[g] || conc.data > dias[g])) dias[g] = conc.data
+  return dias
+}
+
 // O que foi informado na obra e diverge do IFC (pedido do dono, 08/12): volume digitado, volume lançado,
 // classe digitada, classe da concretagem e classe acrescentada no caminhão.
 // pecas: [{ guid, nome, volumeIfc, volumeDigitado, classeIfc, classeDigitada }]. Volume diverge acima de TOLERANCIA_IFC.

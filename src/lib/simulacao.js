@@ -36,27 +36,6 @@ const limitar = (x) => Math.min(1, Math.max(0, x))
 // A ordem em que as peças de uma tarefa são feitas: andar mais baixo primeiro (e um desempate fixo).
 export const emOrdemDeObra = (ids, elevacaoDe = () => 0) => [...ids].sort((a, b) => elevacaoDe(a) - elevacaoDe(b) || String(a).localeCompare(String(b)))
 
-// Janela de cada peça: dentro de cada tarefa, as peças entram em sequência (andar mais baixo
-// primeiro), dividindo o prazo da tarefa; peça em mais de uma tarefa vai do primeiro início ao
-// último fim. → { id: { de, ate } } em dias (ate = fim do último dia).
-export function janelasDasPecas({ tarefas, ligacoes, elevacaoDe = () => 0 }) {
-  const porUid = Object.fromEntries(tarefas.filter((x) => !x.resumo && DATA.test(x.inicio ?? '') && DATA.test(x.fim ?? '')).map((x) => [x.uid, x]))
-  const janelas = {}
-  for (const l of ligacoes) {
-    const tarefa = porUid[l.uid]
-    if (!tarefa || !l.pecas.length) continue
-    const de = diaNum(tarefa.inicio)
-    const dur = diaNum(tarefa.fim) + 1 - de
-    const ordem = emOrdemDeObra(l.pecas, elevacaoDe)
-    ordem.forEach((id, i) => {
-      const j = { de: de + (i / ordem.length) * dur, ate: de + ((i + 1) / ordem.length) * dur }
-      const atual = janelas[id]
-      janelas[id] = atual ? { de: Math.min(atual.de, j.de), ate: Math.max(atual.ate, j.ate) } : j
-    })
-  }
-  return janelas
-}
-
 // Janela de cada andar pelo cronograma: as tarefas que citam o nível (no nome ou no resumo acima,
 // "Laje G1" › "Concretagem") vão do primeiro início ao último término. Se TODO andar do IFC acha o
 // seu nível pelo nome ("G1", "PAV. L5"), vale o nome. Senão, pela ordem, espalhando os níveis por
@@ -83,6 +62,28 @@ export function janelasDosAndares({ tarefas, pavimentos }) {
   const porOrdem = {}
   ordemPavs.forEach((p, i) => { porOrdem[p.id] = ordemNiveis[m === 1 ? 0 : Math.round((i * (n - 1)) / (m - 1))] })
   return { janelas: porOrdem, modo: 'ordem' }
+}
+
+// ── Planejado na data (pedido do dono, 17/12): o prazo da integração contra o que foi executado ──
+// prazo: { inicio, fim } das tarefas da peça; fim: dia em que foi executada (ou null).
+// executada (verde, mesmo sem tarefa) · atrasada (vermelho: o prazo acabou e não foi feita) · no_prazo (amarelo: já
+// devia ter começado e o prazo não acabou) · futura e sem_prazo (não aparecem). Numa data depois de hoje só é atraso
+// o prazo que já venceu hoje: o resto ainda pode ser feito a tempo.
+export function situacaoNoPrazo({ prazo = null, fim = null, data, hoje }) {
+  if (fim && fim <= data) return 'executada'
+  if (!prazo) return 'sem_prazo'
+  if (prazo.inicio > data) return 'futura'
+  return prazo.fim < (data < hoje ? data : hoje) ? 'atrasada' : 'no_prazo'
+}
+const CORES_NO_PRAZO = { executada: CORES_4D.concluida, atrasada: CORES_4D.atrasada, no_prazo: CORES_4D.vinculada }
+export const estiloNoPrazo = (situacao) => (CORES_NO_PRAZO[situacao] ? { cor: CORES_NO_PRAZO[situacao], opacidade: 1 } : { cor: '#55625B', opacidade: 0 })
+// O prazo de cada peça: o da integração. Sem nenhuma peça integrada, o do andar (janelasDosAndares).
+export function prazosDaSimulacao({ pecas, elementos, janelasAndares = {} }) {
+  if (Object.keys(pecas).length) return pecas
+  return Object.fromEntries(elementos.filter((e) => janelasAndares[e.pavimentoId]).map((e) => {
+    const j = janelasAndares[e.pavimentoId]
+    return [e.id, { inicio: dataDoNum(j.de), fim: dataDoNum(j.ate - 1) }]
+  }))
 }
 
 // Janelas pelo que foi feito na obra (Acompanhamento/Medição): a peça aparece no dia em que

@@ -469,7 +469,6 @@ export function resumoDaConcretagem(conc, volumeDe) {
     sobraDoPedido: conc.pedidoM3 != null ? r3(conc.pedidoM3 - entregue) : null,
     difProjeto: projeto != null && caminhoes.length ? r3(entregue - projeto) : null,
     caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe).length, 0),
-    aprovados: aceites.filter((x) => x.situacao === 'aprovado').length, reprovados: aceites.filter((x) => x.situacao === 'reprovado').length,
     situacao,
   }
 }
@@ -504,15 +503,13 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
   const lancamento = entre(primeira, ultimoFim)
   const inicio = HORA.test(conc.horaInicio ?? '') ? conc.horaInicio : primeira
   const intervalos = porCaminhao.slice(1).map((c, i) => ({ de: porCaminhao[i].chegada, ate: c.chegada, minutos: entre(porCaminhao[i].chegada, c.chegada), nf: c.nf }))
-  const slumps = cams.map((c) => c.slump).filter((x) => x != null)
   return {
     volumes: {
-      projeto, nota, descarregado, pedido: conc.pedidoM3 ?? null,
+      projeto, nota, descarregado,
       difProjeto: projeto != null && descarregado ? r3(descarregado - projeto) : null,
       difProjetoPct: projeto && descarregado ? Math.round(((descarregado - projeto) / projeto) * 1000) / 10 : null,
       naoDescarregado: r3(porCaminhao.reduce((s, c) => s + (c.perda ?? 0), 0)), // perda: sobra dos caminhões marcados descarregados
       perdaPct: nota ? Math.round((porCaminhao.reduce((s, c) => s + (c.perda ?? 0), 0) / nota) * 1000) / 10 : null,
-      difPedido: conc.pedidoM3 != null && cams.length ? r3(nota - conc.pedidoM3) : null,
     },
     tempos: {
       inicioEquipe: conc.horaInicio || null, primeiraChegada: primeira, ultimoFim,
@@ -527,8 +524,6 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
     acimaDoLimite: porCaminhao.filter((c) => c.total != null && c.total > LIMITE_USINA_MIN).length,
     intervalo: { media: media(intervalos.map((x) => x.minutos).filter((x) => x != null)), maior: [...intervalos].sort((a, b) => b.minutos - a.minutos)[0] ?? null },
     maiorEspera: [...porCaminhao].filter((c) => c.esperaAnterior != null).sort((a, b) => b.esperaAnterior - a.esperaAnterior)[0] ?? null,
-    slump: slumps.length ? { media: Math.round((slumps.reduce((s, x) => s + x, 0) / slumps.length) * 10) / 10, min: Math.min(...slumps), max: Math.max(...slumps) } : null,
-    abatimentosFora: cams.reduce((s, c) => s + abatimentosForaDaTolerancia(c).length, 0),
   }
 }
 
@@ -610,14 +605,12 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
 <div class="cards">
 <div>Projeto × lançado<b>${sinal(est.volumes.difProjeto, 'm³')}</b><small>${num(est.volumes.projeto)} projeto · ${num(est.volumes.descarregado)} lançado (${sinal(est.volumes.difProjetoPct, '%')})</small></div>
 <div>Sobra dos caminhões concluídos<b>${num(est.volumes.naoDescarregado)} m³</b><small>${est.volumes.perdaPct != null ? `${num(est.volumes.perdaPct, 1)}% ` : ''}de ${num(est.volumes.nota)} m³ das notas · já contada na perda total</small></div>
-${est.volumes.difPedido != null ? `<div>Entregue × pedido<b>${sinal(est.volumes.difPedido, 'm³')}</b><small>pedido ${num(est.volumes.pedido)} m³</small></div>` : ''}
 <div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.termino ?? '—')}</small></div>
 <div>Lançamento<b>${tm(est.tempos.lancamento)}</b><small>1ª chegada ${esc(est.tempos.primeiraChegada)} → fim ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
 <div>Produtividade<b>${est.tempos.m3PorHora != null ? `${num(est.tempos.m3PorHora, 1)} m³/h` : '—'}</b><small>lançado ÷ tempo de lançamento</small></div>
 ${est.tempos.esperaInicial != null ? `<div>Equipe esperando o 1º caminhão<b>${tm(est.tempos.esperaInicial)}</b><small>início ${esc(est.tempos.inicioEquipe)} · chegada ${esc(est.tempos.primeiraChegada)}</small></div>` : ''}
 <div>Obra parada entre caminhões<b>${tm(est.tempos.paradas)}</b><small>${est.maiorEspera ? `maior: ${tm(est.maiorEspera.esperaAnterior)} antes da NF ${esc(est.maiorEspera.nf)} (${esc(est.maiorEspera.chegada)})` : 'sem espera'}</small></div>
 <div>Intervalo entre chegadas<b>${tm(est.intervalo.media)}</b><small>${est.intervalo.maior ? `maior ${tm(est.intervalo.maior.minutos)} (${esc(est.intervalo.maior.de)} → ${esc(est.intervalo.maior.ate)})` : 'média'}</small></div>
-${est.slump ? `<div>Slump das notas<b>${num(est.slump.media, 1)} cm</b><small>de ${num(est.slump.min, 1)} a ${num(est.slump.max, 1)} · ${est.abatimentosFora} abatimento(s) fora da tolerância</small></div>` : ''}
 <div>Acima de 2h30 da usina<b class="${est.acimaDoLimite ? 'reprovado' : 'aprovado'}">${est.acimaDoLimite} de ${est.porCaminhao.length}</b><small>caminhões</small></div>
 </div>
 <table style="margin-top:8px"><thead><tr><th></th><th>Melhor</th><th>Pior</th><th>Média</th></tr></thead><tbody>
@@ -670,7 +663,6 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
 <div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
 <div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − IFC · ${num(Math.abs(q.perda.nosElementos))} a ${q.perda.nosElementos < 0 ? 'menos' : 'mais'} nos elementos · ${num(q.perda.semLancar)} sem lançar em elemento` : 'calculada quando o entregue chega ao volume do IFC'}</small></div>
-<div>Resultado<b class="${resumo.situacao}">${resumo.situacao === 'sem_caminhao' ? '—' : NOME_ACEITE[resumo.situacao]}</b><small>${resumo.aprovados} aprov. · ${resumo.reprovados} reprov.</small></div>
 </div></div>
 ${indicadores}
 <h2>Caminhões</h2>

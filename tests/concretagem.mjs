@@ -43,7 +43,7 @@ conferir('aceite pelo fck aos 28 dias (o maior CP); sem 28, a de 62', [
 const conc = { data: '2026-12-08', classe: 'C30', pedidoM3: 20, pecas: ['g1', 'g2', 'g3'], caminhoes: [{ ...cam, rompimentos: [rp(28, [32, 31])] }, { ...cam, nf: '1235', m3: 7.5, rompimentos: [] }] }
 const vol = { g1: 9, g2: 6 }
 const r = resumoDaConcretagem(conc, (g) => vol[g] ?? null)
-conferir('resumo: entregue × pedido × projeto, peça sem volume contada à parte', [r.entregue, r.pedido, r.sobraDoPedido, r.projeto, r.semVolume, r.difProjeto, r.situacao, r.aprovados], [15.5, 20, 4.5, 15, 1, 0.5, 'aguardando', 1])
+conferir('resumo: entregue × pedido × projeto, peça sem volume contada à parte', [r.entregue, r.pedido, r.sobraDoPedido, r.projeto, r.semVolume, r.difProjeto, r.situacao], [15.5, 20, 4.5, 15, 1, 0.5, 'aguardando'])
 conc.caminhoes[1].rompimentos = [rp(28, [27, 26])]
 conferir('um caminhão abaixo do fck reprova a concretagem', resumoDaConcretagem(conc, () => null).situacao, 'reprovado')
 conferir('situação das peças: reprovado ganha de aprovado', situacaoDasPecasConcretadas([conc, { data: '2026-12-01', classe: 'C30', pecas: ['g1', 'g9'], caminhoes: [{ ...cam, rompimentos: [rp(28, [35, 34])] }] }, { guid: 'velho' }]), { g1: 'reprovado', g2: 'reprovado', g3: 'reprovado', g9: 'aprovado' })
@@ -240,12 +240,13 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     const so1 = { ...c3, fckSolicitado: null, caminhoes: [{ ...c3.caminhoes[0], m3: 8, distribuicao: [] }] }
     conferir('sem fck solicitado vale a classe da nota; entregue abaixo do IFC ainda não tem perda', [m.quadroDaConcretagem(so1, ps, res(so1)).classesSolicitadas, m.quadroDaConcretagem(so1, ps, res(so1)).pelaNota, m.quadroDaConcretagem(so1, ps, res(so1)).perda], [['C50'], true, null])
     const html = m.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: c3, pecas: ps, resumo: res(c3), hoje: '2026-12-17', geradoEm: '' })
+    conferir('sem os quadros que o dono riscou', ['<div>Resultado<b', 'Entregue × pedido', 'Slump das notas'].filter((x) => html.includes(x)), [])
     conferir('o relatório traz as cinco informações', ['Classe do concreto (IFC)<b>C35', 'Classe solicitada<b class="reprovado">C50', 'Volume total dos elementos (IFC)<b>21,896 m³', 'Volume de concreto solicitado<b>27,000 m³', 'Perda total<b class="reprovado">5,104 m³ (23,3%)'].map((x) => html.includes(x)), [true, true, true, true, true])
   }
-  conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, perdaPct: 3.1, difPedido: -4 })
+  conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, perdaPct: 3.1 })
   conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, termino: '09:00', lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
   conferir('estatística: melhor e pior trajeto, com a NF e a hora', [e.trajeto.melhor.nf, e.trajeto.melhor.chegada, e.trajeto.pior.nf, e.trajeto.media], ['10', '07:30', '20', 40])
-  conferir('estatística: intervalo, slump e abatimento fora', [e.intervalo.media, e.slump, e.abatimentosFora, e.acimaDoLimite], [60, { media: 11, min: 10, max: 12 }, 1, 0])
+  conferir('estatística: intervalo e acima de 2h30', [e.intervalo.media, e.acimaDoLimite], [60, 0])
   conferir('estatística: passa da meia-noite sem dar negativo', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, usina: '23:30', chegada: '00:10', saida: '00:40' }] }).porCaminhao[0].trajeto, 40)
   conferir('estatística: caminhão que chega antes do anterior terminar não conta obra parada', m.estatisticasDaConcretagem({ pecas: ['x'], caminhoes: [{ nf: '1', m3: 5, chegada: '08:00', saida: '08:30' }, { nf: '2', m3: 5, chegada: '08:10', saida: '08:40' }] }).tempos.paradas, 0)
   conferir('linha do tempo em SVG', m.graficoLinhaDoTempo(e).startsWith('<svg') && m.graficoLinhaDoTempo(e).includes('NF 20'), true)

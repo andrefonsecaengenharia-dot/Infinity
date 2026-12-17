@@ -8,7 +8,7 @@ import {
 } from '../lib/dados.js'
 import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
-import { janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
@@ -4222,10 +4222,39 @@ function NovoItem({ elemento = null, modelo = null, carga, aoCriar, aberto = fal
   )
 }
 
+// Em que etapa a obra deveria estar na data (pedido do dono, 17/12): pelo cronograma, sem olhar o que foi feito.
+const MAX_ETAPAS = 8
+function EtapaNaData({ etapa, data }) {
+  const [tudo, setTudo] = useState(false)
+  if (!etapa) return null
+  const nome = (x) => [...x.acima, x.nome].join(' › ')
+  const nomes = (l) => l.slice(0, 3).map(nome).join(' · ') + (l.length > 3 ? ` e mais ${l.length - 3}` : '')
+  const dia = formatarDataCompleta(data)
+  const visiveis = tudo ? etapa.emAndamento : etapa.emAndamento.slice(0, MAX_ETAPAS)
+  return (
+    <div className="sim-etapa">
+      <p className="rotulo">Onde a obra deveria estar em {dia}</p>
+      {etapa.situacao === 'antes' && <p><b>A obra ainda não teria começado.</b> Pelo cronograma, ela começa em {formatarDataCompleta(etapa.inicio)}.</p>}
+      {etapa.situacao === 'depois' && <p><b>Todas as tarefas já deveriam estar terminadas.</b> Pelo cronograma, a última termina em {formatarDataCompleta(etapa.fim)}.</p>}
+      {etapa.situacao === 'durante' && <>
+        <p><b>{etapa.pct.toLocaleString('pt-BR')}%</b> da obra pronta, pelo prazo das tarefas · {etapa.concluidas} de {etapa.total} tarefas terminadas antes deste dia</p>
+        {etapa.emAndamento.length > 0 ? <>
+          <p className="sub" style={{ margin: '8px 0 4px' }}>{etapa.emAndamento.length === 1 ? 'Etapa em andamento' : `${etapa.emAndamento.length} etapas em andamento`}</p>
+          <ul>{visiveis.map((x) => <li key={x.uid}><span>{x.acima.length > 0 && <small className="sub">{x.acima.join(' › ')}</small>}<b>{x.nome}</b></span><small>{formatarData(x.inicio)} a {formatarData(x.fim)} · deveria estar em {x.pct}%</small></li>)}</ul>
+          {etapa.emAndamento.length > MAX_ETAPAS && <button className="link" onClick={() => setTudo(!tudo)}>{tudo ? 'Mostrar menos' : `Mostrar as outras ${etapa.emAndamento.length - MAX_ETAPAS}`}</button>}
+        </> : <p>Nenhuma tarefa programada para este dia.</p>}
+      </>}
+      {etapa.situacao === 'durante' && etapa.ultimas.length > 0 && <p className="sub">Última terminada ({formatarData(etapa.ultimas[0].fim)}): {nomes(etapa.ultimas)}</p>}
+      {etapa.situacao !== 'depois' && etapa.proximas.length > 0 && <p className="sub">Próxima a começar ({formatarData(etapa.proximas[0].inicio)}): {nomes(etapa.proximas)}</p>}
+    </div>
+  )
+}
+
 // Aba Simulação: a régua de tempo (play, velocidade) com as peças sendo construídas, o saldo das
 // pilhas de material e os caminhões do concreto; embaixo, o canteiro (portão e materiais).
 function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, setModo, canteiro, tarefas, nomeTarefa, marcando, setMarcando, salvar }) {
   const [editando, setEditando] = useState(null) // material em edição (ou {} para novo)
+  const [digitada, setDigitada] = useState(null) // { valor, idx }: vale só enquanto a régua está onde a data a pôs
   const escolherModo = (
     <div className="gat-modo sim-modo" role="group" aria-label="O que a torre mostra">
       <button aria-pressed={modo === 'plano'} onClick={() => setModo('plano')}>Planejado (cronograma)</button>
@@ -4234,6 +4263,14 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
   )
   if (!sim.instantes.length) return <div className="sim">{escolherModo}<p className="sub">{sim.real ? 'Nenhuma peça marcada ainda. Marque o início ou o término das peças no Acompanhamento (ou conclua a medição) e a torre vai aparecendo aqui na ordem em que foi feita.' : 'Para simular, o cronograma precisa de tarefas com início e término.'}</p></div>
   const atual = sim.instantes[idx]
+  const doCampo = digitada?.idx === idx && !tocando ? digitada.valor : null
+  const dataVista = dataDigitadaVale(doCampo) ? doCampo : dataDoNum(atual.t)
+  function digitar(valor) {
+    if (!dataDigitadaVale(valor)) return setDigitada({ valor, idx })
+    const i = indiceDaData(sim.instantes, valor)
+    setDigitada({ valor, idx: i })
+    setIdx(i)
+  }
   const conta = { futura: 0, construindo: 0, pronta: 0 }
   for (const j of Object.values(sim.janelas)) conta[situacaoNaSimulacao(j, atual.t).estado]++
   const PERTO = { x: 0, z: 0 }
@@ -4260,7 +4297,9 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
             <option value={30}>Muito rápida (mês)</option>
           </select>
         </label>
+        {!sim.real && <label className="gv-campo">Digite a data<input type="date" value={doCampo ?? dataVista} onChange={(e) => digitar(e.target.value)} /></label>}
       </div>
+      {!sim.real && <EtapaNaData etapa={etapaNaData(tarefas, dataVista)} data={dataVista} />}
       <ul className="o3d-contagem">
         <li><span className="cor-data" style={{ background: CORES_4D.concluida }} />Executadas<b>{conta.pronta}</b></li>
         <li><span className="cor-data" style={{ background: CORES_4D.vinculada }} />Em execução<b>{conta.construindo}</b></li>

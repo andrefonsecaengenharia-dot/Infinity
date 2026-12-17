@@ -1,5 +1,5 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
-import { janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 import { CORES_4D } from '../src/lib/project.js'
 
 let ok = 0
@@ -89,5 +89,22 @@ conferir('sem casar o nome: pela ordem; o topo recebe o último nível (nenhum a
 }
 conferir('sem nível no cronograma: nada', janelasDosAndares({ tarefas: [{ uid: 1, nome: 'Pintura', acima: [], inicio: '2027-01-01', fim: '2027-01-02' }], pavimentos: [{ id: 'a', nome: 'X' }] }), { janelas: {}, modo: null })
 conferir('peça sem tarefa nem andar não aparece (nada de torre fantasma no 1º dia)', estiloNaSimulacao({ estado: 'sem', f: 0 }).opacidade, 0)
+// Digitar a data e ver em que etapa a obra deveria estar (pedido do dono, 17/12).
+{
+  const T = [{ uid: 'r', nome: 'Térreo', resumo: true, inicio: '2026-12-01', fim: '2026-12-20' },
+    { uid: 1, nome: 'Pilares', acima: ['Térreo'], inicio: '2026-12-01', fim: '2026-12-10' }, { uid: 2, nome: 'Lajes', acima: ['Térreo'], inicio: '2026-12-06', fim: '2026-12-15' },
+    { uid: 3, nome: 'Alvenaria', acima: ['Térreo'], inicio: '2026-12-21', fim: '2026-12-30' }, { uid: 4, nome: 'Entrega', marco: true, inicio: '2027-01-10', fim: '2027-01-10' }, { uid: 5, nome: 'Sem data' }]
+  const e = etapaNaData(T, '2026-12-08')
+  conferir('etapa no meio: duas em andamento, com o % de cada uma e o da obra', [e.situacao, e.emAndamento.map((x) => [x.nome, x.pct]), e.pct, e.concluidas, e.total], ['durante', [['Pilares', 80], ['Lajes', 30]], 36.7, 0, 3])
+  const v = etapaNaData(T, '2026-12-18')
+  conferir('dia sem tarefa: a última terminada e a próxima', [v.situacao, v.emAndamento, v.ultimas.map((x) => x.nome), v.proximas.map((x) => x.nome), v.concluidas, v.faltam], ['durante', [], ['Lajes'], ['Alvenaria'], 2, 1])
+  conferir('o dia do término ainda é andamento, a 100%', etapaNaData(T, '2026-12-15').emAndamento.map((x) => [x.nome, x.pct]), [['Lajes', 100]])
+  conferir('antes e depois da obra (marco não conta)', ['2026-11-30', '2026-12-31'].map((d) => { const x = etapaNaData(T, d); return [x.situacao, x.pct, x.inicio, x.fim] }), [['antes', 0, '2026-12-01', '2026-12-30'], ['depois', 100, '2026-12-01', '2026-12-30']])
+  conferir('cronograma sem datas: nada', etapaNaData([{ uid: 5, nome: 'Sem data' }], '2026-12-08'), null)
+  const inst = instantesDaSimulacao({ inicio: '2026-12-01', fim: '2026-12-03', caminhoes: [{ data: '2026-12-01', chegada: '08:00', saida: '09:00' }] })
+  conferir('a data põe a régua no começo do dia (pula as horas dos caminhões)', dataDoNum(inst[indiceDaData(inst, '2026-12-02')].t) + inst[indiceDaData(inst, '2026-12-02')].hora, '2026-12-02false')
+  conferir('data fora do cronograma: a ponta mais perto', [indiceDaData(inst, '2020-01-01'), indiceDaData(inst, '2030-01-01')], [0, inst.length - 1])
+  conferir('ano ainda sendo digitado não vale', ['0002-12-08', '0202-12-08', '', null, '2026-12-08'].map(dataDigitadaVale), [false, false, false, false, true])
+}
 console.log(`${ok}/${tot} — simulação do canteiro`)
 process.exit(ok === tot ? 0 : 1)

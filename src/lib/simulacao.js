@@ -2,7 +2,7 @@
 // do cronograma, as pilhas de material chegam e acabam, e os caminhões do concreto entram pelo
 // portão, ficam na peça e saem. Puras: sem React, sem 3D, sem banco. O tempo é um número de dias
 // (dia inteiro = 00:00 daquele dia; 0,5 = meio-dia), para dias e horas caberem na mesma régua.
-import { CORES_4D, pavimentoCitado } from './project.js'
+import { CORES_4D, pavimentoCitado, pctProjetado } from './project.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -179,6 +179,45 @@ export function instantesDaSimulacao({ inicio, fim, caminhoes = [] }) {
   }
   lista.push({ t: diaNum(fim) + 1, hora: false }) // o fim do último dia: tudo do cronograma pronto
   return lista
+}
+
+// Data digitada na simulação (pedido do dono, 17/12). Enquanto se digita o ano, o campo passa por 0002, 0020…: ainda não vale.
+export const dataDigitadaVale = (data) => DATA.test(data ?? '') && data >= '1990-01-01'
+// Posição da régua para a data: o começo daquele dia; fora do cronograma, a ponta mais perto.
+export function indiceDaData(instantes, data) {
+  const i = instantes.findIndex((x) => x.t >= diaNum(data))
+  return i < 0 ? Math.max(0, instantes.length - 1) : i
+}
+
+// Em que etapa a obra deveria estar na data, só pelo cronograma (não olha o que foi marcado feito).
+// situacao: 'antes' (a obra ainda não começou), 'durante' ou 'depois' (já devia ter terminado).
+// pct = quanto da obra devia estar pronto no fim do dia, pesado pelo prazo de cada tarefa (como o Project).
+// ultimas/proximas: as que terminaram/começam mais perto da data. Marco e resumo não são etapa. Sem tarefa com datas: null.
+export function etapaNaData(tarefas, data) {
+  const lista = tarefas.filter((x) => !x.resumo && !x.marco && DATA.test(x.inicio ?? '') && DATA.test(x.fim ?? '') && x.inicio <= x.fim)
+  if (!lista.length) return null
+  const inicio = lista.reduce((m, x) => (x.inicio < m ? x.inicio : m), lista[0].inicio)
+  const fim = lista.reduce((m, x) => (x.fim > m ? x.fim : m), lista[0].fim)
+  let dias = 0
+  let feito = 0
+  for (const x of lista) {
+    const dur = diaNum(x.fim) - diaNum(x.inicio) + 1
+    dias += dur
+    feito += dur * pctProjetado(x.inicio, x.fim, data)
+  }
+  const resumir = (x) => ({ uid: x.uid, nome: x.nome, acima: x.acima ?? [], inicio: x.inicio, fim: x.fim, pct: pctProjetado(x.inicio, x.fim, data) })
+  const prontas = lista.filter((x) => x.fim < data)
+  const futuras = lista.filter((x) => x.inicio > data)
+  const ultimoFim = prontas.reduce((m, x) => (x.fim > m ? x.fim : m), '')
+  const proximoInicio = futuras.reduce((m, x) => (m && m < x.inicio ? m : x.inicio), '')
+  return {
+    situacao: data < inicio ? 'antes' : data > fim ? 'depois' : 'durante', inicio, fim,
+    pct: Math.round((feito / dias) * 10) / 10,
+    total: lista.length, concluidas: prontas.length, faltam: futuras.length,
+    emAndamento: lista.filter((x) => x.inicio <= data && x.fim >= data).sort((a, b) => a.inicio.localeCompare(b.inicio)).map(resumir),
+    ultimas: prontas.filter((x) => x.fim === ultimoFim).map(resumir),
+    proximas: futuras.filter((x) => x.inicio === proximoInicio).map(resumir),
+  }
 }
 
 // O canteiro: portão (ponto no chão) e materiais. Confere antes de guardar.

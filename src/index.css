@@ -639,6 +639,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 
 /* Aba Simulação: régua, controles e listas do canteiro. */
 .sim-data { margin: 4px 0 6px; font-size: 18px; font-weight: 700; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.sim-etapa { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--destaque); border-radius: 8px; }
+.sim-etapa p { margin: 4px 0; }
+.sim-etapa ul { list-style: none; margin: 0; padding: 0; }
+.sim-etapa li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--linha); }
+.sim-etapa li .sub { display: block; margin: 0; }
 .sim-regua { width: 100%; accent-color: var(--acao); }
 .sim-controles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 10px 0; }
 .sim-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

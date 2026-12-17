@@ -1,5 +1,5 @@
 // Execução da obra pelo % concluído do próprio cronograma.
-import { execucaoPeloCronograma, pctDasTarefasPelasPecas, projetoPeloMarcado } from '../src/lib/execucaoCronograma.js'
+import { estiloDaExecucao, execucaoPeloCronograma, pctDasTarefasPelasPecas, projetoPeloMarcado } from '../src/lib/execucaoCronograma.js'
 
 let ok = 0
 let tot = 0
@@ -71,5 +71,6 @@ const pm = projetoPeloMarcado({ tarefas: [
 ] }, { ligacoes: lig, feita: (id) => ['a', 'b', 'c', 'd'].includes(id) })
 conferir('cronograma pelo marcado: pilares todos marcados 100, lajes 0, resumo pelas filhas', pm.tarefas.map((t) => t.pct), [50, 100, 0])
 
+conferir('3D da Execução: pronta sólida em verde; o que falta, transparente', [estiloDaExecucao(true).opacidade, estiloDaExecucao(false).opacidade < 0.9, estiloDaExecucao(false).opacidade > 0.02], [1, true, true])
 console.log(`${ok}/${tot} — execução pelo cronograma`)
 process.exit(ok === tot ? 0 : 1)

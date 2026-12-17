@@ -4,6 +4,7 @@
 // baixo primeiro) até o % da tarefa. Puras: sem React, sem 3D, sem banco.
 import { diaNum, emOrdemDeObra } from './simulacao.js'
 import { recalcularResumos } from './cronogramaEdicao.js'
+import { CORES_4D } from './project.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 const um = (x) => Math.round(x * 10) / 10
@@ -102,6 +103,9 @@ export function pctDasTarefasPelasPecas({ ligacoes, uids, feita, pesoDe = () => 
   }
   return r
 }
+
+// Aba Execução % no 3D (pedido do dono, 17/12): executada ou concretada em verde; o resto transparente, tipo fantasma.
+export const estiloDaExecucao = (pronta) => (pronta ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: '#8FA39A', opacidade: 0.1 })
 
 // O cronograma como a obra marcou: o % de cada tarefa vem só das peças com término marcado
 // (tarefa sem peça marcada fica 0; o "% concluída" do arquivo não conta) e os resumos, das filhas.

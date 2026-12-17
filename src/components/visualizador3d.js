@@ -16,6 +16,7 @@ import { criarNavegacao } from './navegacaoRevit.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
+const OPACIDADE_FANTASMA = 0.16 // modo fantasma: uma camada só por pixel, não soma as de trás
 const SOLIDO_A_PARTIR = 0.9 // opacidade pedida igual ou acima disto é desenhada sólida
 // Cor de cada parte de uma peça cortada (trim), quando a aba não pinta: uma diferente da outra.
 const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#E8E8E8', '#2EE668', '#A0522D'] // nada perto do azul da seleção
@@ -112,6 +113,24 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
   cena.add(solido, vidro)
 
+  // Modo fantasma (pedido do dono, 17/12): com milhares de peças transparentes uma atrás da outra, o vidro comum
+  // soma até tapar o que está dentro. Aqui a da frente é desenhada primeiro e esconde as outras apagadas, e o que é
+  // sólido (executado) aparece através dela.
+  let fantasma = false
+  const opacidadeDoVidro = () => (fantasma ? OPACIDADE_FANTASMA : OPACIDADE_VIDRO)
+  function porFantasma(ligado) {
+    fantasma = Boolean(ligado)
+    matVidro.opacity = opacidadeDoVidro()
+    matVidro.depthWrite = fantasma
+    vidro.setCustomSort(fantasma ? (lista) => lista.sort((a, b) => a.z - b.z) : null)
+    for (const [id, p] of pecas) if (p.malhas) aplicar(id)
+  }
+  function modoFantasma(ligado) {
+    if (fantasma === Boolean(ligado)) return
+    porFantasma(ligado)
+    desenhar()
+  }
+
   // Cor e camada de cada pedaço pelo estado da peça: visível?, estilo pintado, selecionada?
   let selecionado = null
   function aplicar(id) {
@@ -121,8 +140,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (p.malhas) { // parte de peça cortada: malhas próprias, recortadas pelos planos do corte
       const opacidade = p.estilo ? p.estilo.opacidade : 1
       const transparente = opacidade < SOLIDO_A_PARTIR
-      if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.depthWrite = !transparente; p.mat.needsUpdate = true }
-      p.mat.opacity = transparente ? OPACIDADE_VIDRO : 1
+      if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.needsUpdate = true }
+      p.mat.depthWrite = !transparente || fantasma
+      p.mat.opacity = transparente ? opacidadeDoVidro() : 1
       p.mat.color.copy(corDoTexto(sel ? corSelecao : p.estilo ? p.estilo.cor : p.corBase))
       p.mat.wireframe = Boolean(p.linha)
       for (const m of p.malhas) m.visible = p.visivel && opacidade > 0.02
@@ -846,7 +866,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const fundo = cena.background
     cena.background = new THREE.Color('#F4F6F5') // fundo claro: o relatório é impresso em papel branco
     desenho.autoClear = true
+    const eraFantasma = fantasma
+    if (eraFantasma) porFantasma(false) // a foto do relatório não muda com a aba aberta
     semGrades(() => desenho.render(cena, camera)) // a foto sai sem a caixa de corte
+    if (eraFantasma) porFantasma(true)
     const imagem = desenho.domElement.toDataURL('image/jpeg', 0.85)
     cena.background = fundo
     return imagem
@@ -907,6 +930,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     modoCaminhar,
     teclaCaminhar: tecla,
     modoGrades,
+    modoFantasma,
     destruir() {
       destruido = true
       modoCaminhar(false)

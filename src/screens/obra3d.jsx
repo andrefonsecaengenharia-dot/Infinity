@@ -6,7 +6,7 @@ import {
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
-import { execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
+import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
 import { dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, janelasDasPecas, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
@@ -775,7 +775,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'medicao' ? (porId[id]?.guid ? corDaMedicao(situacaoMdo(mdoPorGuid[porId[id].guid], porId[id])) : null)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
-      : aba === 'execucao' ? (fimReal[id] && fimReal[id] <= hoje ? { cor: CORES_4D.concluida, opacidade: 1 } : ligadas.has(id) ? { cor: CORES_4D.atrasada, opacidade: 1 } : { cor: '#55625B', opacidade: 0.1 })
+      : aba === 'execucao' ? estiloDaExecucao(Boolean(fimReal[id] && fimReal[id] <= hoje) || concretoPronto(id))
       : aba === 'simulacao' && sim ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim))
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'critico' ? (!critico?.pecas.has(id) ? { cor: '#55625B', opacidade: 0.1 } // caminho crítico: as peças das tarefas críticas; feitas em verde
         : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: CORES_4D.atrasada, opacidade: 1 })
@@ -792,6 +792,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
+    viz.current?.modoFantasma(aba === 'execucao')
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
@@ -4420,7 +4421,7 @@ function AbaExecucao({ obra, pecas }) {
         <div><span>Atraso no cronograma</span><b style={{ color: r.atraso > 0 ? CORES_4D.atrasada : CORES_4D.concluida }}>{r.atraso > 0 ? pct(r.atraso) : 'em dia'}</b><small>previsto até hoje {pct(r.previsto)}{r.adiantado > 0 ? ` · adiantado ${pct(r.adiantado)}` : ''}</small></div>
       </div>
       <span className="exe-barra" aria-hidden="true" style={{ display: 'block', marginTop: 12 }}><span style={{ width: `${Math.min(100, r.executado)}%` }} /></span>
-      <p className="sub" style={{ margin: '8px 0 0' }}>Conta só as {pecas} peças ligadas ao cronograma (pelo custo, quando há orçamento). Uma peça vira executada quando você marca o término no Acompanhamento. No 3D: verde executado, vermelho não executado.</p>
+      <p className="sub" style={{ margin: '8px 0 0' }}>Conta só as {pecas} peças ligadas ao cronograma (pelo custo, quando há orçamento). Uma peça vira executada quando você marca o término no Acompanhamento. No 3D: em verde, o que está executado ou com todo o concreto lançado; transparente, o que falta.</p>
     </div>
   )
 }

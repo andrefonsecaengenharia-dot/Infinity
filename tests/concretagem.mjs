@@ -231,6 +231,17 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     { id: '1', nf: '10', m3: 8, usina: '07:00', chegada: '07:30', saida: '08:00', slump: 10, abatimentos: [14] },
   ] }
   const e = m.estatisticasDaConcretagem(conc, (g) => ({ L1: 10, V1: 2 })[g])
+  {
+    const c3 = { data: '2026-11-28', classe: 'C35', fckSolicitado: 50, pedidoM3: 27, pecas: ['A', 'B'], caminhoes: [{ nf: '1', m3: 22, chegada: '08:00', classeNota: 'C50', distribuicao: [{ guid: 'A', m3: 10 }, { guid: 'B', m3: 12 }] }, { nf: '2', m3: 5, chegada: '09:00', distribuicao: [{ guid: 'A', m3: 2 }] }] }
+    const ps = [{ guid: 'A', tipo: 'Bloco', nome: 'S1', andar: 'F', volume: 10, classeIfc: 'C35' }, { guid: 'B', tipo: 'Bloco', nome: 'S2', andar: 'F', volume: 11.896, classeIfc: 'C35' }]
+    const res = (c) => m.resumoDaConcretagem(c, (g) => ps.find((p) => p.guid === g)?.volume ?? null)
+    const q = m.quadroDaConcretagem(c3, ps, res(c3))
+    conferir('quadro: classe IFC × solicitada, volumes e perda total aberta nas duas partes', [q.classesIfc, q.classesSolicitadas, q.volumeIfc, q.solicitado, q.perda], [['C35'], ['C50'], 21.896, 27, { total: 5.104, pct: 23.3, nosElementos: 2.104, semLancar: 3 }])
+    const so1 = { ...c3, fckSolicitado: null, caminhoes: [{ ...c3.caminhoes[0], m3: 8, distribuicao: [] }] }
+    conferir('sem fck solicitado vale a classe da nota; entregue abaixo do IFC ainda não tem perda', [m.quadroDaConcretagem(so1, ps, res(so1)).classesSolicitadas, m.quadroDaConcretagem(so1, ps, res(so1)).pelaNota, m.quadroDaConcretagem(so1, ps, res(so1)).perda], [['C50'], true, null])
+    const html = m.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: c3, pecas: ps, resumo: res(c3), hoje: '2026-12-17', geradoEm: '' })
+    conferir('o relatório traz as cinco informações', ['Classe do concreto (IFC)<b>C35', 'Classe solicitada<b class="reprovado">C50', 'Volume total dos elementos (IFC)<b>21,896 m³', 'Volume de concreto solicitado<b>27,000 m³', 'Perda total<b class="reprovado">5,104 m³ (23,3%)'].map((x) => html.includes(x)), [true, true, true, true, true])
+  }
   conferir('estatística: volumes (caminhão sem distribuição conta a nota inteira)', e.volumes, { projeto: 12, nota: 16, descarregado: 15.5, pedido: 20, difProjeto: 3.5, difProjetoPct: 29.2, naoDescarregado: 0.5, perdaPct: 3.1, difPedido: -4 })
   conferir('estatística: tempos (espera da equipe, lançamento, total, m³/h, parada entre caminhões)', e.tempos, { inicioEquipe: '07:00', primeiraChegada: '07:30', ultimoFim: '09:00', esperaInicial: 30, termino: '09:00', lancamento: 90, total: 120, m3PorHora: 10.3, paradas: 30 })
   conferir('estatística: melhor e pior trajeto, com a NF e a hora', [e.trajeto.melhor.nf, e.trajeto.melhor.chegada, e.trajeto.pior.nf, e.trajeto.media], ['10', '07:30', '20', 40])

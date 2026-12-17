@@ -576,6 +576,23 @@ const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—')
 const NOME_CP = { rompido: 'Rompido', vencido: 'Vencido', hoje: 'Romper hoje', aguardando: 'Aguardando' }
 const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 'Aguardando 28 dias' }
 
+// Quadro do topo do relatório (pedido do dono, 17/12): classe do IFC × solicitada, volume dos elementos × solicitado e
+// a perda total = entregue pelas notas − volume dos elementos, aberta em: o que entrou a mais nos elementos e o que
+// não foi lançado em nenhum. Entregue ainda abaixo do volume dos elementos (ou sem caminhão/volume): perda null.
+// Classe solicitada: o fck pedido; sem ele, a das notas fiscais.
+export function quadroDaConcretagem(conc, pecas, resumo) {
+  const unicas = (xs) => [...new Set(xs.filter(Boolean))].sort()
+  const notas = unicas((conc.caminhoes ?? []).map((c) => lerClasse(c.classeNota)))
+  const total = resumo.projeto > 0 && resumo.caminhoes && resumo.entregue >= resumo.projeto ? r3(resumo.entregue - resumo.projeto) : null
+  const lancado = r3(Object.values(lancadoPorPeca(conc).porPeca).reduce((v, l) => v + l.m3, 0))
+  return {
+    classesIfc: unicas(pecas.map((p) => lerClasse(p.classeIfc))), semClasseIfc: pecas.filter((p) => !lerClasse(p.classeIfc)).length,
+    classesSolicitadas: conc.fckSolicitado ? [`C${String(conc.fckSolicitado).replace('.', ',')}`] : notas, pelaNota: !conc.fckSolicitado && notas.length > 0,
+    volumeIfc: resumo.projeto, semVolume: resumo.semVolume, solicitado: resumo.pedido, entregue: resumo.entregue,
+    perda: total == null ? null : { total, pct: Math.round((total / resumo.projeto) * 1000) / 10, nosElementos: r3(lancado - resumo.projeto), semLancar: r3(resumo.entregue - lancado) },
+  }
+}
+
 // Relatório imprimível da concretagem. pecas: [{ tipo, nome, andar, volume }]; foto: data URL da imagem 3D.
 export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = null, hoje, geradoEm }) {
   const { porPeca, naoDistribuido } = lancadoPorPeca(conc)
@@ -583,6 +600,8 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const comDiverg = new Set(diverg.map((d) => d.guid))
   const volPeca = Object.fromEntries(pecas.map((p) => [p.guid, p.volume]))
   const est = estatisticasDaConcretagem(conc, (g) => volPeca[g] ?? null)
+  const q = quadroDaConcretagem(conc, pecas, resumo)
+  const classeDifere = q.classesIfc.length > 0 && q.classesSolicitadas.some((c) => !q.classesIfc.includes(c))
   const tm = textoMinutos
   const quem = (c, campo) => (c ? `${tm(c[campo])} <small>NF ${esc(c.nf)}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · chegou ${esc(c.chegada)}</small>` : '—')
   const sinal = (n, un) => (n == null ? '—' : `${n > 0 ? '+' : ''}${num(n, un === '%' ? 1 : 3)} ${un}`)
@@ -590,7 +609,7 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const indicadores = !est.porCaminhao.length ? '' : `<h2>Indicadores da concretagem</h2>
 <div class="cards">
 <div>Projeto × lançado<b>${sinal(est.volumes.difProjeto, 'm³')}</b><small>${num(est.volumes.projeto)} projeto · ${num(est.volumes.descarregado)} lançado (${sinal(est.volumes.difProjetoPct, '%')})</small></div>
-<div>Perda (não lançado)<b>${num(est.volumes.naoDescarregado)} m³</b><small>${est.volumes.perdaPct != null ? `${num(est.volumes.perdaPct, 1)}% ` : ''}de ${num(est.volumes.nota)} m³ das notas · sobra dos caminhões marcados descarregados</small></div>
+<div>Sobra dos caminhões concluídos<b>${num(est.volumes.naoDescarregado)} m³</b><small>${est.volumes.perdaPct != null ? `${num(est.volumes.perdaPct, 1)}% ` : ''}de ${num(est.volumes.nota)} m³ das notas · já contada na perda total</small></div>
 ${est.volumes.difPedido != null ? `<div>Entregue × pedido<b>${sinal(est.volumes.difPedido, 'm³')}</b><small>pedido ${num(est.volumes.pedido)} m³</small></div>` : ''}
 <div>Duração total<b>${tm(est.tempos.total)}</b><small>${esc(est.tempos.inicioEquipe ?? est.tempos.primeiraChegada)} → ${esc(est.tempos.termino ?? '—')}</small></div>
 <div>Lançamento<b>${tm(est.tempos.lancamento)}</b><small>1ª chegada ${esc(est.tempos.primeiraChegada)} → fim ${esc(est.tempos.ultimoFim ?? '—')}</small></div>
@@ -636,7 +655,7 @@ body { font: 11px/1.4 Arial, Helvetica, sans-serif; color: #111; margin: 0; }
 header { border-bottom: 3px solid #0B3D1E; padding-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
 h1 { font-size: 17px; margin: 0; } h2 { font-size: 13px; margin: 14px 0 4px; } .marca { font-size: 12px; letter-spacing: .3em; font-weight: bold; color: #0B3D1E; }
 .topo { display: flex; gap: 14px; margin-top: 10px; } .topo img { width: 300px; border: 1px solid #ccc; border-radius: 6px; }
-.cards { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; } .cards div { border: 1px solid #0B3D1E; border-radius: 6px; padding: 6px 10px; min-width: 110px; } .cards b { display: block; font-size: 15px; }
+.cards { display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start; } .cards div { border: 1px solid #0B3D1E; border-radius: 6px; padding: 6px 10px; min-width: 110px; } .cards b { display: block; font-size: 15px; } .cards small { display: block; max-width: 230px; }
 table { width: 100%; border-collapse: collapse; } th { background: #0B3D1E; color: #fff; text-align: left; padding: 4px 5px; font-size: 9px; text-transform: uppercase; }
 td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n { text-align: right; white-space: nowrap; }
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
@@ -645,11 +664,12 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.finalizada ? `<br>Finalizada em ${dataBr(conc.finalizada)}${conc.horaFim ? ` às ${esc(conc.horaFim)}` : ''}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
-<div>Classe<b>${esc(lerClasse(conc.classe) ?? '—')}</b><small>fck ${resumo.fck ?? '—'} MPa</small></div>
-<div>Pedido<b>${num(resumo.pedido)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
-<div>Entregue<b>${num(resumo.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
-<div>Projeto (IFC)<b>${num(resumo.projeto)} m³</b><small>${pecas.length} peças</small></div>
-<div>Entregue − projeto<b>${num(resumo.difProjeto)} m³</b></div>
+<div>Classe do concreto (IFC)<b>${esc(q.classesIfc.join(' e ') || '—')}</b><small>${!q.classesIfc.length ? 'não consta no IFC' : q.semClasseIfc ? `${q.semClasseIfc} elemento(s) sem classe no IFC` : `de ${pecas.length} elemento(s)`}</small></div>
+<div>Classe solicitada<b${classeDifere ? ' class="reprovado"' : ''}>${esc(q.classesSolicitadas.join(' e ') || '—')}</b><small>${!q.classesSolicitadas.length ? 'não informada' : classeDifere ? 'diferente da classe do IFC' : q.pelaNota ? 'pela nota fiscal' : q.classesIfc.length ? 'igual à do IFC' : 'pelo fck solicitado'}</small></div>
+<div>Volume total dos elementos (IFC)<b>${num(q.volumeIfc)} m³</b><small>${pecas.length} elemento(s)${q.semVolume ? ` · ${q.semVolume} sem volume` : ''}</small></div>
+<div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
+<div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
+<div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − IFC · ${num(Math.abs(q.perda.nosElementos))} a ${q.perda.nosElementos < 0 ? 'menos' : 'mais'} nos elementos · ${num(q.perda.semLancar)} sem lançar em elemento` : 'calculada quando o entregue chega ao volume do IFC'}</small></div>
 <div>Resultado<b class="${resumo.situacao}">${resumo.situacao === 'sem_caminhao' ? '—' : NOME_ACEITE[resumo.situacao]}</b><small>${resumo.aprovados} aprov. · ${resumo.reprovados} reprov.</small></div>
 </div></div>
 ${indicadores}

@@ -685,6 +685,13 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gat-nome { display: grid; padding: 8px 10px; font-size: 13px; font-weight: 600; border-right: 1px solid var(--linha); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gat-nome small { font-weight: 400; color: var(--tinta-2); font-size: 11px; }
 .gat-nome small .gat-integrada { font-weight: 600; color: #FF9500; } /* a cor da peça integrada no 3D */
+.gat-nome small .gat-falta { font-weight: 700; color: #F5C518; text-transform: uppercase; }
+.gat-linha.gat-sem-peca { background: rgba(245, 197, 24, .1); box-shadow: inset 4px 0 0 #F5C518; }
+.gat-linha.gat-sem-peca[aria-pressed=true] { background: rgba(245, 197, 24, .22); }
+.gat-linha.gat-sem-peca .gat-barra, .gat-legenda span.gat-hachura { border: 1px solid #F5C518; background: repeating-linear-gradient(135deg, #F5C518 0 3px, transparent 3px 8px); }
+.gat-integra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 12px 0; padding: 8px 12px; border: 1px solid #F5C518; border-radius: 8px; font-size: 13px; color: var(--tinta-2); }
+.gat-integra b { color: #F5C518; }
+.gat-integra .btn { min-height: 36px; padding: 0 14px; font-size: 13px; }
 .gat-faixa { position: relative; min-height: 38px; }
 .gat-barra { position: absolute; top: 10px; height: 18px; border-radius: 3px; overflow: hidden; min-width: 4px; }
 .gat-barra { display: flex; }

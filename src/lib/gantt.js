@@ -45,6 +45,17 @@ export const CORES_ATIVIDADE = { planejada: '#BFC6C2', execucao: '#F5C518', conc
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
+// Tarefas integradas (com peça no 3D) e as que ainda faltam integrar (pedido do dono, 17/12). Resumo não se liga a
+// peça; marco também não, então não conta como pendência, mas sai junto quando se ocultam as não integradas.
+export function separarPelaIntegracao(tarefas, ligacoes) {
+  const comPeca = new Set(ligacoes.filter((l) => l.pecas.length > 0).map((l) => l.uid))
+  const folhas = tarefas.filter((t) => !t.resumo && DATA_ISO.test(t.inicio ?? '') && DATA_ISO.test(t.fim ?? ''))
+  return {
+    integradas: folhas.filter((t) => comPeca.has(t.uid)),
+    naoIntegradas: new Set(folhas.filter((t) => !t.marco && !comPeca.has(t.uid)).map((t) => t.uid)),
+  }
+}
+
 // todas: o cronograma inteiro (todas as tarefas com data), com ou sem atividade escolhida.
 export function ganttDaAtividade({ tarefas, uid, maxLinhas = 8, todas = false }) {
   const sel = tarefas.find((t) => t.uid === uid)

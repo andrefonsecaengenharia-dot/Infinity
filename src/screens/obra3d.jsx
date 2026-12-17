@@ -32,7 +32,7 @@ import { registrosPorPeca, servicoDoRegistro, situacaoDosServicos, situacaoMdo, 
 import { htmlControleTecnologico } from '../lib/relatorioControleTecnologico.js'
 import { contarPorSituacao, fimRealDasPecas, inicioRealDasPecas, percentualExecutado, situacaoDaPeca, validarExecucaoPeca } from '../lib/acompanhamentoObra.js'
 import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
-import { CORES_ATIVIDADE, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../lib/gantt.js'
+import { separarPelaIntegracao, CORES_ATIVIDADE, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../lib/gantt.js'
 import { nomeSugerido, validarTarefa } from '../lib/cronogramaEdicao.js'
 import { calcularOrcamento, comMedidas, custosDaPeca, itensDaPeca, medidaDaUnidade, NOME_MEDIDA, UNIDADE_DA_MEDIDA, UNIDADES_COM_MEDIDA, precosDoItem, precoUnitario, sugestaoDeItem, UNIDADES_ITEM, validarItem } from '../lib/orcamentoModelo.js'
 import { acompanhamento, custoAteMes, estadoNoMes, estiloDaPeca, mesesDoCronograma, SITUACOES, COR_DESTAQUE } from '../lib/obra3d.js'
@@ -288,6 +288,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [novoCamGuid, setNovoCamGuid] = useState(null) // Acompanhamento: formulário de caminhão novo aberto neste elemento
   const [caminhando, setCaminhando] = useState('') // andar dentro do modelo (pedido do dono, 10/12): '' | 'esperando' (clique no piso) | 'andando'
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
+  const [ocultarSemPeca, setOcultarSemPeca] = useState(() => lembrado(CHAVE_SO_INTEGRADAS)) // Cronograma só com as tarefas integradas (pedido do dono, 17/12); fica guardado no aparelho
   const [verTodas, setVerTodas] = useState(false) // com peça tocada: o grupo dela; "ver tudo" mostra o cronograma inteiro
   const [marcando, setMarcando] = useState(null) // 'portao' ou id do material: o próximo toque no chão marca o lugar
   const aoTocar = useRef(null)
@@ -310,7 +311,10 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const fimReal = fimRealDasPecas(data.modelo.elementos, data.execucaoObra ?? [], data.execucoes ?? [])
     const inicioReal = inicioRealDasPecas(data.modelo.elementos, data.execucaoObra ?? [], data.execucoes ?? [])
     const semanas = projeto ? semanasDoProjeto(projeto) : []
+    const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
+    const execucaoDas = (tarefas) => execucaoPeloCronograma({ soMarcadas: true, tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]), andamento: (id) => Boolean(inicioReal[id]) && !fimReal[id] })
     return {
+      execucaoDas, integracao: projeto ? separarPelaIntegracao(projeto.tarefas, ligacoes) : null,
       orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, execPorGuid, mdoPorGuid, concretoPorGuid, situacaoExec, fimReal, inicioReal, semanas,
       linhas: acompanhamento(orc.pavimentos, data.frentes, hoje),
       meses: mesesDoCronograma(orc.pavimentos),
@@ -332,10 +336,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
       })() : null,
       // O Cronograma mostra só o que foi marcado como executado (o % do arquivo não conta).
       projetoMarcado: projeto ? projetoPeloMarcado(projeto, { ligacoes, feita: (id) => Boolean(fimReal[id]), pesoDe: (id) => custoPeca?.[id] ?? 0 }) : null,
-      execCron: projeto ? (() => {
-        const elevPav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.elevacao ?? 0]))
-        return execucaoPeloCronograma({ soMarcadas: true, tarefas: projeto.tarefas, ligacoes, elevacaoDe: (id) => elevPav[porId[id]?.pavimentoId] ?? 0, pesoDe: (id) => custoPeca?.[id] ?? 0, andarDe: (id) => porId[id]?.pavimentoId ?? null, feita: (id) => Boolean(fimReal[id]), andamento: (id) => Boolean(inicioReal[id]) && !fimReal[id] })
-      })() : null,
+      execCron: projeto ? execucaoDas(projeto.tarefas) : null,
       curva: projeto ? curvaS({ semanas, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, fimReal, hoje }) : null,
       // Executado × projetado até hoje, da obra e de cada tarefa (muda na hora em que se marca uma peça).
       execProj: projeto ? executadoXProjetado({ projeto, ligacoes, elementos: data.modelo.elementos, pecas, precos: data.precos, custoPeca, inicioReal, fimReal, data: hoje }) : null,
@@ -343,8 +344,17 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   }, [data, hoje])
   const {
     orc, porId, projeto, ligacoes, pecas, orcMod, custoPeca, mdoPorGuid, concretoPorGuid, fimReal, inicioReal, semanas,
-    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, etapasPlano, porGuidEl, pendencias, ligadas, curva, execProj, execCron, projetoMarcado, critico,
+    linhas, meses, nomePav, nomeTarefa, custos, pctObra, contagem, medidasApp, concDia, etapasPlano, porGuidEl, pendencias, ligadas, curva, execProj, execCron, projetoMarcado, critico, integracao, execucaoDas,
   } = base
+  // Com as não integradas ocultas, a aba Cronograma (lista, régua, % da obra e 3D) conta só as tarefas com peça.
+  // Sem nenhuma integrada não há o que mostrar: vale o cronograma inteiro.
+  const soIntegradas = ocultarSemPeca && Boolean(integracao?.integradas.length)
+  const uidsIntegradas = useMemo(() => new Set(integracao?.integradas.map((t) => t.uid)), [integracao])
+  const execVista = useMemo(() => (soIntegradas ? execucaoDas(integracao.integradas) : execCron), [soIntegradas, execucaoDas, integracao, execCron])
+  const projVista = soIntegradas ? { ...execProj, tarefas: execProj.tarefas.filter((x) => uidsIntegradas.has(x.uid)) } : execProj
+  const alternarSemPeca = () => {
+    setUidAtiv(null); setTocandoAtiv(false); lembrar(CHAVE_SO_INTEGRADAS, !ocultarSemPeca); setOcultarSemPeca(!ocultarSemPeca)
+  }
   const execPorGuid = base.execPorGuid
   // Volume e área (digitados na peça, senão os do IFC) da peça tocada e da soma da seleção, por cima do 3D.
   const medidasDe = (e) => { const m = comMedidas(e, medidasApp); return { v: m.volume ?? null, a: m.area ?? null } }
@@ -727,7 +737,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   }, [naCrono, sel, modoSel, tarefaFixa, uidAtiv, foraDoGrupo, ligacoes, porId])
   const grupoNo3D = grupo && corGrupo && !tocandoAtiv && !(etapaVista?.size > 1) ? grupo : null
   const todasAtiv = verTodas || uidDaPeca == null // sem peça tocada (ou peça sem tarefa): o cronograma inteiro
-  const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: projetoMarcado.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projetoMarcado])
+  const ganttAtiv = useMemo(() => (naCrono ? ganttDaAtividade({ tarefas: soIntegradas ? projetoMarcado.tarefas.filter((t) => uidsIntegradas.has(t.uid)) : projetoMarcado.tarefas, uid: uidAtivo, todas: todasAtiv }) : null), [naCrono, uidAtivo, todasAtiv, projetoMarcado, soIntegradas, uidsIntegradas])
   const diaAtiv = ganttAtiv ? (dataAtiv && dataAtiv >= ganttAtiv.inicio && dataAtiv <= ganttAtiv.fim ? dataAtiv : hoje < ganttAtiv.inicio ? ganttAtiv.inicio : hoje > ganttAtiv.fim ? ganttAtiv.fim : hoje) : null
   const tarefaDaPecaAtiv = useMemo(() => {
     if (!ganttAtiv) return {}
@@ -781,7 +791,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: CORES_4D.atrasada, opacidade: 1 })
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não
         : execCron?.emAndamento.has(id) || inicioReal[id] ? { cor: CORES_4D.vinculada, opacidade: 1 } // começada e sem término
-        : porId[id] ? { cor: CORES_4D.atrasada, opacidade: 1 } // toda peça da obra ainda não executada fica vermelha (sólida: milhares de peças transparentes pesam para desenhar)
+        : porId[id] && (!soIntegradas || ligadas.has(id)) ? { cor: CORES_4D.atrasada, opacidade: 1 } // toda peça da obra ainda não executada fica vermelha (sólida: milhares de peças transparentes pesam para desenhar)
         : { cor: '#55625B', opacidade: 0.1 })
       : aba === 'cronograma' && ganttAtiv ? (() => { // o prédio cresce com a régua: executado verde, em execução amarelo, o resto some
         // o que foi marcado na obra (término/início até o dia da régua) ganha do plano
@@ -796,7 +806,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(Object.keys(sim.janelas))
@@ -1006,7 +1016,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           pecasDe={Object.fromEntries(ligacoes.map((l) => [l.uid, l.pecas.length]))}
           pintura={pinturaCrono} mudarPintura={(p) => { setCorGrupo(false); setTocandoAtiv(false); setPinturaCrono(p) }}
           todas={todasAtiv} podeFocar={uidDaPeca != null} alternarTodas={() => setVerTodas(!verTodas)}
-          andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execCron?.obra ?? null} critico={critico} />
+          andamentoDe={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pctAndamento]))} obra={execVista?.obra ?? null} critico={critico}
+          integracao={integracao} soIntegradas={soIntegradas} alternarSemPeca={alternarSemPeca} />
       )}
       {!sel && painelDoGrupo /* tarefa tocada no cronograma: o grupo abre embaixo, para a lista não pular */}
 
@@ -1169,7 +1180,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           </>
         )}
         {aba === 'cronograma' && ganttAtiv && <AtividadeSelecionada linha={ganttAtiv.linhas.find((x) => x.uid === uidAtivo)} grupo={ganttAtiv.grupo} dia={diaAtiv} pecas={ligacoes.find((l) => l.uid === uidAtivo)?.pecas.length ?? 0} pintura={pinturaCrono} />}
-        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execCron?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
+        {aba === 'cronograma' && projeto && <TarefasParaLigar projeto={projetoMarcado} ligacoes={ligacoes} pesos={Object.fromEntries((execVista?.tarefas ?? []).map((x) => [x.uid, x.pesoObra]))} tarefaFixa={tarefaFixa} ligar={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} />}
         {aba === 'cronograma' && <LigarAoCronograma aoLigar={marcarTarefa} mudarDeTarefa={(uid, fora) => abrirGrupo(sel.id, 'mover', uid, fora)} key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />}
         {aba === 'cronograma' && projeto && <ExportarCronograma projeto={projeto} nomeObra={nomeObra} hoje={hoje} execProj={execProj} carga={carga} />}
         {aba === 'cronograma' && (projeto
@@ -1177,7 +1188,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               elemento, nomePav: nomePav[elemento.pavimentoId], planejado: pecas[elemento.id] ?? null, inicioReal: inicioReal[elemento.id] ?? null, fimReal: fimReal[elemento.id] ?? null,
               situacao: situacaoAvanco(elemento),
               tarefas: tarefasDaPeca(ligacoes, elemento.id).map((uid) => ({ uid, nome: nomeTarefa[uid] ?? '', tarefa: projetoMarcado.tarefas.find((x) => x.uid === uid), peso: pesoNaTarefa({ ligacoes, elementos: data.modelo.elementos, precos: data.precos, custoPeca, uid, id: elemento.id }) })),
-            } : null} execProj={execProj} hoje={hoje} tocando={tocando} simular={simular} curva={curva} projeto={projeto} custos={custos} base={data.cronograma.linhaDeBase} semanas={semanas} data={dataProj} setData={setDataEscolhida} custo={custoAteData(data.modelo.elementos, pecas, data.precos, dataProj, custoPeca)} total={orcMod?.total ?? orc.total} />
+            } : null} execProj={projVista} hoje={hoje} tocando={tocando} simular={simular} curva={curva} projeto={projeto} soEstas={soIntegradas ? uidsIntegradas : null} custos={custos} base={data.cronograma.linhaDeBase} semanas={semanas} data={dataProj} setData={setDataEscolhida} custo={custoAteData(data.modelo.elementos, pecas, data.precos, dataProj, custoPeca)} total={orcMod?.total ?? orc.total} />
           : <AbaCronograma orc={orc} meses={meses} mes={mes} setMes={setMes} irParaArquivos={() => setAba('ifc')} />)}
       </section>
       )}
@@ -3356,6 +3367,11 @@ function AbaCronograma({ orc, meses, mes, setMes, irParaArquivos }) {
   )
 }
 
+// Preferência de tela guardada no aparelho (nunca dado da obra); sem armazenamento, vale só até fechar.
+const CHAVE_SO_INTEGRADAS = 'infinity:crono-so-integradas'
+const lembrado = (chave) => { try { return localStorage.getItem(chave) === '1' } catch { return false } }
+const lembrar = (chave, sim) => { try { localStorage.setItem(chave, sim ? '1' : '0') } catch { /* sem armazenamento */ } }
+
 // Seção fechada que só desenha o conteúdo quando aberta (listas longas deixavam a aba lenta).
 function SobDemanda({ titulo, children }) {
   const [aberta, setAberta] = useState(false)
@@ -3367,9 +3383,9 @@ function SobDemanda({ titulo, children }) {
   )
 }
 
-function AbaCronogramaProject({ contagem, pecaTocada, execProj, hoje, tocando, simular, curva, projeto, custos, base, semanas, data, setData, custo, total }) {
+function AbaCronogramaProject({ soEstas = null, contagem, pecaTocada, execProj, hoje, tocando, simular, curva, projeto, custos, base, semanas, data, setData, custo, total }) {
   if (semanas.length === 0) return <p className="sub" style={{ marginTop: 18 }}>O cronograma ainda não tem tarefa com data. Toque numa peça do 3D para criar a primeira.</p>
-  const agora = tarefasNaData(projeto, data)
+  const agora = tarefasNaData(projeto, data).filter((x) => !soEstas || soEstas.has(x.uid))
   return (
     <>
       {pecaTocada && <PecaNoCronograma p={pecaTocada} data={data} />}
@@ -4430,7 +4446,9 @@ function AbaExecucao({ obra, pecas }) {
 // de dias, com tocar, pausar e parar; tocar numa linha escolhe outra atividade.
 // A barra de cada tarefa mostra a evolução: a parte executada (o "% feito" do cronograma, que sobe
 // quando as peças são marcadas como concluídas) em verde e o que falta em vermelho.
-function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, pecasDe = {}, obra, critico = null, piscando = null }) {
+function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolher, todas, podeFocar, alternarTodas, pintura, mudarPintura, andamentoDe = {}, pecasDe = {}, obra, critico = null, piscando = null, integracao = null, soIntegradas = false, alternarSemPeca }) {
+  const nSem = integracao?.naoIntegradas.size ?? 0
+  const nCom = integracao?.integradas.length ?? 0
   const verCritico = pintura === 'critico' && critico
   const nCriticas = verCritico ? g.linhas.filter((x) => critico.criticas.has(x.uid)).length : 0
   const pct = (x) => `${Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
@@ -4464,6 +4482,14 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
         {critico && <button aria-pressed={pintura === 'critico'} onClick={() => mudarPintura('critico')}>Caminho crítico</button>}
       </div>
       {verCritico && <p className="gat-critico-nota"><b>{nCriticas} {nCriticas === 1 ? 'tarefa' : 'tarefas'} no caminho crítico</b> (em vermelho, contorno forte): folga zero, qualquer dia de atraso nelas atrasa o fim da obra. No 3D, as peças delas: vermelho por fazer, verde feito. Conta pelas predecessoras do cronograma, em dias úteis.{critico.semVinculos && <b> Este cronograma não tem predecessoras: no Project, ligue as tarefas (coluna Predecessoras) e carregue o XML de novo para ver o caminho crítico de verdade.</b>}</p>}
+      {nSem > 0 && (
+        <div className="gat-integra">
+          <span>{soIntegradas
+            ? <><b>{nSem} {nSem === 1 ? 'tarefa não integrada oculta' : 'tarefas não integradas ocultas'}</b> · o andamento conta só {nCom === 1 ? 'a tarefa integrada' : `as ${nCom} integradas`} ao 3D</>
+            : <><b>{nSem} {nSem === 1 ? 'tarefa não integrada' : 'tarefas não integradas'} ao 3D</b> · {nSem === 1 ? 'em amarelo na lista, ainda sem peça' : 'em amarelo na lista, ainda sem peças'}</>}</span>
+          <button className="btn leve" aria-pressed={soIntegradas} disabled={!nCom} onClick={alternarSemPeca}>{soIntegradas ? 'Mostrar as não integradas' : 'Ocultar as não integradas'}</button>
+        </div>
+      )}
       {obra && (
         <div className="gat-acumulado" aria-label="Acumulado da obra">
           <span><b style={{ color: CORES_4D.concluida }}>{pct(obra.pelasTarefas)}</b> executado</span>
@@ -4471,17 +4497,17 @@ function GanttDaAtividade({ g, dia, uid, tocando, tocar, parar, mudarDia, escolh
           <span><b style={{ color: CORES_4D.atrasada }}>{pct(obra.faltaTarefas)}</b> falta para terminar</span>
         </div>
       )}
-      <ul className="gat-legenda gat-legenda-barra"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.vinculada }} />Em andamento</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li><li><span className="gat-legenda-hoje" />Dia da régua</li></ul>
+      <ul className="gat-legenda gat-legenda-barra"><li><span style={{ background: CORES_4D.concluida }} />Executado</li><li><span style={{ background: CORES_4D.vinculada }} />Em andamento</li><li><span style={{ background: CORES_4D.atrasada }} />Não executado</li>{nSem > 0 && !soIntegradas && <li><span className="gat-hachura" />Não integrada ao 3D</li>}<li><span className="gat-legenda-hoje" />Dia da régua</li></ul>
       <div className="gat-tabela" ref={tabela}>
         <div className="gat-cab"><span /><span className="gat-cab-dias">{g.colunas.map((c) => <span key={c.rotulo} style={{ width: `${c.largura}%` }}><b>{c.rotulo}</b><small>{c.data}</small></span>)}</span></div>
         {g.linhas.map((x) => {
           const feito = Math.min(100, Math.max(0, x.pct))
           const andando = Math.min(100 - feito, andamentoDe[x.uid] ?? 0)
           return (
-            <button key={x.uid} className={`gat-linha${verCritico ? (critico.criticas.has(x.uid) ? ' gat-critica' : ' gat-fora') : ''}${x.uid === piscando ? ' gat-pisca' : ''}`} aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
-              <span className="gat-nome">{verCritico && critico.criticas.has(x.uid) && <i className="gat-tag-critica">crítica</i>}{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo} · {pecasDe[x.uid] ? <b className="gat-integrada">{pecasDe[x.uid]} {pecasDe[x.uid] === 1 ? 'peça' : 'peças'}</b> : 'sem peça'}</small></span>
+            <button key={x.uid} className={`gat-linha${verCritico ? (critico.criticas.has(x.uid) ? ' gat-critica' : ' gat-fora') : ''}${integracao?.naoIntegradas.has(x.uid) ? ' gat-sem-peca' : ''}${x.uid === piscando ? ' gat-pisca' : ''}`} aria-pressed={x.uid === uid} onClick={() => escolher(x.uid)}>
+              <span className="gat-nome">{verCritico && critico.criticas.has(x.uid) && <i className="gat-tag-critica">crítica</i>}{x.nome}<small>{todas && x.acima.length ? `${x.codigo} · ${x.acima.at(-1)}` : x.codigo} · {pecasDe[x.uid] ? <b className="gat-integrada">{pecasDe[x.uid]} {pecasDe[x.uid] === 1 ? 'peça' : 'peças'}</b> : integracao?.naoIntegradas.has(x.uid) ? <b className="gat-falta">não integrada</b> : 'marco'}</small></span>
               <span className="gat-faixa">
-                <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, background: CORES_4D.atrasada }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>
+                <span className="gat-barra" style={{ left: `${x.esquerda}%`, width: `${x.largura}%`, ...(integracao?.naoIntegradas.has(x.uid) ? {} : { background: CORES_4D.atrasada }) }} title={`${formatarData(x.inicio)} a ${formatarData(x.fim)} · ${feito}% executado`}>
                   <span className="gat-feito" style={{ width: `${feito}%`, background: CORES_4D.concluida }} />
                   <span className="gat-feito" style={{ width: `${andando}%`, background: CORES_4D.vinculada }} />
                 </span>

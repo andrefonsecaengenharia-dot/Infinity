@@ -1,5 +1,5 @@
 // Gantt do planejado × real.
-import { atrasoPct, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, situacaoDaAtividade } from '../src/lib/gantt.js'
+import { atrasoPct, ganttDaAtividade, linhasDoGantt, posicaoNaRegua, resumoDoGantt, separarPelaIntegracao, situacaoDaAtividade } from '../src/lib/gantt.js'
 
 let ok = 0
 let tot = 0
@@ -56,5 +56,10 @@ const todo = ganttDaAtividade({ tarefas: tarefasG, uid: null, todas: true })
 conferir('cronograma todo: todas as tarefas com data, sem o resumo, sem limite', [todo.linhas.length, todo.grupo, todo.inicio, todo.fim], [5, null, '2026-12-01', '2026-12-09'])
 conferir('resumo não é atividade', ganttDaAtividade({ tarefas: tarefasG, uid: 6 }), null)
 
+{
+  const d = { inicio: '2026-12-01', fim: '2026-12-10' }
+  const r = separarPelaIntegracao([{ uid: 'r', resumo: true, ...d }, { uid: 1, ...d }, { uid: 2, ...d }, { uid: 3, marco: true, ...d }, { uid: 4 }, { uid: 5, ...d }], [{ uid: 1, pecas: ['a'] }, { uid: 2, pecas: [] }])
+  conferir('integradas têm peça; resumo, marco e tarefa sem data não são pendência', [r.integradas.map((t) => t.uid), [...r.naoIntegradas]], [[1], [2, 5]])
+}
 console.log(`${ok}/${tot} — Gantt planejado × real e da atividade`)
 process.exit(ok === tot ? 0 : 1)

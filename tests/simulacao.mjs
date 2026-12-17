@@ -1,6 +1,7 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
 import { dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 import { CORES_4D } from '../src/lib/project.js'
+import { COR_CONCRETO } from '../src/lib/concretagem.js'
 
 let ok = 0
 let tot = 0
@@ -29,7 +30,7 @@ conferir('em construção em laranja, ficando sólida', estiloNaSimulacao({ esta
   conferir('executada só a partir do dia em que foi feita, com ou sem tarefa', [s('2026-12-12', '2026-12-13'), s('2026-12-13', '2026-12-13'), s('2026-12-01', '2026-12-01', null), s('2026-12-12', null, null)], ['atrasada', 'executada', 'executada', 'sem_prazo'])
   const vence20 = { inicio: '2026-12-16', fim: '2026-12-20' }
   conferir('data no futuro: só é atraso o que já venceu hoje', [s('2027-01-30', null, vence20), s('2027-01-30')], ['no_prazo', 'atrasada'])
-  conferir('cores: verde, vermelho, amarelo; futura não aparece', ['executada', 'atrasada', 'no_prazo'].map((x) => estiloNoPrazo(x).cor).concat(estiloNoPrazo('futura').opacidade), [CORES_4D.concluida, CORES_4D.atrasada, CORES_4D.vinculada, 0])
+  conferir('cores: verde, vermelho, concreto; futura não aparece', ['executada', 'atrasada', 'no_prazo'].map((x) => estiloNoPrazo(x).cor).concat(estiloNoPrazo('futura').opacidade), [CORES_4D.concluida, CORES_4D.atrasada, COR_CONCRETO, 0])
   const andar = { p1: { de: D('2026-12-01'), ate: D('2026-12-05') } }
   conferir('sem integração vale o prazo do andar; com ela, só o da tarefa', [prazosDaSimulacao({ pecas: {}, elementos: [{ id: 'a', pavimentoId: 'p1' }, { id: 'b', pavimentoId: 'p2' }], janelasAndares: andar }), prazosDaSimulacao({ pecas: { b: prazo }, elementos: [{ id: 'a', pavimentoId: 'p1' }], janelasAndares: andar })], [{ a: { inicio: '2026-12-01', fim: '2026-12-04' } }, { b: prazo }])
 }

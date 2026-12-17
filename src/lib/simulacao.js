@@ -3,6 +3,7 @@
 // portão, ficam na peça e saem. Puras: sem React, sem 3D, sem banco. O tempo é um número de dias
 // (dia inteiro = 00:00 daquele dia; 0,5 = meio-dia), para dias e horas caberem na mesma régua.
 import { CORES_4D, pavimentoCitado, pctProjetado } from './project.js'
+import { COR_CONCRETO } from './concretagem.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -66,7 +67,7 @@ export function janelasDosAndares({ tarefas, pavimentos }) {
 
 // ── Planejado na data (pedido do dono, 17/12): o prazo da integração contra o que foi executado ──
 // prazo: { inicio, fim } das tarefas da peça; fim: dia em que foi executada (ou null).
-// executada (verde, mesmo sem tarefa) · atrasada (vermelho: o prazo acabou e não foi feita) · no_prazo (amarelo: já
+// executada (verde, mesmo sem tarefa) · atrasada (vermelho: o prazo acabou e não foi feita) · no_prazo (cor de concreto: já
 // devia ter começado e o prazo não acabou) · futura e sem_prazo (não aparecem). Numa data depois de hoje só é atraso
 // o prazo que já venceu hoje: o resto ainda pode ser feito a tempo.
 export function situacaoNoPrazo({ prazo = null, fim = null, data, hoje }) {
@@ -75,7 +76,7 @@ export function situacaoNoPrazo({ prazo = null, fim = null, data, hoje }) {
   if (prazo.inicio > data) return 'futura'
   return prazo.fim < (data < hoje ? data : hoje) ? 'atrasada' : 'no_prazo'
 }
-const CORES_NO_PRAZO = { executada: CORES_4D.concluida, atrasada: CORES_4D.atrasada, no_prazo: CORES_4D.vinculada }
+const CORES_NO_PRAZO = { executada: CORES_4D.concluida, atrasada: CORES_4D.atrasada, no_prazo: COR_CONCRETO }
 export const estiloNoPrazo = (situacao) => (CORES_NO_PRAZO[situacao] ? { cor: CORES_NO_PRAZO[situacao], opacidade: 1 } : { cor: '#55625B', opacidade: 0 })
 // O prazo de cada peça: o da integração. Sem nenhuma peça integrada, o do andar (janelasDosAndares).
 export function prazosDaSimulacao({ pecas, elementos, janelasAndares = {} }) {
@@ -108,13 +109,13 @@ export function situacaoNaSimulacao(janela, t) {
   return { estado: 'construindo', f: Number.isFinite(janela.ate) ? (t - janela.de) / (janela.ate - janela.de) : 0.5 } // sem término: meio cheia
 }
 
-// Como a peça aparece: futura não aparece, em construção vai do amarelo transparente ao cheio,
+// Como a peça aparece: futura não aparece, em construção vai da cor de concreto transparente à cheia,
 // executada fica verde. Sem tarefa não aparece (o 3D desenha qualquer transparência como vidro a 32%:
 // 0,05 virava uma torre fantasma no primeiro dia).
 export function estiloNaSimulacao({ estado, f }) {
   if (estado === 'sem') return { cor: '#55625B', opacidade: 0 }
   if (estado === 'futura') return { cor: '#9AA5A0', opacidade: 0 } // ainda não existe: não aparece
-  if (estado === 'construindo') return { cor: CORES_4D.vinculada, opacidade: Math.round((0.35 + 0.65 * f) * 20) / 20 }
+  if (estado === 'construindo') return { cor: COR_CONCRETO, opacidade: Math.round((0.35 + 0.65 * f) * 20) / 20 }
   return { cor: CORES_4D.concluida, opacidade: 1 }
 }
 

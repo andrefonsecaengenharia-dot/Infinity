@@ -4300,8 +4300,8 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
   }
   const conta = {}
   for (const id of sim.ids) { const s = sim.real ? situacaoNaSimulacao(sim.janelas[id], atual.t).estado : sim.situacao(id, atual.t); conta[s] = (conta[s] ?? 0) + 1 }
-  const legenda = sim.real ? [['pronta', 'Executadas', CORES_4D.concluida], ['construindo', 'Em execução', CORES_4D.vinculada], ['futura', 'Ainda vêm', '#55625B']]
-    : [['executada', 'Executadas', CORES_4D.concluida], ['atrasada', 'Não executadas, em atraso', CORES_4D.atrasada], ['no_prazo', 'Não executadas, dentro do prazo', CORES_4D.vinculada], ['futura', 'Ainda vêm (não aparecem)', '#55625B']]
+  const legenda = sim.real ? [['pronta', 'Executadas', CORES_4D.concluida], ['construindo', 'Em execução', COR_CONCRETO], ['futura', 'Ainda vêm', '#55625B']]
+    : [['executada', 'Executadas', CORES_4D.concluida], ['atrasada', 'Não executadas, em atraso', CORES_4D.atrasada], ['no_prazo', 'Não executadas, dentro do prazo', COR_CONCRETO], ['futura', 'Ainda vêm (não aparecem)', '#55625B']]
   const PERTO = { x: 0, z: 0 }
   const naObra = sim.caminhoes.map((c) => ({ c, p: caminhaoNoInstante(c, atual.t, PERTO, PERTO) })).filter((x) => x.p)
   const FASE = { chegando: 'chegando', descarregando: 'descarregando', saindo: 'saindo' }
@@ -4311,8 +4311,8 @@ function AbaSimulacao({ sim, idx, setIdx, tocando, simular, vel, setVel, modo, s
   return (
     <div className="sim">
       {escolherModo}
-      <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece amarela no dia do início e fica verde no término.'
-        : `Em cada data: verde, o que já foi executado; vermelho, o que não foi executado e passou do prazo; amarelo, o que não foi executado e está dentro do prazo. ${sim.integrada ? 'O prazo é o da tarefa a que a peça foi integrada.' : 'Nenhuma peça integrada ainda: o prazo é o do andar no cronograma.'}`}</p>
+      <p className="sub" style={{ margin: '4px 0 8px' }}>{sim.real ? 'A torre cresce com as peças marcadas na obra: aparece na cor de concreto no dia do início e fica verde no término.'
+        : `Em cada data: verde, o que já foi executado; vermelho, o que não foi executado e passou do prazo; cor de concreto, o que não foi executado e está dentro do prazo. ${sim.integrada ? 'O prazo é o da tarefa a que a peça foi integrada.' : 'Nenhuma peça integrada ainda: o prazo é o do andar no cronograma.'}`}</p>
       <p className="sim-data" aria-live="polite">{rotuloDoInstante(atual.t, atual.hora)}</p>
       <input type="range" min={0} max={sim.instantes.length - 1} value={idx} onChange={(e) => setIdx(Number(e.target.value))} aria-label="Data da simulação" className="sim-regua" />
       <div className="sim-controles">

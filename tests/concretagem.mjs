@@ -316,6 +316,15 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('concluído sem zerar: o que sobrou é perda; sem nada lançado, tudo', [m.perdaDoCaminhao({ ...cam, descarregado: true }, conc2), m.perdaDoCaminhao({ id: 'v', nf: '7', m3: 8, descarregado: true }, conc2)], [5, 8])
   conferir('início da concretagem: o informado, senão a 1ª chegada; sem nada, null',
     [m.inicioDaConcretagem({ horaInicio: '07:00', caminhoes: [{ chegada: '08:00' }] }), m.inicioDaConcretagem({ caminhoes: [{ chegada: '09:10' }, { chegada: '08:05' }] }), m.inicioDaConcretagem({ caminhoes: [] })], ['07:00', '08:05', null])
+  const agora = { dia: '2026-12-17', hora: '14:53' }
+  const retro = { data: '2026-11-28', horaInicio: '07:00', caminhoes: [] }
+  conferir('finalizar retroativa: sugere o dia dela com a hora em branco; de hoje, agora; já finalizada, o gravado',
+    [m.terminoSugerido(retro, agora), m.terminoSugerido({ ...retro, data: agora.dia }, agora), m.terminoSugerido({ ...retro, finalizada: '2026-11-29', horaFim: '01:10' }, agora)],
+    [{ dia: '2026-11-28', hora: '' }, agora, { dia: '2026-11-29', hora: '01:10' }])
+  const prob = (dia, hora, c = retro) => m.problemaDoTermino(c, { dia, hora }, agora)
+  conferir('término: vale no dia e virando a noite; recusa sem hora, antes do início, no futuro e sem início',
+    [prob('2026-11-28', '12:30'), prob('2026-11-29', '01:10'), prob('2026-11-28', ''), prob('2026-11-28', '06:00'), prob('2026-12-17', '14:54'), prob('2026-11-28', '12:30', { ...retro, horaInicio: null })],
+    [null, null, 'Informe a hora do término.', 'O término não pode ser antes do início da concretagem.', 'O término não pode ser no futuro.', 'Falta a hora de início da concretagem.'])
   conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', fim: '11:20', trajeto: 30, descarga: 50, total: 80 })
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }

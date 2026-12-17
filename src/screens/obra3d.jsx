@@ -13,7 +13,7 @@ import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vista
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -1974,7 +1974,7 @@ function PlanoDeConcretagem({ relatorio, irAcompanhamento, nVarios = 0, nProntas
                 {conc ? planejamento([elemento], conc.data) : <p className="sub" style={{ margin: 0 }}>Crie a concretagem acima; depois aloque aqui os funcionários desta peça.</p>}
               </div>
             )}
-            {!modoSel && conc && <TerminoPrevisto key={`termino-${conc.id}`} conc={conc} carga={carga} />}
+            {!modoSel && conc && <TerminoPrevisto key={`termino-${conc.id}-${conc.finalizada}-${conc.horaFim}`} conc={conc} carga={carga} />}
           </>
         )
       })()}
@@ -2487,7 +2487,8 @@ function RelogioDaConcretagem({ conc, carga, aoFinalizar }) {
     const fimDia = retro.dia || dia
     const fimHora = retro.hora || hora.slice(0, 5)
     if (!conc.horaInicio) return setErro('Informe a hora de início no passo 1 (ou toque em "Começar agora").')
-    if (duracaoDaConcretagem({ ...conc, finalizada: fimDia, horaFim: fimHora }) == null) return setErro('O término não pode ser antes do início da concretagem.')
+    const problema = problemaDoTermino(conc, { dia: fimDia, hora: fimHora }, diaEHora())
+    if (problema) return setErro(problema)
     if (!window.confirm(`Salvar o término da concretagem nº ${conc.numero || '—'} em ${formatarData(fimDia)} às ${fimHora}?`)) return
     const r = await gravar({ finalizada: fimDia, horaFim: fimHora })
     if (!r?.erro) { await carga.marcarConcretagem(conc.pecas, conc.data, fimDia); aoFinalizar?.() }
@@ -2548,20 +2549,7 @@ function TerminoPrevisto({ conc, carga, passo }) {
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       {ok && <p className="sub" role="status" style={{ margin: '4px 0 0' }}>{ok}</p>}
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}><button className="btn" onClick={salvar}>Salvar o término previsto</button></div>
-      {/* Finalizar (pedido do dono, 10/12): grava sozinho o dia e a hora do clique como término da concretagem */}
-      <div className="o3d-caminhao" style={{ marginTop: 10 }}>
-        {conc.finalizada
-          ? <p style={{ margin: 0 }}><b style={{ color: 'var(--ok)' }}>✓ Concretagem finalizada em {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}</b>{' '}
-            <button className="link" onClick={async () => { const r = await carga.salvarConcDia({ ...conc, finalizada: null }); if (r?.erro) setErro(r.erro) }}>Desfazer</button></p>
-          : <button className="btn" onClick={async () => {
-            const agora = new Date()
-            const dia = hojeISO(agora), hora = agora.toTimeString().slice(0, 5)
-            if (!window.confirm(`Finalizar a concretagem nº ${conc.numero || '—'} agora (${formatarData(dia)} às ${hora})?`)) return
-            const r = await carga.salvarConcDia({ ...conc, finalizada: dia, horaFim: hora })
-            if (r?.erro) return setErro(r.erro)
-            setT({ ...t, horaFim: hora }); setErro(null); setOk(null)
-          }}>Finalizar a concretagem</button>}
-      </div>
+      <FinalizarConcretagem conc={conc} carga={carga} />
     </div>
   )
 }
@@ -2675,36 +2663,60 @@ function ConcretagemAberta({ conc, fechar, guidsSel, selecionar, porGuidEl, nome
   )
 }
 
-// Finalizar a concretagem no Acompanhamento (pedido do dono, 10/12): depois dos caminhões, um botão para a hora de
-// encerramento (agora) e grava; o início é o informado ou a chegada do 1º caminhão. Marca o término das peças.
+const diaEHora = (d = new Date()) => ({ dia: hojeISO(d), hora: d.toTimeString().slice(0, 5) })
+// Finalizar a concretagem (Acompanhamento e peça tocada no Plano): o botão abre o dia e a hora do término (pedido do
+// dono, 17/12: concretagem retroativa), já com agora se ela é de hoje; o início é o informado, a chegada do 1º
+// caminhão ou o digitado aqui. Marca o término das peças. Finalizada, "Alterar data e hora" corrige.
 function FinalizarConcretagem({ conc, carga }) {
   const [erro, setErro] = useState(null)
+  const [f, setF] = useState(null) // { dia, hora, inicio } enquanto o formulário está aberto
+  const [salvando, setSalvando] = useState(false)
   const abertos = conc.caminhoes.filter((c) => !c.descarregado).length
+  const inicio = inicioDaConcretagem(conc)
+  const comInicio = { ...conc, horaInicio: inicio ?? (f?.inicio || null) }
+  const abrir = () => { setErro(null); setF({ ...terminoSugerido(conc, diaEHora()), inicio: '' }) }
+  const mudar = (campos) => { setErro(null); setF({ ...f, ...campos }) }
   async function finalizar() {
-    const agora = new Date()
-    const dia = hojeISO(agora), hora = agora.toTimeString().slice(0, 5)
-    const inicio = inicioDaConcretagem(conc)
-    if (!inicio) return setErro('Sem hora de início nem chegada de caminhão: informe o início em Editar.')
-    const aviso = abertos ? `\n\n${abertos} ${abertos === 1 ? 'caminhão ainda não foi concluído' : 'caminhões ainda não foram concluídos'}.` : ''
-    if (!window.confirm(`Finalizar a concretagem nº ${conc.numero || '—'} agora, às ${hora}?${aviso}`)) return
-    const r = await carga.salvarConcDia({ ...conc, horaInicio: inicio, finalizada: dia, horaFim: hora })
+    const problema = problemaDoTermino(comInicio, f, diaEHora())
+    if (problema) return setErro(problema)
+    setSalvando(true)
+    const r = await carga.salvarConcDia({ ...comInicio, finalizada: f.dia, horaFim: f.hora })
+    if (!r?.erro) await carga.marcarConcretagem(conc.pecas, conc.data, f.dia)
+    setSalvando(false)
     if (r?.erro) return setErro(r.erro)
-    setErro(null)
-    await carga.marcarConcretagem(conc.pecas, conc.data, dia)
+    setErro(null); setF(null)
   }
   async function desfazer() {
     const r = await carga.salvarConcDia({ ...conc, finalizada: null, horaFim: null })
     if (r?.erro) return setErro(r.erro)
     await carga.marcarConcretagem(conc.pecas, conc.data, null)
   }
-  const duracao = conc.finalizada ? duracaoDaConcretagem({ ...conc, horaInicio: inicioDaConcretagem(conc) }) : null
+  const duracao = f ? duracaoDaConcretagem({ ...comInicio, finalizada: f.dia, horaFim: f.hora }) : conc.finalizada ? duracaoDaConcretagem(comInicio) : null
   return (
     <div className="o3d-lancar" style={{ marginTop: 12 }}>
-      {conc.finalizada
-        ? <p style={{ margin: 0 }}><b style={{ color: 'var(--ok)' }}>✓ Concretagem finalizada em {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}</b>
-          {duracao != null ? <> · durou <b>{textoMinutos(duracao)}</b></> : null}{' '}
-          <button className="link" onClick={desfazer}>Desfazer</button></p>
-        : <button className="btn" style={{ width: '100%' }} onClick={finalizar}>■ Finalizar concretagem</button>}
+      {f
+        ? <>
+          <b>Término da concretagem nº {conc.numero || '—'}</b>
+          <div className="o3d-datas" style={{ marginTop: 6 }}>
+            {!inicio && <label className="gv-campo">Hora de início ({formatarData(conc.data)})<input type="time" value={f.inicio} onChange={(e) => mudar({ inicio: e.target.value })} /></label>}
+            <label className="gv-campo">Dia do término<input type="date" value={f.dia} min={conc.data} max={hojeISO()} onChange={(e) => mudar({ dia: e.target.value })} /></label>
+            <label className="gv-campo">Hora do término<input type="time" value={f.hora} onChange={(e) => mudar({ hora: e.target.value })} /></label>
+          </div>
+          <small className="sub" style={{ display: 'block', margin: '4px 0 0' }}>
+            {inicio ? `Início: ${formatarData(conc.data)} às ${inicio}` : 'Sem hora de início nem chegada de caminhão.'}{duracao != null && <> · duração <b>{textoMinutos(duracao)}</b></>}{' '}
+            <button type="button" className="link" onClick={() => mudar(diaEHora())}>Usar agora</button>
+          </small>
+          {abertos > 0 && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {abertos} {abertos === 1 ? 'caminhão ainda não foi concluído' : 'caminhões ainda não foram concluídos'}.</p>}
+          <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+            <button className="btn" disabled={salvando} onClick={finalizar}>{conc.finalizada ? 'Salvar data e hora' : '■ Finalizar concretagem'}</button>
+            <button className="btn leve" disabled={salvando} onClick={() => { setF(null); setErro(null) }}>Cancelar</button>
+          </div>
+        </>
+        : conc.finalizada
+          ? <p style={{ margin: 0 }}><b style={{ color: 'var(--ok)' }}>✓ Concretagem finalizada em {formatarData(conc.finalizada)}{conc.horaFim ? ` às ${conc.horaFim}` : ''}</b>
+            {duracao != null ? <> · durou <b>{textoMinutos(duracao)}</b></> : null}{' '}
+            <button className="link" onClick={abrir}>Alterar data e hora</button>{' · '}<button className="link" onClick={desfazer}>Desfazer</button></p>
+          : <button className="btn" style={{ width: '100%' }} onClick={abrir}>■ Finalizar concretagem</button>}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
     </div>
   )

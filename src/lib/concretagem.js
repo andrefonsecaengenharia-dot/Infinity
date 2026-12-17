@@ -183,6 +183,22 @@ export function inicioDaConcretagem(conc) {
   if (HORA.test(conc.horaInicio ?? '')) return conc.horaInicio
   return (conc.caminhoes ?? []).map((c) => c.chegada).filter((h) => HORA.test(h ?? '')).sort()[0] ?? null
 }
+// Finalizar com data e hora (pedido do dono, 17/12: concretagem retroativa). O que já vem preenchido: o término já
+// informado; concretagem de hoje = agora; de dia passado = o dia dela, com a hora em branco (quem finaliza digita).
+export function terminoSugerido(conc, agora) {
+  if (conc.finalizada) return { dia: conc.finalizada, hora: conc.horaFim ?? '' }
+  return conc.data < agora.dia ? { dia: conc.data, hora: conc.horaFim ?? '' } : agora
+}
+// Por que o término não vale, ou null. agora = { dia, hora }: término no futuro não existe.
+export function problemaDoTermino(conc, { dia, hora }, agora) {
+  if (!DATA.test(dia ?? '')) return 'Informe o dia do término.'
+  if (!HORA.test(hora ?? '')) return 'Informe a hora do término.'
+  const horaInicio = inicioDaConcretagem(conc)
+  if (!horaInicio) return 'Falta a hora de início da concretagem.'
+  if (dia > agora.dia || (dia === agora.dia && hora > agora.hora)) return 'O término não pode ser no futuro.'
+  if (duracaoDaConcretagem({ data: conc.data, horaInicio, finalizada: dia, horaFim: hora }) == null) return 'O término não pode ser antes do início da concretagem.'
+  return null
+}
 // Caminhão concluído (pedido do dono, 10/12): zerou = concluído sozinho; concluir sem zerar = o que sobrou é perda.
 // A hora da conclusão vira o fim da descarga quando ele não foi informado (`saidaAuto` para desfazer igual).
 export function concluirCaminhao(c, hora) {

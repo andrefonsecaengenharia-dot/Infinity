@@ -19,6 +19,7 @@ import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, a
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
+import { ligarConcreto, nomeDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
@@ -1643,6 +1644,7 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
   if (id) {
     item = itemDaObra(id)
     if (!item) return falha('Item não encontrado no orçamento.')
+    if (item.concreto && limpo.unidade !== 'm³') return falha('O item concreto é em m³: o preço é por metro cúbico.')
     Object.assign(item, limpo)
     delete item.preco // item antigo, de preço único: agora vale material + mão de obra
   } else {
@@ -1651,6 +1653,24 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
   }
   for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]
   return salvo('orcamento_modelo', { id: item.id, orcamento: copia(o) })
+}
+
+// Item concreto (pedido do dono, 18/12): preço por m³, já ligado às peças (guids) da classe; classe null = as peças sem
+// preço próprio. Incluir de novo a mesma classe troca o preço; um item da planilha com o mesmo nome vira o do concreto.
+export function salvarConcreto({ classe = null, preco, guids }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores() ?? validarPrecoConcreto(preco)
+  if (erro) return falha(erro)
+  if (classe && lerClasse(classe) !== classe) return falha('Classe do concreto inválida (ex.: C30).')
+  if (!Array.isArray(guids) || !guids.length || guids.some((g) => !guidValido(g))) return falha('Nenhuma peça de concreto para este item.')
+  const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
+  const nome = nomeDoConcreto(classe)
+  let item = o.itens.find((it) => it.concreto && it.concreto.classe === classe) ?? o.itens.find((it) => !it.concreto && it.unidade === 'm³' && it.descricao.toLowerCase() === nome.toLowerCase())
+  if (!item) { item = { id: `it-${crypto.randomUUID()}`, codigo: '', descricao: nome, unidade: 'm³', maoDeObra: 0, quantidadeAvulsa: 0 }; o.itens.push(item) }
+  Object.assign(item, precosDoItem(item), { material: lerPreco(preco), concreto: { classe } })
+  delete item.preco
+  o.pecas = ligarConcreto(o, item, guids)
+  return salvo('orcamento_modelo', copia(o))
 }
 
 // Itens vindos da planilha da empresa. Mesmo serviço na mesma unidade de um item que já existe
@@ -1678,7 +1698,7 @@ export function importarPlanilhaOrcamento(itens, { ligacoes = {} } = {}) {
     if (!medidaDaUnidade(limpo.unidade) && limpo.unidade !== 'un' && limpo.quantidadePlanilha != null) limpo.quantidadeAvulsa = limpo.quantidadePlanilha
     let item = o.itens.find((x) => x.unidade === limpo.unidade && x.descricao.toLowerCase() === limpo.descricao.toLowerCase())
     if (item) { Object.assign(item, limpo); delete item.preco; atualizados++ } else { item = { id: `it-${crypto.randomUUID()}`, quantidadeAvulsa: 0, ...limpo }; o.itens.push(item); criados++ }
-    for (const g of ligacoes[i] ?? []) { o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), item.id])]; pecasLigadas.add(g) }
+    for (const g of ligacoes[i] ?? []) { o.pecas[g] = soUmConcreto(o.itens, [...new Set([...(o.pecas[g] ?? []), item.id])]); pecasLigadas.add(g) }
   })
   return salvo('orcamento_modelo', { criados, atualizados, pecasLigadas: pecasLigadas.size, orcamento: copia({ ...o, medidas: medidasDaObra() }) })
 }
@@ -1691,7 +1711,7 @@ export function adicionarItemAsPecas(itemId, guids) {
   const o = orcamentosModelo[obraAtualId]
   if (!o || !itemDaObra(itemId)) return falha('Item não encontrado no orçamento.')
   if (!Array.isArray(guids) || guids.length === 0 || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
-  for (const g of guids) o.pecas[g] = [...new Set([...(o.pecas[g] ?? []), itemId])]
+  for (const g of guids) o.pecas[g] = soUmConcreto(o.itens, [...new Set([...(o.pecas[g] ?? []), itemId])])
   return salvo('orcamento_modelo', copia(o))
 }
 
@@ -1715,7 +1735,7 @@ export function ligarPecaOrcamento(guid, itemIds) {
   if (!o) return falha('Comece o orçamento pelo modelo antes.')
   if (!guidValido(guid)) return falha('Peça inválida.')
   if (!Array.isArray(itemIds) || itemIds.some((id) => !itemDaObra(id))) return falha('Item não encontrado no orçamento.')
-  o.pecas[guid] = [...new Set(itemIds)]
+  o.pecas[guid] = soUmConcreto(o.itens, [...new Set(itemIds)])
   return salvo('orcamento_modelo', copia(o))
 }
 

@@ -19,7 +19,7 @@ import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, a
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
-import { ligarConcreto, nomeDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
+import { CLASSES_SLUMP, itemDoConcreto, ligarConcreto, nomeDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
@@ -1656,18 +1656,21 @@ export function salvarItemOrcamento(id, dados, { guids = [] } = {}) {
 }
 
 // Item concreto (pedido do dono, 18/12): preço por m³, já ligado às peças (guids) da classe; classe null = as peças sem
-// preço próprio. Incluir de novo a mesma classe troca o preço; um item da planilha com o mesmo nome vira o do concreto.
-export function salvarConcreto({ classe = null, preco, guids }) {
+// preço próprio; slump (S100, S160…) tem preço separado. Sem guids: só o preço (o caminhão daquele slump usa ele).
+// Incluir de novo a mesma classe e slump troca o preço; um item da planilha com o mesmo nome vira o do concreto.
+export function salvarConcreto({ classe = null, slump = null, preco, guids = [] }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirValores() ?? validarPrecoConcreto(preco)
   if (erro) return falha(erro)
   if (classe && lerClasse(classe) !== classe) return falha('Classe do concreto inválida (ex.: C30).')
-  if (!Array.isArray(guids) || !guids.length || guids.some((g) => !guidValido(g))) return falha('Nenhuma peça de concreto para este item.')
+  if (slump && !CLASSES_SLUMP.some((c) => c.id === slump)) return falha('Escolha o slump da lista (ex.: S100).')
+  if (!Array.isArray(guids) || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
+  if (!guids.length && !slump && !itemDoConcreto(orcamentosModelo[obraAtualId]?.itens, classe, slump)) return falha('Nenhuma peça de concreto para este item.')
   const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
-  const nome = nomeDoConcreto(classe)
-  let item = o.itens.find((it) => it.concreto && it.concreto.classe === classe) ?? o.itens.find((it) => !it.concreto && it.unidade === 'm³' && it.descricao.toLowerCase() === nome.toLowerCase())
+  const nome = nomeDoConcreto(classe, slump)
+  let item = itemDoConcreto(o.itens, classe, slump) ?? o.itens.find((it) => !it.concreto && it.unidade === 'm³' && it.descricao.toLowerCase() === nome.toLowerCase())
   if (!item) { item = { id: `it-${crypto.randomUUID()}`, codigo: '', descricao: nome, unidade: 'm³', maoDeObra: 0, quantidadeAvulsa: 0 }; o.itens.push(item) }
-  Object.assign(item, precosDoItem(item), { material: lerPreco(preco), concreto: { classe } })
+  Object.assign(item, precosDoItem(item), { material: lerPreco(preco), concreto: { classe, slump } })
   delete item.preco
   o.pecas = ligarConcreto(o, item, guids)
   return salvo('orcamento_modelo', copia(o))

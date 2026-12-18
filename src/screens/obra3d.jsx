@@ -18,7 +18,7 @@ import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
-import { custoDoConcreto, precosDoConcreto } from '../lib/custoConcreto.js'
+import { custoDoConcreto, nomeDoConcreto, precosDoConcreto } from '../lib/custoConcreto.js'
 import { CustoDoConcreto, ItemConcreto } from '../components/custoConcreto.jsx'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
@@ -121,7 +121,7 @@ export function Obra3D({ goto }) {
     comecarOrcamento: (porTipo) => ler(comecarOrcamentoModelo({ porTipo }), () => avisar(porTipo ? 'Orçamento começado com um item por tipo de peça' : 'Orçamento vazio começado: toque numa peça para criar o primeiro item')),
     salvarItem: async (id, dados, opcoes) => {
       const r = await salvarItemOrcamento(id, dados, opcoes); if (r.erro) avisar(r.erro); else { avisar(id ? 'Item salvo' : 'Item criado'); recarregar() } return r },
-    salvarConcreto: async (d) => { const r = await salvarConcreto(d); if (r.erro) return r; avisar(`✓ Concreto${d.classe ? ` ${d.classe}` : ''} no orçamento`); recarregar(); return r },
+    salvarConcreto: async (d) => { const r = await salvarConcreto(d); if (r.erro) return r; avisar(`✓ ${nomeDoConcreto(d.classe, d.slump)} no orçamento`); recarregar(); return r },
     apagarItem: async (id) => { const r = await apagarItemOrcamento(id); if (r.erro) return avisar(r.erro); avisar('Item apagado'); recarregar() },
     salvarMedida: async (guid, unidade, valor) => { const r = await salvarMedidaPeca(guid, unidade, valor); if (r.erro) avisar(r.erro); else { avisar(String(valor).trim() ? 'Medida da peça salva' : 'Voltou à medida do IFC'); recarregar() } return r },
     cortar: async (guid, corte, pcts) => { const r = await cortarPeca(guid, corte, pcts); if (r.erro) avisar(r.erro); else { avisar(`✓ Peça cortada em ${corte.regioes.length} partes`); recarregar() } return r },
@@ -1176,7 +1176,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             {(() => {
               const concreto = data.modelo.elementos.filter((e) => e.guid && aceitaConcreto(e))
               return <ItemConcreto orcamento={data.orcamentoModelo} carga={carga} porClasse={volumePorClasse(concreto, (e) => classeDoGuid(e.guid), (e) => volumeDoGuid(e.guid))}
-                pecas={concreto.map((e) => ({ guid: e.guid, classe: classeDoGuid(e.guid), volume: volumeDoGuid(e.guid) }))} />
+                pecas={concreto.map((e) => ({ guid: e.guid, tipo: e.tipo, classe: classeDoGuid(e.guid), volume: volumeDoGuid(e.guid) }))} />
             })()}
             {orcMod
               ? <AbaOrcamentoModelo orc={orcMod} vista={itemVisto} ver={(id) => { setItemVisto(id); setTarefaVista(null) }} carga={carga} fixar={(id) => { setItemFixo(id); setItemVisto(null) }} />

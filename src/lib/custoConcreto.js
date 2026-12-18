@@ -3,7 +3,7 @@
 // O item é um item comum do orçamento (em m³) com a marca concreto: { classe, slump } — classe null = as peças sem preço
 // próprio; slump null = qualquer um. Item sem peça ligada vale como tabela: é o preço do caminhão daquele slump.
 import { lerPreco, precosDoItem } from './orcamentoModelo.js'
-import { distribuicaoDoCaminhao } from './concretagem.js'
+import { distribuicaoDoCaminhao, lerClasse } from './concretagem.js'
 
 const centavos = (v) => Math.round(v * 100) / 100
 
@@ -75,12 +75,24 @@ export function concretoEmDobro({ itens, pecas }, guids) {
   return guids.filter((g) => pecas[g]?.some((id) => m3.has(id))).length
 }
 
-// Programado (volume de projeto × preço do item da peça) e lançado (m³ de cada caminhão × o preço do slump da nota dele;
-// sem preço para esse slump, o do item da peça). concs: as concretagens que contam. semPreco: peças fora das duas somas.
-// porSlump: o lançado aberto por slump e preço.
+// O preço do concreto que veio no caminhão: o da classe dele com o slump da nota; sem esse slump, outro preço da mesma
+// classe (o da peça primeiro); sem a classe, o geral. null = falta incluir o preço dessa classe.
+function precoDoCaminhao({ tabela, porPeca }, classe, slump, guid) {
+  const daPeca = porPeca[guid]
+  for (const c of new Set([classe ?? daPeca?.classe ?? null, null])) {
+    const p = tabela[chave(c, slump)] ?? (daPeca && daPeca.classe === c ? daPeca.preco : null) ?? tabela[chave(c)] ?? Object.entries(tabela).find(([k]) => k.startsWith(chave(c)))?.[1]
+    if (p != null) return p
+  }
+  return null
+}
+
+// Programado (volume de projeto × preço do item da peça) e lançado (m³ de cada caminhão × o preço da classe e do slump da
+// nota dele, mesmo que a peça seja de outra classe no IFC: pedido do dono, 18/12, é o concreto que se paga).
+// concs: as concretagens que contam. semPreco: peças fora do programado. porClasse: o lançado aberto por classe, slump e
+// preço; preco null = classe sem preço no orçamento (fora do custo lançado, somada em m3SemPreco).
 export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
   const alvo = new Set(guids)
-  const t = { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, semPreco: 0, semVolume: 0 }
+  const t = { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, m3SemPreco: 0, semPreco: 0, semVolume: 0 }
   for (const g of alvo) {
     const p = precos.porPeca[g]
     if (!p) { t.semPreco++; continue }
@@ -90,18 +102,21 @@ export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
   }
   const linhas = {}
   for (const conc of concs) for (const cam of conc.caminhoes ?? []) for (const d of distribuicaoDoCaminhao(cam, conc)) {
-    const p = precos.porPeca[d.guid]
-    if (!p || !alvo.has(d.guid)) continue
+    if (!alvo.has(d.guid)) continue
+    const classe = lerClasse(cam.classeNota) ?? lerClasse(cam.classeExtra) ?? lerClasse(cam.classe) ?? lerClasse(conc.classe)
     const slump = classeDoSlump(cam.slump)
-    const preco = precos.tabela[chave(p.classe, slump)] ?? p.preco
-    t.lancado += d.m3 * preco; t.m3Lancado += d.m3
-    const l = (linhas[`${slump}|${preco}`] ??= { slump, preco, m3: 0 })
+    const preco = precoDoCaminhao(precos, classe, slump, d.guid)
+    t.m3Lancado += d.m3
+    if (preco == null) t.m3SemPreco += d.m3
+    else t.lancado += d.m3 * preco
+    const l = (linhas[`${classe}|${slump}|${preco}`] ??= { classe, slump, preco, m3: 0, custo: preco == null ? null : 0 })
     l.m3 += d.m3
+    if (preco != null) l.custo += d.m3 * preco
   }
   const r3 = (n) => Math.round(n * 1000) / 1000
   return {
-    ...t, programado: centavos(t.programado), lancado: centavos(t.lancado), m3Programado: r3(t.m3Programado), m3Lancado: r3(t.m3Lancado),
-    porSlump: Object.values(linhas).map((l) => ({ ...l, m3: r3(l.m3) })).sort((a, b) => a.preco - b.preco),
+    ...t, programado: centavos(t.programado), lancado: centavos(t.lancado), m3Programado: r3(t.m3Programado), m3Lancado: r3(t.m3Lancado), m3SemPreco: r3(t.m3SemPreco),
+    porClasse: fechar(Object.values(linhas)).sort(porClasseEPreco),
   }
 }
 
@@ -114,7 +129,8 @@ export function totalDoConcreto(pecas, precos) {
 }
 // nome: "Grupo › Tarefa". O grupo só conta se for "Concretagem": "Estrutura de Concreto › Forma" não é concretagem.
 const ehConcretagem = (nome) => /concretagem/i.test(nome ?? '') || /concret/i.test((nome ?? '').split(' › ').at(-1))
-const numeroDaClasse = (c) => (c ? Number(c.slice(1)) : Infinity)
+const numeroDaClasse = (c) => (c ? Number(c.slice(1)) : 999)
+const porClasseEPreco = (a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe) || (a.preco ?? 1e9) - (b.preco ?? 1e9)
 // m³ e custo de cada classe do IFC, aberta por slump e preço.
 export function custoPorClasse(pecas, precos) {
   const linhas = {}
@@ -125,7 +141,7 @@ export function custoPorClasse(pecas, precos) {
     l.m3 += x.volume ?? 0
     if (p) l.custo += (x.volume ?? 0) * p.preco
   }
-  return fechar(Object.values(linhas)).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe) || (a.preco ?? Infinity) - (b.preco ?? Infinity))
+  return fechar(Object.values(linhas)).sort(porClasseEPreco)
 }
 // m³ e custo de cada tarefa do cronograma com peça de concreto. etapas: [{ uid, nome, inicio, fim, guids }].
 // Peça em várias tarefas: conta na de concretagem, se houver; senão é dividida entre elas (o total não dobra).

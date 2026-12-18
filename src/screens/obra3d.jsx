@@ -1177,7 +1177,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               const concreto = data.modelo.elementos.filter((e) => e.guid && aceitaConcreto(e))
               const tarefaDe = Object.fromEntries((projeto?.tarefas ?? []).map((x) => [x.uid, x]))
               const etapas = (projeto ? ligacoes : []).filter((l) => l.pecas.length).map((l) => ({ uid: l.uid, nome: nomeTarefa[l.uid] ?? '', inicio: tarefaDe[l.uid]?.inicio ?? null, fim: tarefaDe[l.uid]?.fim ?? null, guids: l.pecas.map((id) => porId[id]?.guid).filter(Boolean) }))
-              return <ItemConcreto etapas={etapas} orcamento={data.orcamentoModelo} carga={carga} porClasse={volumePorClasse(concreto, (e) => classeDoGuid(e.guid), (e) => volumeDoGuid(e.guid))}
+              return <ItemConcreto etapas={etapas} concs={concDia} orcamento={data.orcamentoModelo} carga={carga} porClasse={volumePorClasse(concreto, (e) => classeDoGuid(e.guid), (e) => volumeDoGuid(e.guid))}
                 pecas={concreto.map((e) => ({ guid: e.guid, tipo: e.tipo, classe: classeDoGuid(e.guid), volume: volumeDoGuid(e.guid) }))} />
             })()}
             {orcMod
@@ -2021,7 +2021,7 @@ function PlanoDeConcretagem({ custoDe, relatorio, irAcompanhamento, nVarios = 0,
           {proc.map(({ etapa: e, conc, sit }) => (
             <li key={e.id} className="o3d-etapa-linha"><button className="btn leve" style={{ flex: 1, textAlign: 'left' }} onClick={() => setJanela(e.id)}>
               <i className="o3d-cor-etapa" style={{ background: cores[e.id] }} />{e.nome}{e.data ? ` · ${formatarData(e.data)}` : ''}{conc ? ` · concretagem nº ${conc.numero || '—'}${conc.finalizada ? ` · ${textoMinutos(duracaoDaConcretagem(conc))}` : sit.tom === 'critico' ? '' : ' · em andamento'}` : ''} · {sit.tom === 'critico' ? <b className="o3d-aceite reprovado">{sit.texto}</b> : sit.texto}
-              {(() => { const c = custoDe(conc?.pecas ?? e.pecas, conc ? [conc] : []); return c && <small style={{ display: 'block' }}>programado {formatarPreco(c.programado)} · lançado {formatarPreco(c.lancado)}</small> })()}
+              {(() => { const c = custoDe(conc?.pecas ?? e.pecas, conc ? [conc] : []); return c && <small style={{ display: 'block' }}>programado {formatarPreco(c.programado)} · lançado {formatarPreco(c.lancado)}{c.m3SemPreco > 0 ? ' (há classe sem preço)' : ''}</small> })()}
             </button>
               {/* relatório e lixeira na própria linha (pedido do dono, 10/12) */}
               <button className="btn leve o3d-icone" title={conc ? `Relatório da ${e.nome} (PDF)` : 'Sem concretagem: nada para exportar'} aria-label={`Exportar o relatório da ${e.nome}`} disabled={!conc} onClick={() => relatorio(conc)}>📄</button>

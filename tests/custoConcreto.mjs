@@ -25,8 +25,8 @@ conferir('avisa a peça que já está em outro item em m³', m.concretoEmDobro({
 const precos = m.precosDoConcreto(orc)
 const volumeDe = (g) => ({ A: 10, B: 2.5, C: 3, D: null })[g] ?? null
 const conc = { pecas: ['A', 'B'], caminhoes: [{ nf: '1', m3: 8, distribuicao: [{ guid: 'A', m3: 8 }] }, { nf: '2', m3: 8, distribuicao: [{ guid: 'A', m3: 3 }, { guid: 'B', m3: 2 }] }] }
-conferir('programado = projeto × preço; lançado = caminhões × preço; a sobra do caminhão não entra', m.custoDoConcreto(['A', 'B', 'C'], [conc], { precos, volumeDe }), { programado: 7000, lancado: 7400, m3Programado: 12.5, m3Lancado: 13, semPreco: 1, semVolume: 0, porSlump: [{ slump: null, preco: 400, m3: 2 }, { slump: null, preco: 600, m3: 11 }] })
-conferir('peça sem volume no IFC é contada à parte', m.custoDoConcreto(['D'], [], { precos: { porPeca: { D: { preco: 500, classe: null } }, tabela: {} }, volumeDe }), { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, semPreco: 0, semVolume: 1, porSlump: [] })
+conferir('programado = projeto × preço; lançado = caminhões × preço; a sobra do caminhão não entra', m.custoDoConcreto(['A', 'B', 'C'], [conc], { precos, volumeDe }), { programado: 7000, lancado: 7400, m3Programado: 12.5, m3Lancado: 13, m3SemPreco: 0, semPreco: 1, semVolume: 0, porClasse: [{ classe: null, slump: null, preco: 400, m3: 2, custo: 800 }, { classe: null, slump: null, preco: 600, m3: 11, custo: 6600 }] })
+conferir('peça sem volume no IFC é contada à parte', m.custoDoConcreto(['D'], [], { precos: { porPeca: { D: { preco: 500, classe: null } }, tabela: {} }, volumeDe }), { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, m3SemPreco: 0, semPreco: 0, semVolume: 1, porClasse: [] })
 conferir('o programado bate com o total do item no orçamento', calcularOrcamento({ itens: [geral], pecas: { A: ['g'], B: ['g'] } }, [{ id: 1, guid: 'A', volume: 10 }, { id: 2, guid: 'B', volume: 2.5 }]).total, m.custoDoConcreto(['A', 'B'], [], { precos: { porPeca: { A: { preco: 400 }, B: { preco: 400 } }, tabela: {} }, volumeDe }).programado)
 
 // S100 e S160 com preços diferentes
@@ -37,11 +37,23 @@ conferir('slump da nota em cm → classe da norma', [4, 9.5, 10, 14, 15.9, 16, 2
   const ps = m.precosDoConcreto({ itens: [s100, s160], pecas: { A: ['a'] } })
   const c = { pecas: ['A'], caminhoes: [{ slump: 14, m3: 6, distribuicao: [{ guid: 'A', m3: 6 }] }, { slump: 18, m3: 4, distribuicao: [{ guid: 'A', m3: 4 }] }, { slump: 23, m3: 1, distribuicao: [{ guid: 'A', m3: 1 }] }] }
   const r = m.custoDoConcreto(['A'], [c], { precos: ps, volumeDe })
-  conferir('programado pelo slump do projeto; lançado pelo slump de cada nota; slump sem preço usa o da peça', [r.programado, r.lancado, r.porSlump.map((l) => `${l.slump} ${l.m3}×${l.preco}`)], [4800, 5440, ['S100 6×480', 'S220 1×480', 'S160 4×520']])
+  conferir('programado pelo slump do projeto; lançado pelo slump de cada nota; slump sem preço usa o da peça', [r.programado, r.lancado, r.porClasse.map((l) => `${l.slump} ${l.m3}×${l.preco}`)], [4800, 5440, ['S100 6×480', 'S220 1×480', 'S160 4×520']])
   conferir('marcar a peça no outro slump da mesma classe troca', m.ligarConcreto({ itens: [s100, s160], pecas: { A: ['a'] } }, s160, ['A']), { A: ['b'] })
 }
 
 conferir('já há preço da classe, também o salvo antes de existir o slump', [m.temPrecoDaClasse([{ id: 'x', concreto: { classe: 'C30' } }], 'C30'), m.temPrecoDaClasse([{ id: 'x', concreto: { classe: 'C30' } }], null), m.temPrecoDaClasse(undefined, null)], [true, false, false])
+
+// o lançado segue a classe da nota, não a da peça (caso real: nota C50 em peça C35 sem preço dava R$ 0)
+{
+  const item = (id, classe, slump, material) => ({ id, unidade: 'm³', material, maoDeObra: 0, concreto: { classe, slump } })
+  const cam = (classeNota, slump, m3) => ({ classe: 'C35', classeNota, slump, m3, distribuicao: [{ guid: 'A', m3 }] })
+  const c = { classe: 'C35', pecas: ['A'], caminhoes: [cam('C50', 14, 6), cam('C50', 18, 2), cam('C40', 14, 1), cam(null, 14, 3)] }
+  const custo = (itens, pecas = {}) => { const r = m.custoDoConcreto(['A'], [c], { precos: m.precosDoConcreto({ itens, pecas }), volumeDe }); return [r.lancado, r.m3Lancado, r.m3SemPreco, r.porClasse.map((l) => `${l.classe} ${l.slump} ${l.m3}×${l.preco}`)] }
+  conferir('nota C50 em peça C35 sem preço: usa o C50; as outras classes ficam sem preço', custo([item('a', 'C50', 'S100', 600)]), [4800, 12, 4, ['C35 S100 3×null', 'C40 S100 1×null', 'C50 S100 6×600', 'C50 S160 2×600']])
+  conferir('incluir outra classe mantém a anterior e soma a nova', custo([item('a', 'C50', 'S100', 600), item('b', 'C50', 'S160', 620), item('c', 'C40', 'S100', 500), item('d', 'C35', 'S100', 450)], { A: ['d'] }), [6690, 12, 0, ['C35 S100 3×450', 'C40 S100 1×500', 'C50 S100 6×600', 'C50 S160 2×620']])
+  conferir('sem classe na nota, vale a classe acrescentada no caminhão', m.custoDoConcreto(['A'], [{ ...c, caminhoes: [{ ...cam(null, 14, 2), classeExtra: 'C50' }] }], { precos: m.precosDoConcreto({ itens: [item('a', 'C50', 'S100', 600)], pecas: {} }), volumeDe }).lancado, 1200)
+  conferir('preço geral vale para a classe sem preço próprio', custo([item('a', 'C50', null, 600), item('g', null, null, 400)], { A: ['g'] })[0], 8 * 600 + 4 * 400)
+}
 
 // tabelas: por classe e por etapa do cronograma
 {

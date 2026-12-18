@@ -38,6 +38,19 @@ export function ligarConcreto({ itens, pecas }, item, guids) {
   return novo
 }
 
+// O orçamento com o preço incluído (ou trocado, se a classe e o slump já existem). É o que se grava e também a prévia
+// das tabelas enquanto o preço é digitado. idNovo: o id se o item ainda não existe; um item da planilha com o mesmo nome vira este.
+export function incluirConcreto(orcamento, { classe = null, slump = null, preco, guids = [] }, idNovo) {
+  const { itens, pecas } = orcamento ?? { itens: [], pecas: {} }
+  const nome = nomeDoConcreto(classe, slump)
+  const antes = itemDoConcreto(itens, classe, slump) ?? itens.find((it) => !it.concreto && it.unidade === 'm³' && it.descricao.toLowerCase() === nome.toLowerCase())
+  const base = antes ?? { id: idNovo, codigo: '', descricao: nome, unidade: 'm³', maoDeObra: 0, quantidadeAvulsa: 0 }
+  const item = { ...base, ...precosDoItem(base), material: lerPreco(preco), concreto: { classe, slump } }
+  delete item.preco
+  const novos = antes ? itens.map((it) => (it.id === item.id ? item : it)) : [...itens, item]
+  return { ...orcamento, itens: novos, pecas: ligarConcreto({ itens: novos, pecas }, item, guids) }
+}
+
 // Ligando à mão ou pela planilha: dos itens de concreto da peça fica só o último ligado (dois contariam em dobro).
 export function soUmConcreto(itens, ids) {
   const concreto = new Set(itens.filter((it) => it.concreto).map((it) => it.id))
@@ -45,12 +58,12 @@ export function soUmConcreto(itens, ids) {
   return ids.filter((id) => !concreto.has(id) || id === vale)
 }
 
-// { porPeca: { guid: { preco, classe } }, tabela } das peças com item de concreto (só o material: é o preço da
+// { porPeca: { guid: { preco, classe, slump } }, tabela } das peças com item de concreto (só o material: é o preço da
 // concreteira). tabela: o preço de cada classe e slump. Sem item nenhum: null.
 export function precosDoConcreto(orcamento) {
   const itens = (orcamento?.itens ?? []).filter((it) => it.concreto)
   if (!itens.length) return null
-  const porId = Object.fromEntries(itens.map((it) => [it.id, { preco: precosDoItem(it).material, classe: it.concreto.classe ?? null }]))
+  const porId = Object.fromEntries(itens.map((it) => [it.id, { preco: precosDoItem(it).material, classe: it.concreto.classe ?? null, slump: it.concreto.slump ?? null }]))
   const porPeca = {}
   for (const [g, ids] of Object.entries(orcamento.pecas)) for (const id of ids) if (porId[id]) porPeca[g] = porId[id]
   return { porPeca, tabela: Object.fromEntries(itens.map((it) => [chaveDoItem(it), porId[it.id].preco])) }
@@ -90,4 +103,49 @@ export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
     ...t, programado: centavos(t.programado), lancado: centavos(t.lancado), m3Programado: r3(t.m3Programado), m3Lancado: r3(t.m3Lancado),
     porSlump: Object.values(linhas).map((l) => ({ ...l, m3: r3(l.m3) })).sort((a, b) => a.preco - b.preco),
   }
+}
+
+// ── Tabelas da aba Orçamento (pedido do dono, 18/12) ── pecas: [{ guid, classe, volume }]. preco null = peças sem preço.
+const fechar = (linhas) => linhas.map((l) => ({ ...l, m3: Math.round(l.m3 * 1000) / 1000, custo: l.custo == null ? null : centavos(l.custo) }))
+// O total das duas tabelas: um só, arredondado uma vez (somar linhas arredondadas daria centavos de diferença).
+export function totalDoConcreto(pecas, precos) {
+  const custo = pecas.reduce((v, x) => v + (x.volume ?? 0) * (precos.porPeca[x.guid]?.preco ?? 0), 0)
+  return fechar([{ m3: pecas.reduce((v, x) => v + (x.volume ?? 0), 0), custo }])[0]
+}
+// nome: "Grupo › Tarefa". O grupo só conta se for "Concretagem": "Estrutura de Concreto › Forma" não é concretagem.
+const ehConcretagem = (nome) => /concretagem/i.test(nome ?? '') || /concret/i.test((nome ?? '').split(' › ').at(-1))
+const numeroDaClasse = (c) => (c ? Number(c.slice(1)) : Infinity)
+// m³ e custo de cada classe do IFC, aberta por slump e preço.
+export function custoPorClasse(pecas, precos) {
+  const linhas = {}
+  for (const x of pecas) {
+    const p = precos.porPeca[x.guid]
+    const l = (linhas[`${x.classe}|${p?.slump}|${p?.preco}`] ??= { classe: x.classe ?? null, slump: p?.slump ?? null, preco: p?.preco ?? null, pecas: 0, m3: 0, custo: p ? 0 : null })
+    l.pecas++
+    l.m3 += x.volume ?? 0
+    if (p) l.custo += (x.volume ?? 0) * p.preco
+  }
+  return fechar(Object.values(linhas)).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe) || (a.preco ?? Infinity) - (b.preco ?? Infinity))
+}
+// m³ e custo de cada tarefa do cronograma com peça de concreto. etapas: [{ uid, nome, inicio, fim, guids }].
+// Peça em várias tarefas: conta na de concretagem, se houver; senão é dividida entre elas (o total não dobra).
+// Por último, o que não está em tarefa nenhuma (uid null).
+export function custoPorEtapa(pecas, precos, etapas) {
+  const tarefasDe = {}
+  for (const e of etapas) for (const g of new Set(e.guids)) (tarefasDe[g] ??= []).push(e)
+  const linhas = {}
+  for (const x of pecas) {
+    const todas = tarefasDe[x.guid] ?? [{ uid: null, nome: null, inicio: null, fim: null }]
+    const doConcreto = todas.filter((e) => ehConcretagem(e.nome))
+    const vale = doConcreto.length ? doConcreto : todas
+    const preco = precos.porPeca[x.guid]?.preco
+    for (const e of vale) {
+      const l = (linhas[e.uid] ??= { uid: e.uid, nome: e.nome, inicio: e.inicio, fim: e.fim, pecas: 0, m3: 0, custo: 0, semPreco: 0 })
+      l.pecas++
+      l.m3 += (x.volume ?? 0) / vale.length
+      if (preco == null) l.semPreco++
+      else l.custo += ((x.volume ?? 0) * preco) / vale.length
+    }
+  }
+  return fechar(Object.values(linhas)).sort((a, b) => (a.uid == null) - (b.uid == null) || (a.inicio ?? '9').localeCompare(b.inicio ?? '9'))
 }

@@ -19,7 +19,7 @@ import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, a
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
-import { CLASSES_SLUMP, itemDoConcreto, ligarConcreto, nomeDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
+import { CLASSES_SLUMP, incluirConcreto, itemDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
 import { calcularOrcamento, itensPorTipo, lerMedida, lerPreco, medidaDaUnidade, NOME_MEDIDA, precosDoItem, validarItem } from './orcamentoModelo.js'
 import { montarCronogramaDoPdf } from './cronogramaPdf.js'
 import { montarCronogramaDoCsv } from './cronogramaCsv.js'
@@ -1666,14 +1666,8 @@ export function salvarConcreto({ classe = null, slump = null, preco, guids = [] 
   if (slump && !CLASSES_SLUMP.some((c) => c.id === slump)) return falha('Escolha o slump da lista (ex.: S100).')
   if (!Array.isArray(guids) || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
   if (!guids.length && !slump && !itemDoConcreto(orcamentosModelo[obraAtualId]?.itens, classe, slump)) return falha('Nenhuma peça de concreto para este item.')
-  const o = (orcamentosModelo[obraAtualId] ??= { itens: [], pecas: {} })
-  const nome = nomeDoConcreto(classe, slump)
-  let item = itemDoConcreto(o.itens, classe, slump) ?? o.itens.find((it) => !it.concreto && it.unidade === 'm³' && it.descricao.toLowerCase() === nome.toLowerCase())
-  if (!item) { item = { id: `it-${crypto.randomUUID()}`, codigo: '', descricao: nome, unidade: 'm³', maoDeObra: 0, quantidadeAvulsa: 0 }; o.itens.push(item) }
-  Object.assign(item, precosDoItem(item), { material: lerPreco(preco), concreto: { classe, slump } })
-  delete item.preco
-  o.pecas = ligarConcreto(o, item, guids)
-  return salvo('orcamento_modelo', copia(o))
+  orcamentosModelo[obraAtualId] = incluirConcreto(orcamentosModelo[obraAtualId], { classe, slump, preco, guids }, `it-${crypto.randomUUID()}`)
+  return salvo('orcamento_modelo', copia(orcamentosModelo[obraAtualId]))
 }
 
 // Itens vindos da planilha da empresa. Mesmo serviço na mesma unidade de um item que já existe

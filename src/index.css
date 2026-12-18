@@ -803,6 +803,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-tabela { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 .o3d-tabela th { text-align: left; color: var(--tinta-2); font-weight: 600; padding: 4px; border-bottom: 1px solid var(--linha); }
 .o3d-tabela td { padding: 6px 4px; border-bottom: 1px solid var(--linha); font-variant-numeric: tabular-nums; }
+.o3d-tabela-rola { overflow: auto; max-height: 420px; }
 .o3d-tabela td.mais { color: var(--atencao); }
 .o3d-tabela td.menos { color: var(--critico); }
 .o3d-dicas { margin: 0 0 6px 18px; font-size: 14px; display: grid; gap: 4px; }

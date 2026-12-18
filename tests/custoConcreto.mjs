@@ -19,7 +19,7 @@ const forma = { id: 'f', unidade: 'm²', material: 80, maoDeObra: 0 }
 conferir('o preço da classe tira a peça do geral e mantém os outros itens', m.ligarConcreto({ itens: [geral, c50, forma], pecas: { A: ['f', 'g'], B: ['g'] } }, c50, ['A']), { A: ['f', 'c'], B: ['g'] })
 conferir('o geral não mexe na peça que já tem preço da classe', m.ligarConcreto({ itens: [geral, c50], pecas: { A: ['c'] } }, geral, ['A', 'B']), { A: ['c'], B: ['g'] })
 const orc = { itens: [geral, c50, forma], pecas: { A: ['f', 'c'], B: ['g'], C: ['f'] } }
-conferir('preço de cada peça; sem item de concreto é null', [m.precosDoConcreto(orc), m.precosDoConcreto({ itens: [forma], pecas: {} }), m.precosDoConcreto(null)], [{ porPeca: { A: { preco: 600, classe: 'C50' }, B: { preco: 400, classe: null } }, tabela: { '|': 400, 'C50|': 600 } }, null, null])
+conferir('preço de cada peça; sem item de concreto é null', [m.precosDoConcreto(orc), m.precosDoConcreto({ itens: [forma], pecas: {} }), m.precosDoConcreto(null)], [{ porPeca: { A: { preco: 600, classe: 'C50', slump: null }, B: { preco: 400, classe: null, slump: null } }, tabela: { '|': 400, 'C50|': 600 } }, null, null])
 conferir('avisa a peça que já está em outro item em m³', m.concretoEmDobro({ itens: [geral, forma, { id: 'x', unidade: 'm³' }], pecas: { A: ['x'], B: ['g'], C: ['f'] } }, ['A', 'B', 'C']), 1)
 
 const precos = m.precosDoConcreto(orc)
@@ -42,6 +42,24 @@ conferir('slump da nota em cm → classe da norma', [4, 9.5, 10, 14, 15.9, 16, 2
 }
 
 conferir('já há preço da classe, também o salvo antes de existir o slump', [m.temPrecoDaClasse([{ id: 'x', concreto: { classe: 'C30' } }], 'C30'), m.temPrecoDaClasse([{ id: 'x', concreto: { classe: 'C30' } }], null), m.temPrecoDaClasse(undefined, null)], [true, false, false])
+
+// tabelas: por classe e por etapa do cronograma
+{
+  const ps = [{ guid: 'A', classe: 'C50', volume: 10 }, { guid: 'B', classe: 'C30', volume: 2.5 }, { guid: 'C', classe: null, volume: 3 }, { guid: 'E', classe: 'C50', volume: 1 }]
+  const com = m.incluirConcreto(m.incluirConcreto(null, { preco: '400', guids: ['A', 'B'] }, 'g'), { classe: 'C50', slump: 'S160', preco: '600', guids: ['A', 'E'] }, 'c')
+  const pr = m.precosDoConcreto(com)
+  conferir('por classe: m³ e custo de cada classe, slump e preço; sem preço no fim', m.custoPorClasse(ps, pr).map((l) => [l.classe, l.slump, l.preco, l.pecas, l.m3, l.custo]), [['C30', null, 400, 1, 2.5, 1000], ['C50', 'S160', 600, 2, 11, 6600], [null, null, null, 1, 3, null]])
+  const et = [{ uid: 2, nome: 'Concretagem da laje', inicio: '2026-12-10', fim: '2026-12-11', guids: ['A'] }, { uid: 1, nome: 'Forma da laje', inicio: '2026-12-01', fim: '2026-12-05', guids: ['A', 'B', 'E'] }, { uid: 3, nome: 'Armação', inicio: '2026-12-06', fim: '2026-12-09', guids: ['B'] }]
+  const pe = m.custoPorEtapa(ps, pr, et)
+  conferir('por etapa: vale a tarefa de concretagem; sem ela divide; sem tarefa no fim', pe.map((l) => [l.uid, l.m3, l.custo, l.semPreco]), [[1, 2.25, 1100, 0], [3, 1.25, 500, 0], [2, 10, 6000, 0], [null, 3, 0, 1]])
+  conferir('as duas tabelas fecham no mesmo total', [pe.reduce((v, l) => v + l.custo, 0), pe.reduce((v, l) => v + l.m3, 0)], [7600, 16.5])
+  conferir('o total é um só, arredondado uma vez', m.totalDoConcreto(ps, pr), { m3: 16.5, custo: 7600 })
+  const grupo = [{ uid: 1, nome: 'Estrutura de Concreto › Forma', inicio: '2026-12-01', fim: '2026-12-02', guids: ['A'] }, { uid: 2, nome: 'Concretagem › Laje', inicio: '2026-12-03', fim: '2026-12-04', guids: ['A'] }]
+  conferir('"Concreto" no nome do grupo não faz da forma uma concretagem', m.custoPorEtapa([ps[0]], pr, grupo).map((l) => [l.uid, l.m3]), [[2, 10]])
+  const antes = JSON.stringify(com)
+  m.incluirConcreto(com, { preco: '999', guids: ['A', 'B'] }, 'x')
+  conferir('a prévia não mexe no orçamento salvo', JSON.stringify(com), antes)
+}
 
 // gravação
 const guids = ['aaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbb']

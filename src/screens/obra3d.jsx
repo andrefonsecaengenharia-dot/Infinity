@@ -1175,7 +1175,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           <>
             {(() => {
               const concreto = data.modelo.elementos.filter((e) => e.guid && aceitaConcreto(e))
-              return <ItemConcreto orcamento={data.orcamentoModelo} carga={carga} porClasse={volumePorClasse(concreto, (e) => classeDoGuid(e.guid), (e) => volumeDoGuid(e.guid))}
+              const tarefaDe = Object.fromEntries((projeto?.tarefas ?? []).map((x) => [x.uid, x]))
+              const etapas = (projeto ? ligacoes : []).filter((l) => l.pecas.length).map((l) => ({ uid: l.uid, nome: nomeTarefa[l.uid] ?? '', inicio: tarefaDe[l.uid]?.inicio ?? null, fim: tarefaDe[l.uid]?.fim ?? null, guids: l.pecas.map((id) => porId[id]?.guid).filter(Boolean) }))
+              return <ItemConcreto etapas={etapas} orcamento={data.orcamentoModelo} carga={carga} porClasse={volumePorClasse(concreto, (e) => classeDoGuid(e.guid), (e) => volumeDoGuid(e.guid))}
                 pecas={concreto.map((e) => ({ guid: e.guid, tipo: e.tipo, classe: classeDoGuid(e.guid), volume: volumeDoGuid(e.guid) }))} />
             })()}
             {orcMod

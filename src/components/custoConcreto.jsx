@@ -2,9 +2,10 @@
 // programado × lançado do Plano de concretagem e do Acompanhamento. As contas são de src/lib/custoConcreto.js.
 import { useState } from 'react'
 import { SEM_CLASSE } from '../lib/classeConcreto.js'
-import { CLASSES_SLUMP, concretoEmDobro, itemDoConcreto, temPrecoDaClasse, validarPrecoConcreto } from '../lib/custoConcreto.js'
+import { CLASSES_SLUMP, concretoEmDobro, custoPorClasse, custoPorEtapa, incluirConcreto, precosDoConcreto, totalDoConcreto, itemDoConcreto, temPrecoDaClasse, validarPrecoConcreto } from '../lib/custoConcreto.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
 import { TIPOS } from '../lib/orcamento4d.js'
+import { formatarData } from '../lib/datas.js'
 import { formatarPreco } from '../lib/formato.js'
 
 const m3t = (v) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m³`
@@ -13,7 +14,8 @@ const GERAL = ''
 const nomeDoSlump = (c) => `${c.id} · ${c.ate === Infinity ? `${c.de} cm ou mais` : `${c.de} a menos de ${c.ate} cm`}`
 
 // pecas: [{ guid, tipo, classe, volume }] das peças de concreto do modelo; porClasse: o resultado de volumePorClasse.
-export function ItemConcreto({ orcamento, pecas, porClasse, carga }) {
+// etapas: [{ uid, nome, inicio, fim, guids }] das tarefas do cronograma com peças ligadas.
+export function ItemConcreto({ orcamento, pecas, porClasse, etapas, carga }) {
   const classes = porClasse.classes.filter((c) => c.classe !== SEM_CLASSE)
   const [classe, setClasse] = useState(classes.length === 1 && porClasse.classes.length === 1 ? classes[0].classe : GERAL)
   const [slump, setSlump] = useState('')
@@ -33,12 +35,15 @@ export function ItemConcreto({ orcamento, pecas, porClasse, carga }) {
   const dobro = orcamento ? concretoEmDobro(orcamento, proprias.map((p) => p.guid)) : 0
   const p = lerPreco(preco)
   const temProprio = orcamento?.itens.some((it) => it.concreto?.classe)
+  const digitado = { classe: classe || null, slump: slump || null, preco, guids: proprias.map((x) => x.guid) }
+  const previa = preco.trim() !== '' && !validarPrecoConcreto(preco)
+  const precos = precosDoConcreto(previa ? incluirConcreto(orcamento, digitado, 'previa') : orcamento)
   async function incluir() {
     const e = validarPrecoConcreto(preco)
     setErro(e)
     if (e) return
     setSalvando(true)
-    const r = await carga.salvarConcreto({ classe: classe || null, slump: slump || null, preco, guids: proprias.map((x) => x.guid) })
+    const r = await carga.salvarConcreto(digitado)
     setSalvando(false)
     if (r?.erro) return setErro(r.erro)
     setPreco(''); setMarcados(null)
@@ -74,7 +79,42 @@ export function ItemConcreto({ orcamento, pecas, porClasse, carga }) {
       {classe === GERAL && temProprio && <small className="sub" style={{ margin: 0 }}>As classes que já têm preço continuam com o delas.</small>}
       {dobro > 0 && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {dobro} {dobro === 1 ? 'destas peças já está' : 'destas peças já estão'} em outro item em m³. Se aquele preço já inclui o concreto, ele conta duas vezes no total do orçamento.</p>}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
+      {precos && <TabelasDoConcreto pecas={pecas} precos={precos} etapas={etapas} previa={previa} />}
     </div>
+  )
+}
+
+// Custo por classe e por etapa do cronograma; com o preço sendo digitado já mostram a prévia (pedido do dono, 18/12).
+function TabelasDoConcreto({ pecas, precos, etapas, previa }) {
+  const classes = custoPorClasse(pecas, precos)
+  const porEtapa = etapas.length ? custoPorEtapa(pecas, precos, etapas) : []
+  const total = totalDoConcreto(pecas, precos)
+  return (
+    <>
+      {previa && <p className="sub" role="status" style={{ margin: '10px 0 0' }}>Prévia com o preço digitado: ainda não está salva.</p>}
+      <p className="rotulo" style={{ margin: '12px 0 0' }}>Custo do concreto por classe</p>
+      <div className="o3d-tabela-rola">
+        <table className="o3d-tabela">
+          <thead><tr><th>Classe</th><th>Slump</th><th>Volume</th><th>R$ por m³</th><th>Custo</th></tr></thead>
+          <tbody>{classes.map((l) => (
+            <tr key={`${l.classe}-${l.slump}-${l.preco}`}><td>{l.classe ?? SEM_CLASSE}</td><td>{l.slump ?? '—'}</td><td>{m3t(l.m3)}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td><td><b>{formatarPreco(l.custo)}</b></td></tr>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={2}><b>Total</b></td><td><b>{m3t(total.m3)}</b></td><td /><td><b>{formatarPreco(total.custo)}</b></td></tr></tfoot>
+        </table>
+      </div>
+      <p className="rotulo" style={{ margin: '14px 0 0' }}>Custo do concreto por etapa do cronograma</p>
+      {!porEtapa.length
+        ? <p className="sub" style={{ margin: '4px 0 0' }}>Nenhuma etapa integrada ainda: ligue as peças às tarefas na aba Integração.</p>
+        : <div className="o3d-tabela-rola">
+          <table className="o3d-tabela">
+            <thead><tr><th>Etapa</th><th>Período</th><th>Volume</th><th>Custo</th></tr></thead>
+            <tbody>{porEtapa.map((l) => (
+              <tr key={l.uid ?? 'sem'}><td>{l.uid == null ? 'Sem etapa no cronograma' : l.nome}{l.semPreco ? <small> · {l.semPreco} sem preço</small> : ''}</td><td>{l.inicio ? `${formatarData(l.inicio)} a ${formatarData(l.fim)}` : '—'}</td><td>{m3t(l.m3)}</td><td><b>{formatarPreco(l.custo)}</b></td></tr>
+            ))}</tbody>
+            <tfoot><tr><td colSpan={2}><b>Total</b></td><td><b>{m3t(total.m3)}</b></td><td><b>{formatarPreco(total.custo)}</b></td></tr></tfoot>
+          </table>
+        </div>}
+    </>
   )
 }
 

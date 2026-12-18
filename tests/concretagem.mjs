@@ -291,7 +291,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
 }
 {
   // Plano em 3 passos: término previsto, carga do caminhão e fck solicitado ficam quando outra tela edita sem mandá-los
-  const r = await dados.salvarConcretagemDoDia({ data: '2026-12-10', classe: 'C30', pecas: [guids[1]], terminoPrevisto: '2026-12-15', cargaCaminhao: 8, fckSolicitado: 35 })
+  const r = await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [guids[1]], terminoPrevisto: '2026-12-15', cargaCaminhao: 8, fckSolicitado: 35 })
   const c = r.data.filter((x) => x.pecas && !x.plano).at(-1)
   const ed = (await dados.salvarConcretagemDoDia({ id: c.id, data: '2026-12-11', classe: 'C30', pecas: c.pecas })).data.find((x) => x.id === c.id)
   conferir('editar sem os campos novos mantém término, carga e fck', [ed.terminoPrevisto, ed.cargaCaminhao, ed.fckSolicitado], ['2026-12-15', 8, 35])
@@ -347,6 +347,40 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     m.diaDoConcretoCompleto([{ id: '1', data: '2026-11-28', pecas: ['A', 'B'], caminhoes: [] }, { id: '2', data: '2026-11-30', pecas: ['A'], caminhoes: [] }], new Set(['A'])), { A: '2026-11-30' })
   conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', fim: '11:20', trajeto: 30, descarga: 50, total: 80 })
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
+}
+
+{
+  const m = await import('../src/lib/concretagem.js')
+  const hoje = '2026-12-18'
+  const c = { id: 'x', numero: '5', data: '2026-12-15', pecas: ['A'], caminhoes: [] }
+  const reg = (data) => ({ data, motivo: 'Chuva ou mau tempo', justificativa: 'Choveu o dia todo', em: hoje, por: 'Eng.' })
+  const falhou = { ...c, naoRealizadas: [reg('2026-12-15')] }
+  const certo = { motivo: 'Chuva ou mau tempo', justificativa: 'Choveu o dia todo' }
+  conferir('programada: vencida sem nada, registrada, remarcada, hoje ainda não venceu, com caminhão e finalizada',
+    [c, falhou, { ...falhou, data: '2026-12-20' }, { ...c, data: hoje }, { ...c, caminhoes: [{}] }, { ...c, finalizada: '2026-12-15' }].map((x) => m.situacaoProgramada(x, hoje)),
+    ['sem_justificativa', 'nao_realizada', 'programada', 'programada', 'realizada', 'realizada'])
+  conferir('não realizada: motivo e justificativa obrigatórios; nova data depois; recusa adiantada, com caminhão e repetida',
+    [m.validarNaoRealizada(c, certo, hoje), m.validarNaoRealizada(c, { ...certo, motivo: '' }, hoje), m.validarNaoRealizada(c, { ...certo, justificativa: '   ' }, hoje), m.validarNaoRealizada(c, { ...certo, novaData: '2026-12-15' }, hoje), m.validarNaoRealizada({ ...c, data: '2026-12-19' }, certo, hoje), m.validarNaoRealizada({ ...c, caminhoes: [{}] }, certo, hoje), m.validarNaoRealizada(falhou, certo, hoje)].map((x) => x && x.slice(0, 24)),
+    [null, 'Escolha o motivo.', 'Escreva a justificativa:', 'A nova data precisa ser ', 'A data programada ainda ', 'Esta concretagem já tem ', 'Esta concretagem já está'])
+  const duas = { ...c, data: '2026-12-22', naoRealizadas: [reg('2026-12-15'), reg('2026-12-17')] }
+  conferir('histórico: cada falha com a data para onde foi remarcada', m.historicoNaoRealizada(duas).map((x) => x.novaData), ['2026-12-17', '2026-12-22'])
+  const res = m.resumoDasConcretagens([falhou, { ...duas, id: 'y', numero: '6' }], () => 10, { hoje })
+  conferir('resumo: conta a não realizada, tira o projeto dela do total e lista todas as falhas', [res.totais.naoRealizadas, res.totais.projeto, res.naoRealizadas.length], [1, 10, 3])
+  const html = m.htmlResumoDasConcretagens({ obra: 'Obra', resumo: res, geradoEm: 'x' })
+  conferir('relatório de todas mostra a situação e a justificativa', [html.includes('>NÃO REALIZADA<'), html.includes('Choveu o dia todo')], [true, true])
+
+  // gravação: recusa sem justificativa, registra, trava caminhão e término, remarca, desfaz
+  const ult = (r) => r.data.filter((x) => x.pecas && !x.plano).at(-1)
+  const n = ult(await dados.salvarConcretagemDoDia({ data: '2020-01-10', classe: 'C30', pecas: [guids[2]] }))
+  const busca = async () => (await dados.listarConcretagens()).data.find((x) => x.id === n.id)
+  conferir('vencida não troca de data sem justificar', (await dados.salvarConcretagemDoDia({ ...n, data: '2020-01-20' })).erro?.includes('registre "Não foi realizada"'), true)
+  conferir('sem justificativa recusa', (await dados.registrarNaoRealizada(n.id, { motivo: 'Outro', justificativa: '' })).erro?.startsWith('Escreva a justificativa'), true)
+  await dados.marcarExecucaoPeca([guids[2]], { inicio: '2020-01-10' })
+  conferir('registra', (await dados.registrarNaoRealizada(n.id, certo)).erro, null)
+  conferir('tira o início marcado na peça', (await dados.listarExecucaoObra()).data.some((x) => x.guid === guids[2]), false)
+  conferir('não realizada não recebe término', (await dados.salvarConcretagemDoDia({ ...n, horaInicio: '07:00', finalizada: '2020-01-10', horaFim: '10:00' })).erro?.startsWith('Esta concretagem está registrada'), true)
+  conferir('remarca e guarda o histórico', [(await dados.salvarConcretagemDoDia({ ...n, data: '2020-01-20' })).erro, (await busca()).data, (await busca()).naoRealizadas.length], [null, '2020-01-20', 1])
+  conferir('desfaz: volta a data e some o registro', [(await dados.desfazerNaoRealizada(n.id)).erro, (await busca()).data, (await busca()).naoRealizadas.length], [null, '2020-01-10', 0])
 }
 
 console.log(`${ok}/${tot} — concretagem do dia`)

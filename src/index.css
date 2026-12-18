@@ -768,6 +768,8 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .o3d-aceite { font-size: 13px; font-weight: 700; color: var(--tinta-2); }
 .o3d-aceite.aprovado { color: var(--ok); }
 .o3d-aceite.reprovado { color: var(--critico); }
+.o3d-nao-realizada { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--critico); }
+.o3d-nao-realizada textarea { width: 100%; }
 /* Gestão da concretagem (aba Plano de concretagem) */
 .o3d-gestao-topo { border: 1px solid var(--borda-neon); border-radius: 10px; padding: 10px 12px; background: var(--papel-2); }
 .o3d-fases-resumo { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; font-size: 13px; color: var(--tinta-2); }

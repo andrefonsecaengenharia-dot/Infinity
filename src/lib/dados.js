@@ -15,7 +15,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
@@ -1299,8 +1299,56 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
   if (fckSolicitado !== undefined) campos.fckSolicitado = fckSolicitado ?? null
   if (finalizada !== undefined) campos.finalizada = finalizada || null // dia em que se apertou "Finalizar a concretagem" (a hora vai em horaFim)
   if (id && !atual) return falha('Concretagem não encontrada.')
-  if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
+  if (atual && campos.finalizada && foiNaoRealizada({ ...atual, ...campos, finalizada: null })) return falha(NAO_REALIZADA)
+  if (atual && !campos.finalizada && faltaJustificarAntesDeRemarcar(atual, data, hojeISO())) return falha(`A concretagem programada para ${formatarData(atual.data)} não aconteceu: registre "Não foi realizada" com a justificativa e a nova data.`)
+  if (atual) { mudarDataDaEtapa(lista, atual, data); Object.assign(atual, campos, { por: usuarioAtual.nome }) }
   else lista.push({ id: `cd-${crypto.randomUUID()}`, ...campos, numero: campos.numero || proximoNumeroConcretagem(lista.filter(ehConcretagemDoDia)), caminhoes: [], por: usuarioAtual.nome })
+  return salvo('concretagens', copia(lista))
+}
+
+const NAO_REALIZADA = 'Esta concretagem está registrada como não realizada: programe uma nova data ou desfaça o registro.'
+// A etapa do plano ligada à concretagem acompanha a data programada quando as duas andavam juntas.
+function mudarDataDaEtapa(lista, conc, data) {
+  for (const e of lista) if (ehEtapaDoPlano(e) && e.concretagemId === conc.id && e.data === conc.data) e.data = data
+}
+
+// Programada e não aconteceu (pedido do dono, 18/12): registra o motivo e a justificativa; novaData já reprograma.
+export async function registrarNaoRealizada(concretagemId, { motivo, justificativa, novaData = null }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  if (!conc) return falha('Concretagem não encontrada.')
+  const invalido = validarNaoRealizada(conc, { motivo, justificativa, novaData }, hojeISO())
+  if (invalido) return falha(invalido)
+  const programada = conc.data
+  conc.naoRealizadas = [...(conc.naoRealizadas ?? []), { data: programada, motivo, justificativa: String(justificativa).trim(), em: hojeISO(), por: usuarioAtual.nome }]
+  if (novaData) {
+    mudarDataDaEtapa(lista, conc, novaData)
+    conc.data = novaData
+    if (conc.terminoPrevisto && conc.terminoPrevisto < novaData) conc.terminoPrevisto = null
+  }
+  // "Começar agora" marca só o início das peças: como não aconteceu, elas não ficam "em andamento"
+  const iniciadas = conc.pecas.filter((g) => { const x = execucaoObra[obraAtualId]?.[g]; return x && x.inicio === programada && !x.fim && x.m3 == null && x.m3Solicitado == null && x.aco == null })
+  const r = await salvo('concretagens', copia(lista))
+  if (r.erro || !iniciadas.length) return r
+  const rm = await marcarExecucaoPeca(iniciadas, {})
+  return rm.erro ? rm : r
+}
+// Tira o último registro de não realizada e volta à data de antes (só enquanto nada aconteceu).
+export function desfazerNaoRealizada(concretagemId) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  const ultimo = conc?.naoRealizadas?.at(-1)
+  if (!ultimo) return falha('Esta concretagem não tem registro de não realizada.')
+  if (conc.finalizada || conc.caminhoes.length) return falha('A concretagem já aconteceu depois desse registro: ele fica no histórico.')
+  conc.naoRealizadas = conc.naoRealizadas.slice(0, -1)
+  mudarDataDaEtapa(lista, conc, ultimo.data)
+  conc.data = ultimo.data
   return salvo('concretagens', copia(lista))
 }
 
@@ -1312,6 +1360,7 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   if (erro) return falha(erro)
   const conc = (concretagens[obraAtualId] ?? []).find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
   if (!conc) return falha('Concretagem não encontrada.')
+  if (foiNaoRealizada(conc)) return falha(NAO_REALIZADA)
   const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, slumpTol: slumpTol ?? null, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra), distribuicao: (distribuicao ?? []).filter((d) => d.m3 > 0).map((d) => ({ guid: d.guid, m3: d.m3 })), classeNota: String(classeNota ?? '').trim() ? (lerClasse(classeNota) ?? String(classeNota).trim()) : null, fckNota: fckNota ?? null }
   const invalido = validarCaminhaoDoDia(campos, conc.data) ?? validarDistribuicao(campos.distribuicao, campos.m3, conc.pecas)
   if (invalido) return falha(invalido)

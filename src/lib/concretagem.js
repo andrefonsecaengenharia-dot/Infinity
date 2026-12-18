@@ -78,6 +78,38 @@ export function validarCaminhaoDoDia(c, dataConcretagem) {
   return null
 }
 
+// ── Programada e não aconteceu (pedido do dono, 18/12): fica registrada como não realizada, com justificativa ──
+// conc.naoRealizadas: [{ data (a programada), motivo, justificativa, em, por }], da mais antiga para a mais nova.
+// Programar outra data volta a concretagem ao normal e o registro fica no histórico.
+export const MOTIVOS_NAO_REALIZADA = ['Chuva ou mau tempo', 'Concreteira não entregou', 'Serviço anterior não ficou pronto', 'Bomba ou equipamento com defeito', 'Falta de equipe', 'Mudança de projeto', 'Outro']
+const aconteceu = (c) => Boolean(c.finalizada || c.caminhoes?.length)
+export const foiNaoRealizada = (c) => !aconteceu(c) && c.naoRealizadas?.at(-1)?.data === c.data
+// 'realizada' (finalizada ou com caminhão) | 'nao_realizada' | 'sem_justificativa' (a data passou e nada aconteceu) | 'programada'
+export function situacaoProgramada(c, hoje) {
+  if (aconteceu(c)) return 'realizada'
+  if (foiNaoRealizada(c)) return 'nao_realizada'
+  return c.data < hoje ? 'sem_justificativa' : 'programada'
+}
+const NOME_PROGRAMADA = { nao_realizada: 'NÃO REALIZADA', sem_justificativa: 'NÃO REALIZADA · falta a justificativa' }
+// Texto da falha para a lista e os relatórios (null = não falhou).
+export const textoDaFalha = (c, hoje) => NOME_PROGRAMADA[situacaoProgramada(c, hoje)] ?? null
+// No próprio dia já dá para registrar; antes dele, é só mudar a data.
+export const podeRegistrarNaoRealizada = (c, hoje) => c.data <= hoje && ['sem_justificativa', 'programada'].includes(situacaoProgramada(c, hoje))
+export const problemaDaNovaData = (c, novaData) => (!DATA.test(novaData ?? '') ? 'Nova data inválida.' : novaData <= c.data ? 'A nova data precisa ser depois da data programada.' : null)
+// Cada data que falhou e para quando foi remarcada (null = ainda sem nova data).
+export const historicoNaoRealizada = (c) => (c.naoRealizadas ?? []).map((x, i, l) => ({ ...x, novaData: l[i + 1]?.data ?? (c.data > x.data ? c.data : null) }))
+// Data vencida sem acontecer não se troca calada: primeiro a justificativa.
+export const faltaJustificarAntesDeRemarcar = (c, novaData, hoje) => situacaoProgramada(c, hoje) === 'sem_justificativa' && novaData > c.data
+export function validarNaoRealizada(conc, { motivo, justificativa, novaData = null }, hoje) {
+  if (conc.finalizada) return 'Esta concretagem já foi finalizada: desfaça o término antes.'
+  if (conc.caminhoes?.length) return 'Esta concretagem já tem caminhão lançado: ela aconteceu.'
+  if (conc.data > hoje) return 'A data programada ainda não chegou: para adiar, mude a data no passo 1.'
+  if (foiNaoRealizada(conc)) return 'Esta concretagem já está registrada como não realizada.'
+  if (!MOTIVOS_NAO_REALIZADA.includes(motivo)) return 'Escolha o motivo.'
+  if (String(justificativa ?? '').trim().length < 5) return 'Escreva a justificativa: por que a concretagem não aconteceu.'
+  return novaData ? problemaDaNovaData(conc, novaData) : null
+}
+
 const minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3))
 // Da saída da usina ao fim da descarga (saída da obra; sem ela, a chegada). null sem a hora da usina.
 // Duração da concretagem (pedido do dono, 10/12): do dia e hora de início ao dia e hora em que se apertou
@@ -328,7 +360,7 @@ export function concretagensPor(lista, { numero = '', data = '' } = {}) {
 }
 // Todas as concretagens numa tabela (pedido do dono, 08/12): em ordem de nº ou de data, com período opcional e totais.
 const numeroDe = (c) => parseInt(String(c.numero ?? ''), 10)
-export function resumoDasConcretagens(lista, volumeDe = () => null, { ordem = 'numero', de = '', ate = '' } = {}) {
+export function resumoDasConcretagens(lista, volumeDe = () => null, { ordem = 'numero', de = '', ate = '', hoje = '' } = {}) {
   const concs = (lista ?? []).filter(ehConcretagemDoDia).filter((c) => (!de || c.data >= de) && (!ate || c.data <= ate))
     .sort((a, b) => (ordem === 'data'
       ? a.data.localeCompare(b.data) || (numeroDe(a) || 0) - (numeroDe(b) || 0)
@@ -340,21 +372,34 @@ export function resumoDasConcretagens(lista, volumeDe = () => null, { ordem = 'n
       id: c.id, numero: c.numero || '', data: c.data, titulo: c.titulo || `${c.pecas.length} peças`, classe: c.classe, pecas: c.pecas.length,
       caminhoes: r.caminhoes, cps: r.cps, pedido: r.pedido, nota: e.volumes.nota, descarregado: e.volumes.descarregado, projeto: e.volumes.projeto,
       difProjeto: e.volumes.difProjeto, difProjetoPct: e.volumes.difProjetoPct, duracao: e.tempos.total, m3PorHora: e.tempos.m3PorHora,
-      acimaDoLimite: e.acimaDoLimite, alertas: r.alertas, situacao: r.situacao,
+      acimaDoLimite: e.acimaDoLimite, alertas: r.alertas, situacao: r.situacao, falha: textoDaFalha(c, hoje),
     }
   })
-  const soma = (k) => r3(linhas.reduce((s, l) => s + (l[k] ?? 0), 0))
+  // o projeto do que não aconteceu não entra no total: seria comparado com um lançado que não existe
+  const somaDe = (ls, k) => r3(ls.reduce((s, l) => s + (l[k] ?? 0), 0))
+  const soma = (k) => somaDe(linhas, k)
+  // cada data programada que falhou, também das já reprogramadas (pela data em que deveria ter sido)
+  const naoRealizadas = (lista ?? []).filter(ehConcretagemDoDia).flatMap((c) => historicoNaoRealizada(c).map((x) => ({ ...x, numero: c.numero || '', titulo: c.titulo || `${c.pecas.length} peças` })))
+    .filter((x) => (!de || x.data >= de) && (!ate || x.data <= ate)).sort((a, b) => a.data.localeCompare(b.data))
   const horas = linhas.reduce((s, l) => s + (l.m3PorHora ? l.descarregado / l.m3PorHora : 0), 0)
   const totais = {
-    concretagens: linhas.length, caminhoes: soma('caminhoes'), cps: soma('cps'), nota: soma('nota'), descarregado: soma('descarregado'), projeto: soma('projeto'),
+    concretagens: linhas.length, caminhoes: soma('caminhoes'), cps: soma('cps'), nota: soma('nota'), descarregado: soma('descarregado'), projeto: somaDe(linhas.filter((l) => !l.falha), 'projeto'),
+    naoRealizadas: linhas.filter((l) => l.falha).length,
     difProjeto: linhas.some((l) => l.difProjeto != null) ? soma('difProjeto') : null,
     m3PorHora: horas ? Math.round((linhas.filter((l) => l.m3PorHora).reduce((s, l) => s + l.descarregado, 0) / horas) * 10) / 10 : null,
     reprovadas: linhas.filter((l) => l.situacao === 'reprovado').length, acimaDoLimite: soma('acimaDoLimite'),
   }
-  return { linhas, totais }
+  return { linhas, totais, naoRealizadas }
+}
+// Datas programadas que não aconteceram, com a justificativa (nos dois relatórios).
+function tabelaNaoRealizadas(lista) {
+  if (!lista.length) return ''
+  return `<h2>Concretagens não realizadas</h2>
+<table><thead><tr><th>Nº</th><th>Data programada</th><th>Etapa</th><th>Motivo</th><th>Justificativa</th><th>Nova data</th><th>Registrado por</th></tr></thead>
+<tbody>${lista.map((x) => `<tr><td>${esc(x.numero || '—')}</td><td class="reprovado">${dataBr(x.data)}</td><td>${esc(x.titulo)}</td><td>${esc(x.motivo)}</td><td>${esc(x.justificativa)}</td><td>${dataBr(x.novaData)}</td><td>${esc(x.por ?? '—')}<br><small>em ${dataBr(x.em)}</small></td></tr>`).join('')}</tbody></table>`
 }
 export function htmlResumoDasConcretagens({ obra, resumo, ordem, de = '', ate = '', geradoEm }) {
-  const { linhas, totais: t } = resumo
+  const { linhas, totais: t, naoRealizadas = [] } = resumo
   const sinal = (n) => (n == null ? '—' : `${n > 0 ? '+' : ''}${num(n)}`)
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Concretagens - ${esc(obra)}</title>
 <style>
@@ -376,11 +421,13 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 <div>Produtividade média<b>${t.m3PorHora != null ? `${num(t.m3PorHora, 1)} m³/h` : '—'}</b></div>
 <div>Acima de 2h30 da usina<b class="${t.acimaDoLimite ? 'reprovado' : 'aprovado'}">${t.acimaDoLimite}</b><small>caminhões</small></div>
 <div>Reprovadas<b class="${t.reprovadas ? 'reprovado' : 'aprovado'}">${t.reprovadas}</b></div>
+<div>Não realizadas<b class="${t.naoRealizadas ? 'reprovado' : 'aprovado'}">${t.naoRealizadas}</b></div>
 </div>
 <table><thead><tr><th>Nº</th><th>Data</th><th>Peças</th><th>Classe</th><th class="n">Caminhões</th><th class="n">CPs</th><th class="n">Pedido</th><th class="n">Notas</th><th class="n">Lançado</th><th class="n">Projeto</th><th class="n">Lançado − projeto</th><th class="n">Duração</th><th class="n">m³/h</th><th>Resultado</th></tr></thead>
 <tbody>${linhas.map((l) => `<tr><td>${esc(l.numero || '—')}</td><td>${dataBr(l.data)}</td><td>${esc(l.titulo)} <small>(${l.pecas})</small></td><td>${esc(l.classe ?? '—')}</td><td class="n">${l.caminhoes}</td><td class="n">${l.cps}</td><td class="n">${num(l.pedido)}</td><td class="n">${num(l.nota)}</td><td class="n">${num(l.descarregado)}</td><td class="n">${num(l.projeto)}</td>
-<td class="n">${sinal(l.difProjeto)}${l.difProjetoPct != null ? ` <small>(${l.difProjetoPct > 0 ? '+' : ''}${num(l.difProjetoPct, 1)}%)</small>` : ''}</td><td class="n">${textoMinutos(l.duracao)}</td><td class="n">${l.m3PorHora != null ? num(l.m3PorHora, 1) : '—'}</td><td class="${l.situacao}">${l.situacao === 'sem_caminhao' ? 'Sem caminhão' : NOME_ACEITE[l.situacao]}${l.alertas ? ` <small>⚠ ${l.alertas}</small>` : ''}</td></tr>`).join('') || '<tr><td colspan="14">Nenhuma concretagem no período.</td></tr>'}</tbody>
+<td class="n">${sinal(l.difProjeto)}${l.difProjetoPct != null ? ` <small>(${l.difProjetoPct > 0 ? '+' : ''}${num(l.difProjetoPct, 1)}%)</small>` : ''}</td><td class="n">${textoMinutos(l.duracao)}</td><td class="n">${l.m3PorHora != null ? num(l.m3PorHora, 1) : '—'}</td><td class="${l.falha ? 'reprovado' : l.situacao}">${l.falha ?? (l.situacao === 'sem_caminhao' ? 'Sem caminhão' : NOME_ACEITE[l.situacao])}${l.alertas ? ` <small>⚠ ${l.alertas}</small>` : ''}</td></tr>`).join('') || '<tr><td colspan="14">Nenhuma concretagem no período.</td></tr>'}</tbody>
 <tfoot><tr><td colspan="4">Total · ${t.concretagens} concretagens</td><td class="n">${t.caminhoes}</td><td class="n">${t.cps}</td><td></td><td class="n">${num(t.nota)}</td><td class="n">${num(t.descarregado)}</td><td class="n">${num(t.projeto)}</td><td class="n">${sinal(t.difProjeto)}</td><td></td><td class="n">${t.m3PorHora != null ? num(t.m3PorHora, 1) : '—'}</td><td></td></tr></tfoot></table>
+${tabelaNaoRealizadas(naoRealizadas)}
 <footer>Gerado pelo Infinity em ${esc(geradoEm)}. Volumes em m³. Lançado = o descarregado nas peças (sem indicação, a nota inteira). Duração: da entrada da equipe (ou da 1ª chegada) ao fim da última descarga.</footer>
 </body></html>`
 }
@@ -663,7 +710,7 @@ td { border-bottom: 1px solid #ccc; padding: 4px 5px; vertical-align: top; } .n 
 .aprovado { color: #0B7A3B; font-weight: bold; } .reprovado, .vencido, .alerta { color: #B3261E; font-weight: bold; } .alerta { font-size: 10px; }
 footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex; gap: 40px; margin-top: 36px; } .assin div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
 </style></head><body>
-<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.finalizada ? `<br>Finalizada em ${dataBr(conc.finalizada)}${conc.horaFim ? ` às ${esc(conc.horaFim)}` : ''}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
+<header><div><div class="marca">∞ INFINITY</div><h1>Controle da concretagem${conc.numero ? ` nº ${esc(conc.numero)}` : ''} · ${esc(conc.titulo || dataBr(conc.data))}</h1></div><div>${esc(obra)}<br>${dataBr(conc.data)}${textoDaFalha(conc, hoje) ? `<br><b class="reprovado">${textoDaFalha(conc, hoje)}</b>` : ''}${conc.horaInicio ? `<br>Início da equipe ${esc(conc.horaInicio)}` : ''}${conc.horaFim ? `<br>Término ${esc(conc.horaFim)}` : ''}${conc.finalizada ? `<br>Finalizada em ${dataBr(conc.finalizada)}${conc.horaFim ? ` às ${esc(conc.horaFim)}` : ''}` : ''}${conc.terminoPrevisto ? `<br>Término previsto ${dataBr(conc.terminoPrevisto)}` : ''}${conc.fckSolicitado ? `<br>fck solicitado ${esc(String(conc.fckSolicitado).replace('.', ','))} MPa` : ''}</div></header>
 <div class="topo">${foto && FOTO_VALIDA.test(foto) ? `<img src="${foto}" alt="Peças da concretagem">` : ''}
 <div class="cards">
 <div>Classe do concreto (IFC)<b>${esc(q.classesIfc.join(' e ') || '—')}</b><small>${!q.classesIfc.length ? 'não consta no IFC' : q.semClasseIfc ? `${q.semClasseIfc} elemento(s) sem classe no IFC` : `de ${pecas.length} elemento(s)`}</small></div>
@@ -673,6 +720,7 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
 <div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − IFC · ${num(Math.abs(q.perda.nosElementos))} a ${q.perda.nosElementos < 0 ? 'menos' : 'mais'} nos elementos · ${num(q.perda.semLancar)} sem lançar em elemento` : 'calculada quando o entregue chega ao volume do IFC'}</small></div>
 </div></div>
+${tabelaNaoRealizadas(historicoNaoRealizada(conc).map((x) => ({ ...x, numero: conc.numero, titulo: conc.titulo || `${pecas.length} peças` })))}
 ${indicadores}
 <h2>Caminhões</h2>
 <table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Abatimento da nota (cm)</th><th class="n">Constatado no campo (cm)</th><th>Aceite (fck)</th></tr></thead>

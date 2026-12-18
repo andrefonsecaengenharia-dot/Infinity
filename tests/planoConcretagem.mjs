@@ -35,7 +35,7 @@ conferir('programação inválida é recusada', [validarProgramacao({ hora: '25:
 const pz = prazosDaEtapa('2026-12-10', { escoras: 28 })
 conferir('prazos contados da concretagem (escoras trocadas para 28 dias)', [pz.fimCura, pz.desformaLateral, pz.retiradaEscoras], ['2026-12-17', '2026-12-13', '2027-01-07'])
 conferir('pós-concretagem: método fora da lista e escoras antes da cura recusados', [validarPos({ curaMetodo: 'Água' }), validarPos({ curaInicio: '2026-12-10', escorasEm: '2026-12-01' }), validarPos({ curaMetodo: 'Molhagem contínua', curaInicio: '2026-12-10' })], ['Escolha o método de cura da lista.', 'A retirada das escoras não pode ser antes do início da cura.', null])
-const conc = { data: '2026-12-10' }
+const conc = { data: '2026-12-10', caminhoes: [{}] }
 conferir('fases: planejar → liberar → concretar → curar → aceitar → fim', [
   situacaoDaEtapa({}, null, null).fase, situacaoDaEtapa({ checklist: { formas: 'ok' } }, null, null).fase,
   situacaoDaEtapa({ liberadaEm: '2026-12-09' }, null, null).fase, situacaoDaEtapa({ liberadaEm: '2026-12-09' }, conc, 'aguardando').fase,
@@ -49,6 +49,7 @@ const av = avisosDoPlano([
   { etapa: { nome: 'E3', data: '2027-01-10' } },
   { etapa: { nome: 'E4', liberadaEm: 'x', pos: { curaInicio: '2026-12-10' } }, conc, aceite: 'reprovado' },
 ], '2026-12-31')
+conferir('avisos: vencida sem acontecer cobra a justificativa; já justificada não cobra', avisosDoPlano([{ etapa: { nome: 'E5', data: '2026-12-10' }, conc: { data: '2026-12-10', caminhoes: [] }, aceite: 'sem_caminhao' }, { etapa: { nome: 'E6', data: '2026-12-10' }, conc: { data: '2026-12-10', caminhoes: [], naoRealizadas: [{ data: '2026-12-10' }] }, aceite: 'sem_caminhao' }], '2026-12-31').map((a) => a.texto.slice(0, 58) + a.tom), ['E5: concretagem programada para 10/12/2026 não aconteceu. critico'])
 conferir('avisos: não liberada com data chegando e reprovado primeiro; escoras e CP vencido também', av.map((a) => a.texto.slice(0, 3) + a.tom), ['E1:critico', 'E4:critico', 'E2:atencao', 'E2:atencao', 'E2:info', 'E4:info'])
 
 // Na camada de dados.

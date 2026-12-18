@@ -2,6 +2,7 @@
 // a data prevista, o m³ por classe e a ligação com a concretagem do dia, quando ela for aberta.
 // Etapa: { id, plano: true, nome, data, pecas: [guid], concretagemId }. Puras: sem React, sem banco.
 import { guidDaPeca } from './divisaoPecas.js'
+import { situacaoProgramada, textoDaFalha } from './concretagem.js'
 import { somarDias } from './datas.js'
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/
@@ -154,8 +155,10 @@ export function faseDaEtapa(etapa, conc, aceite) {
   return 'aceitar'
 }
 // Situação para mostrar: em qual fase está e se fechou.
-export function situacaoDaEtapa(etapa, conc, aceite) {
+export function situacaoDaEtapa(etapa, conc, aceite, hoje = '') {
   const fase = faseDaEtapa(etapa, conc, aceite)
+  const falhou = conc && textoDaFalha(conc, hoje)
+  if (falhou) return { fase, texto: falhou, tom: 'critico' }
   if (aceite === 'reprovado') return { fase, texto: 'Concreto reprovado', tom: 'critico' }
   if (fase === 'aceitar' && aceite === 'aprovado') return { fase: 'fim', texto: 'Concluída e aceita', tom: 'ok' }
   return { fase, texto: { planejar: 'Planejando', liberar: 'Conferindo para liberar', concretar: 'Liberada para concretar', curar: 'Em cura / desforma', aceitar: 'Esperando o rompimento' }[fase], tom: fase === 'planejar' || fase === 'liberar' ? 'pendente' : 'andamento' }
@@ -181,6 +184,9 @@ export function avisosDoPlano(lista, hoje) {
   const avisos = []
   for (const { etapa, conc, aceite, cpsVencidos = 0 } of lista) {
     const n = etapa.nome
+    const prog = conc ? situacaoProgramada(conc, hoje) : null
+    if (prog === 'nao_realizada') continue // já justificada: nada a cobrar até programar outra data
+    if (prog === 'sem_justificativa') { avisos.push({ tom: 'critico', texto: `${n}: concretagem programada para ${conc.data.split('-').reverse().join('/')} não aconteceu. Registre a justificativa, ou lance os caminhões se ela aconteceu.` }); continue }
     if (!etapa.liberadaEm && etapa.data && etapa.data <= amanha) avisos.push({ tom: 'critico', texto: `${n}: concretagem prevista para ${etapa.data < hoje ? 'uma data que já passou' : etapa.data === hoje ? 'hoje' : 'amanhã'} e ainda não liberada (${pendenciasDaLiberacao(etapa.checklist).length} itens do checklist).` })
     if (etapa.liberadaEm && !conc && etapa.data && etapa.data < hoje) avisos.push({ tom: 'atencao', texto: `${n}: liberada, mas a data prevista passou sem concretagem aberta.` })
     if (conc && aceite !== 'sem_caminhao' && !etapa.pos?.curaInicio) avisos.push({ tom: 'atencao', texto: `${n}: concretada em ${conc.data.split('-').reverse().join('/')} sem o início da cura registrado.` })

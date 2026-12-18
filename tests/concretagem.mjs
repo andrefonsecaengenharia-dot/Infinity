@@ -64,9 +64,9 @@ const rk = await dados.salvarCaminhaoDoDia(c1.id, { nf: '1234', placa: 'abc1d23'
 const k1 = rk.data.find((c) => c.id === c1.id).caminhoes[0]
 conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.nf, k1.placa, k1.m3], [null, '1234', 'ABC1D23', 8])
 {
-  const rc = await dados.salvarCaminhaoDoDia(c1.id, { nf: '7777', m3: 5, classe: 'C40', classeExtra: 'c35', chegada: '09:00', slump: 10, abatimentos: [10, 11] })
+  const rc = await dados.salvarCaminhaoDoDia(c1.id, { nf: '7777', m3: 5, classe: 'C40', classeExtra: 'c35', chegada: '09:00', slump: 10, slumpTol: 1.5, abatimentos: [10, 11] })
   const k7 = rc.data.find((c) => c.id === c1.id).caminhoes.find((k) => k.nf === '7777')
-  conferir('a classe do caminhão fica a da concretagem (IFC); a diferente vai como classe acrescentada', [k7.classe, k7.classeExtra, k7.abatimentos], [lerClasse(c1.classe), 'C35', [10, 11]])
+  conferir('a classe do caminhão fica a da concretagem (IFC); a diferente vai como classe acrescentada', [k7.classe, k7.classeExtra, k7.abatimentos, k7.slumpTol], [lerClasse(c1.classe), 'C35', [10, 11], 1.5])
   await dados.apagarRegistroConcreto(k7.id)
   conferir('concretagem nova sem nº ganha o próximo', /^\d+$/.test(c1.numero ?? ''), true)
   conferir('a camada de dados recusa distribuir mais que o caminhão', (await dados.salvarCaminhaoDoDia(c1.id, { nf: '7778', m3: 5, chegada: '09:00', slump: 10, abatimentos: [10], distribuicao: [{ guid: c1.pecas[0], m3: 6 }] })).erro, 'A soma lançada nas peças (6 m³) passa do volume do caminhão (5 m³).')
@@ -162,10 +162,16 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     m.validarCaminhaoDoDia({ ...cam, abatimentos: [] }, '2026-12-08'), m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 11, 12, 13] }, '2026-12-08'),
     m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 40] }, '2026-12-08'), m.validarCaminhaoDoDia({ ...cam, classeExtra: 'xx' }, '2026-12-08'),
     m.validarCaminhaoDoDia({ ...cam, abatimentos: [10, 12, 9] }, '2026-12-08'),
-  ], ['Informe o abatimento medido na obra (cm).', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Classe acrescentada inválida (ex.: C35).', null])
+  ], ['Informe o abatimento constatado no campo (cm).', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.', 'Classe acrescentada inválida (ex.: C35).', null])
   conferir('tolerância do abatimento (NBR 7212): slump 8 ±1, 12 ±2, 18 ±3', [m.toleranciaAbatimento(8), m.toleranciaAbatimento(12), m.toleranciaAbatimento(18)], [1, 2, 3])
   conferir('só o 2º abatimento fora (12 com slump 10 ± 2 está dentro; 13 fora)', m.abatimentosForaDaTolerancia({ slump: 10, abatimentos: [12, 13, 8] }), [{ n: 2, valor: 13 }])
-  conferir('avisos: abatimento fora e classe acrescentada diferente', m.alertasDoCaminhao({ classe: 'C30', classeExtra: 'C35', slump: 10, abatimentos: [14] }, 'C30'), ['classe acrescentada C35, projeto C30', '1º abatimento 14 cm fora da tolerância (slump 10 ± 2 cm)'])
+  {
+    const f = m.faixaDoAbatimento({ slump: 14, slumpTol: 2 })
+    conferir('abatimento 14 ± 2: aceita de 12 a 16; tolerância da nota ganha da norma; caminhão antigo usa a da norma', [f.texto, f.min, f.max, m.faixaDoAbatimento({ slump: 14, slumpTol: 1.5 }).texto, m.faixaDoAbatimento({ slump: 8 }).texto, m.faixaDoAbatimento({})], ['14 ± 2', 12, 16, '14 ± 1,5', '8 ± 1', null])
+    conferir('constatado no campo: 16 e 12 dentro de 14 ± 2; 16 fora de 14 ± 1; ± 0 só aceita igual', [m.abatimentosForaDaTolerancia({ slump: 14, slumpTol: 2, abatimentos: [16, 12] }).length, m.abatimentosForaDaTolerancia({ slump: 14, slumpTol: 1, abatimentos: [16] }).length, m.abatimentosForaDaTolerancia({ slump: 14, slumpTol: 0, abatimentos: [14, 15] }).map((x) => x.valor)], [0, 1, [15]])
+    conferir('tolerância inválida é recusada', [NaN, -1, 11, 10].map((x) => m.validarCaminhaoDoDia({ ...cam, slumpTol: x }, '2026-12-08') !== null), [true, true, true, true])
+  }
+  conferir('avisos: abatimento fora e classe acrescentada diferente', m.alertasDoCaminhao({ classe: 'C30', classeExtra: 'C35', slump: 10, abatimentos: [14] }, 'C30'), ['classe acrescentada C35, projeto C30', 'abatimento constatado 14 cm fora de 10 ± 2 cm (aceita 8 a 12 cm)'])
 }
 {
   const m = await import('../src/lib/concretagem.js')

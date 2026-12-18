@@ -13,7 +13,7 @@ import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vista
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { faixaDoAbatimento, toleranciaAbatimento, diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -2845,7 +2845,7 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
         <li><span>Tempo total (usina → fim)</span><b>{t.fim ? (t.total != null ? textoMinutos(t.total) : '—') : lancando?.total != null ? `${textoMinutos(lancando.total)} até agora` : '—'}</b></li>
       </ul>
       <small className="sub" style={{ display: 'block', margin: '6px 0' }}>
-        {[k.placa && `Placa ${k.placa}`, `${cpsDoCaminhao(k)} CPs`, `slump ${fmtNum(k.slump)} cm`, k.abatimentos?.length && `abatimento ${k.abatimentos.map(fmtNum).join(' / ')} cm`].filter(Boolean).join(' · ')}
+        {[k.placa && `Placa ${k.placa}`, `${cpsDoCaminhao(k)} CPs`, faixaDoAbatimento(k) && `abatimento ${faixaDoAbatimento(k).texto} cm`, k.abatimentos?.length && `constatado ${k.abatimentos.map(fmtNum).join(' / ')} cm`].filter(Boolean).join(' · ')}
       </small>
       <span className="gv-barra" style={{ margin: 0 }}>
         {k.descarregado
@@ -2994,7 +2994,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
 
 function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
-  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
+  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), slumpTol: t(inicial?.slumpTol), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
@@ -3004,11 +3004,12 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const outros = lancadoPorPeca(conc, inicial?.id ?? null).porPeca
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
-  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump),
+  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
     classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
   const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe)
+  const faixa = faixaDoAbatimento(dados)
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
@@ -3044,13 +3045,15 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       </div>
       {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}
       <div className="o3d-datas" style={{ marginTop: 6 }}>
-        <label className="gv-campo">8. Slump da nota (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="10" /></label>
+        <label className="gv-campo">8. Abatimento da nota (cm)<input inputMode="decimal" value={k.slump} onChange={campo('slump')} placeholder="14" /></label>
+        <label className="gv-campo">± tolerância (cm)<input inputMode="decimal" value={k.slumpTol} onChange={campo('slumpTol')} placeholder={dados.slump > 0 ? String(toleranciaAbatimento(dados.slump)) : '2'} /></label>
         {abat.slice(0, nAbat).map((v, i) => (
-          <label key={i} className="gv-campo">8. {i + 1}º abatimento (cm)<input inputMode="decimal" value={v} onChange={(ev) => setAbat(abat.map((x, j) => (j === i ? ev.target.value : x)))} /></label>
+          <label key={i} className="gv-campo">{i ? `${i + 1}º abatimento constatado (cm)` : '8. Abatimento constatado no campo (cm)'}<input inputMode="decimal" value={v} onChange={(ev) => setAbat(abat.map((x, j) => (j === i ? ev.target.value : x)))} /></label>
         ))}
       </div>
+      {faixa?.tol < faixa?.slump && <small className="sub" style={{ display: 'block', margin: '4px 0 0' }}>Abatimento <b>{faixa.texto} cm</b>: aceita de {faixa.aceita}{dados.slumpTol == null ? ' (tolerância da norma; digite outra se a nota pedir)' : ''}.</small>}
       <span>
-        {nAbat < 3 && <button className="link" onClick={() => setNAbat(nAbat + 1)}>+ {nAbat + 1}º abatimento</button>}
+        {nAbat < 3 && <button className="link" onClick={() => setNAbat(nAbat + 1)}>+ {nAbat + 1}º abatimento constatado</button>}
         {nAbat > 1 && <button className="link" onClick={() => { setAbat(abat.map((x, j) => (j === nAbat - 1 ? '' : x))); setNAbat(nAbat - 1) }}>Tirar o {nAbat}º</button>}
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>

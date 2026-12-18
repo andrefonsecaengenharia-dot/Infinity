@@ -71,8 +71,9 @@ export function validarCaminhaoDoDia(c, dataConcretagem) {
   if (c.usina && c.chegada && HORA.test(c.chegada) && c.usina > c.chegada) return 'A saída da usina não pode ser depois da chegada na obra.'
   const base = validarCaminhao({ data: dataConcretagem, chegada: c.chegada, saida: c.saida, slump: c.slump })
   if (base) return base
+  if (c.slumpTol != null && !(c.slumpTol >= 0 && c.slumpTol <= 10 && c.slumpTol < c.slump)) return 'Tolerância do abatimento (±): de 0 a 10 cm e menor que o abatimento da nota.'
   const ab = c.abatimentos ?? []
-  if (!ab.length || ab[0] == null) return 'Informe o abatimento medido na obra (cm).'
+  if (!ab.length || ab[0] == null) return 'Informe o abatimento constatado no campo (cm).'
   if (ab.length > 3 || ab.some((x) => !(x > 0 && x <= 30))) return 'Abatimentos: até 3 medidas, cada uma maior que 0 e até 30 cm.'
   return null
 }
@@ -428,11 +429,19 @@ export const cpsDoCaminhao = (c) => c.cps ?? CPS_PADRAO
 
 // Tolerância do abatimento em relação ao slump pedido (NBR 7212): até 9 cm ±1; de 10 a 15 ±2; 16 ou mais ±3.
 export const toleranciaAbatimento = (slump) => (slump < 10 ? 1 : slump < 16 ? 2 : 3)
+// Faixa aceita do caminhão (pedido do dono, 18/12: "14 ± 2"): a tolerância da nota; sem ela, a da norma.
+// { slump, tol, min, max, texto: '14 ± 2' } ou null sem slump.
+const cm = (n) => String(r3x(n)).replace('.', ',')
+export function faixaDoAbatimento({ slump, slumpTol = null }) {
+  if (!(slump > 0)) return null
+  const tol = slumpTol ?? toleranciaAbatimento(slump)
+  return { slump, tol, min: r3x(slump - tol), max: r3x(slump + tol), texto: `${cm(slump)} ± ${cm(tol)}`, aceita: `${cm(slump - tol)} a ${cm(slump + tol)} cm` }
+}
 // Abatimentos medidos fora da tolerância: [{ n, valor }] (n = 1, 2 ou 3).
 export function abatimentosForaDaTolerancia(c) {
-  if (!(c.slump > 0)) return []
-  const t = toleranciaAbatimento(c.slump)
-  return (c.abatimentos ?? []).map((valor, i) => ({ n: i + 1, valor })).filter((x) => x.valor != null && Math.abs(x.valor - c.slump) > t + 1e-9)
+  const faixa = faixaDoAbatimento(c)
+  if (!faixa) return []
+  return (c.abatimentos ?? []).map((valor, i) => ({ n: i + 1, valor })).filter((x) => x.valor != null && (x.valor > faixa.max + 1e-9 || x.valor < faixa.min - 1e-9))
 }
 
 // Avisos de um caminhão: passou do tempo, classe diferente da pedida, abatimento fora da tolerância.
@@ -448,7 +457,7 @@ export function alertasDoCaminhao(c, classeConcretagem) {
   if (c.fckNota != null && fckProj && c.fckNota < fckProj) a.push(`fck da nota ${String(c.fckNota).replace('.', ',')} MPa abaixo do fck ${fckProj} MPa da classe ${proj}`)
   const ext = lerClasse(c.classeExtra)
   if (ext && ext !== (cl ?? lerClasse(classeConcretagem))) a.push(`classe acrescentada ${ext}, projeto ${cl ?? lerClasse(classeConcretagem)}`)
-  for (const x of abatimentosForaDaTolerancia(c)) a.push(`${x.n}º abatimento ${String(x.valor).replace('.', ',')} cm fora da tolerância (slump ${String(c.slump).replace('.', ',')} ± ${toleranciaAbatimento(c.slump)} cm)`)
+  for (const x of abatimentosForaDaTolerancia(c)) a.push(`${c.abatimentos.length > 1 ? `${x.n}º abatimento` : 'abatimento'} constatado ${cm(x.valor)} cm fora de ${faixaDoAbatimento(c).texto} cm (aceita ${faixaDoAbatimento(c).aceita})`)
   return a
 }
 
@@ -631,8 +640,8 @@ ${graficoLinhaDoTempo(est)}
     const ac = aceiteDoCaminhao(c, resumo.fck)
     const al = alertasDoCaminhao(c, conc.classe)
     return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classeNota ?? c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}${c.fckNota != null ? `<br><small>fck NF ${num(c.fckNota, 1)} MPa</small>` : ''}</td>
-<td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${num(c.slump, 1)}${c.abatimentos?.length ? `<br><small>abat. ${c.abatimentos.map((x) => num(x, 1)).join(' / ')}</small>` : ''}</td>
-<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="12" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
+<td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${faixaDoAbatimento(c)?.texto ?? '—'}</td><td class="n${abatimentosForaDaTolerancia(c).length ? ' reprovado' : ''}">${(c.abatimentos ?? []).map(cm).join(' / ') || '—'}</td>
+<td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="13" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
   }
   const cps = lista.map((c, i) => `<tr><td>${i + 1}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · NF ${esc(c.nf)} · ${cpsDoCaminhao(c)} CPs</td>${IDADES_CP.map((idade) => {
     const mpa = c.rompimentos?.find((x) => x.idade === idade)?.mpa
@@ -666,8 +675,8 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 </div></div>
 ${indicadores}
 <h2>Caminhões</h2>
-<table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Slump / abat. (cm)</th><th>Aceite (fck)</th></tr></thead>
-<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="13">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
+<table><thead><tr><th>#</th><th>Nº caminhão</th><th>Nota fiscal</th><th>Placa</th><th>Classe</th><th class="n">m³</th><th class="n">CPs</th><th>Usina</th><th>Chegada</th><th>Saída</th><th>Desde a usina</th><th class="n">Abatimento da nota (cm)</th><th class="n">Constatado no campo (cm)</th><th>Aceite (fck)</th></tr></thead>
+<tbody>${lista.map(linhaCam).join('') || '<tr><td colspan="14">Nenhum caminhão registrado.</td></tr>'}</tbody></table>
 <h2>Corpos de prova (MPa)</h2>
 <table><thead><tr><th>Caminhão</th>${IDADES_CP.map((i) => `<th>${i} dias</th>`).join('')}</tr></thead><tbody>${cps}</tbody></table>
 <h2>Divergências com o IFC</h2>

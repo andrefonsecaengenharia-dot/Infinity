@@ -628,19 +628,20 @@ const NOME_CP = { rompido: 'Rompido', vencido: 'Vencido', hoje: 'Romper hoje', a
 const NOME_ACEITE = { aprovado: 'Aprovado', reprovado: 'Reprovado', aguardando: 'Aguardando 28 dias' }
 
 // Quadro do topo do relatório (pedido do dono, 17/12): classe do IFC × solicitada, volume dos elementos × solicitado e
-// a perda total = entregue pelas notas − volume dos elementos, aberta em: o que entrou a mais nos elementos e o que
-// não foi lançado em nenhum. Entregue ainda abaixo do volume dos elementos (ou sem caminhão/volume): perda null.
+// o volume lançado. Perda total (pedido do dono, 18/12) = só o que chegou e não foi lançado em nenhum elemento; o lançado
+// a mais que o IFC aparece no volume lançado, não é perda. Sem caminhão: perda null.
 // Classe solicitada: o fck pedido; sem ele, a das notas fiscais.
 export function quadroDaConcretagem(conc, pecas, resumo) {
   const unicas = (xs) => [...new Set(xs.filter(Boolean))].sort()
   const notas = unicas((conc.caminhoes ?? []).map((c) => lerClasse(c.classeNota)))
-  const total = resumo.projeto > 0 && resumo.caminhoes && resumo.entregue >= resumo.projeto ? r3(resumo.entregue - resumo.projeto) : null
   const lancado = r3(Object.values(lancadoPorPeca(conc).porPeca).reduce((v, l) => v + l.m3, 0))
+  const perda = Math.max(0, r3(resumo.entregue - lancado))
   return {
     classesIfc: unicas(pecas.map((p) => lerClasse(p.classeIfc))), semClasseIfc: pecas.filter((p) => !lerClasse(p.classeIfc)).length,
     classesSolicitadas: conc.fckSolicitado ? [`C${String(conc.fckSolicitado).replace('.', ',')}`] : notas, pelaNota: !conc.fckSolicitado && notas.length > 0,
     volumeIfc: resumo.projeto, semVolume: resumo.semVolume, solicitado: resumo.pedido, entregue: resumo.entregue,
-    perda: total == null ? null : { total, pct: Math.round((total / resumo.projeto) * 1000) / 10, nosElementos: r3(lancado - resumo.projeto), semLancar: r3(resumo.entregue - lancado) },
+    lancado, difIfc: resumo.projeto > 0 && lancado ? r3(lancado - resumo.projeto) : null,
+    perda: resumo.entregue > 0 ? { total: perda, pct: Math.round((perda / resumo.entregue) * 1000) / 10, abertos: (conc.caminhoes ?? []).filter((c) => !c.descarregado && saldoParaLancar(c, conc) > 0).length } : null,
   }
 }
 
@@ -718,7 +719,8 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Volume total dos elementos (IFC)<b>${num(q.volumeIfc)} m³</b><small>${pecas.length} elemento(s)${q.semVolume ? ` · ${q.semVolume} sem volume` : ''}</small></div>
 <div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
 <div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
-<div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − IFC · ${num(Math.abs(q.perda.nosElementos))} a ${q.perda.nosElementos < 0 ? 'menos' : 'mais'} nos elementos · ${num(q.perda.semLancar)} sem lançar em elemento` : 'calculada quando o entregue chega ao volume do IFC'}</small></div>
+<div>Volume lançado<b>${num(q.lancado)} m³</b><small>${q.difIfc != null ? `${num(Math.abs(q.difIfc))} a ${q.difIfc < 0 ? 'menos' : 'mais'} que o IFC` : 'nos elementos'}</small></div>
+<div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − lançado${q.perda.abertos ? ` · ${q.perda.abertos} ${q.perda.abertos === 1 ? 'caminhão ainda aberto' : 'caminhões ainda abertos'}: falta lançar` : ''}` : 'sem caminhão'}</small></div>
 </div></div>
 ${tabelaNaoRealizadas(historicoNaoRealizada(conc).map((x) => ({ ...x, numero: conc.numero, titulo: conc.titulo || `${pecas.length} peças` })))}
 ${indicadores}

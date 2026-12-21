@@ -91,6 +91,19 @@ export function quandoSera(data, hoje) {
   return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n === -1 ? 'ontem' : n > 0 ? `em ${n} dias` : `há ${-n} dias`
 }
 
+// O andar em que a obra está (pedido do dono, 21/12: o 3D de quem acompanha mostra sempre a obra até ele): o mais alto
+// com concretagem começada, nunca abaixo do térreo; nada começado e sem térreo, o da próxima programada.
+// aberto: a concretagem escolhida na lista entra na conta, para as peças dela aparecerem. null = prédio inteiro.
+export function andarDaObra(itens, pavimentos, pavimentoDe, aberto = null) {
+  const semAcento = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const comecadas = itens.filter((x) => ['andamento', 'concluida'].includes(x.situacao) || x.lancado > 0)
+  const andaresDe = (lista) => { const ids = new Set(lista.flatMap((x) => x.pecas.map(pavimentoDe))); return pavimentos.filter((p) => ids.has(p.id)) }
+  let base = [...andaresDe(comecadas), ...pavimentos.filter((p) => /\bterreo\b/.test(semAcento(p.nome)))]
+  if (!base.length) base = andaresDe(itens.filter((x) => x.situacao === 'programada' && x.data).sort((a, b) => a.data.localeCompare(b.data)).slice(0, 1))
+  const altura = (p) => p.elevacao ?? -Infinity
+  return [...base, ...andaresDe(aberto ? [aberto] : [])].reduce((alto, p) => (!alto || altura(p) > altura(alto) ? p : alto), null)?.id ?? null
+}
+
 // guid → item, para pintar o 3D. Peça em dois itens: vale o que pede mais atenção agora.
 const PESO = ['andamento', 'nao_realizada', 'programada', 'concluida']
 export function itemDasPecas(itens) {

@@ -24,10 +24,12 @@ const CLASSES_IFC = {
 // como "peça sem tipo".
 const NAO_E_OBRA = /^IFC(SPACE|OPENINGELEMENT|GRID|ANNOTATION|FURNISHINGELEMENT|FURNITURE|VIRTUALELEMENT|SITE|BUILDING|BUILDINGSTOREY|DISTRIBUTIONPORT|SYSTEMFURNITUREELEMENT)$/
 
-// Texto do IFC: '' é aspas, \X2\00E9\X0\ é "é" (UTF-16 em hexadecimal).
+// Texto do IFC: '' é aspas, \X2\00E9\X0\ é "é" (UTF-16 em hexadecimal); \X\E9 e \S\i são o "é" de arquivos do Revit e TQS (Latin-1).
 function decodificar(s) {
   return s.replace(/''/g, "'").replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, (_, hex) =>
     String.fromCharCode(...hex.match(/.{4}/g).map((h) => parseInt(h, 16))))
+    .replace(/\\X\\([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\S\\([ -~])/g, (_, c) => String.fromCharCode(c.charCodeAt(0) + 128))
 }
 
 // Lê os argumentos de uma entidade: textos, números, referências (#12), listas e $ (vazio).

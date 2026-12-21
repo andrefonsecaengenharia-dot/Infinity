@@ -202,6 +202,8 @@ conferir('Revit: STANDARDCASE, estaca e família genérica viram peças com tipo
 conferir('o que não é obra (sala) não conta; instalação aparece como sem tipo', mRevit.semTipo, { IFCFLOWTERMINAL: 1 })
 conferir('IFC de exemplo: nada sem tipo', modelo.semTipo, {})
 
+conferir('acento em Latin-1 (\\X\\ e \\S\\) nos nomes', lerArgumentos("('PAVIMENTO T\\X\\C9RREO','T\\S\\irreo','\\X2\\00E9\\X0\\')"), ['PAVIMENTO TÉRREO', 'Térreo', 'é'])
+
 // Vista por andar
 const pavs = [{ id: 'a', nome: '2º', elevacao: 5.76 }, { id: 'b', nome: 'Térreo', elevacao: 0 }, { id: 'c', nome: '1º', elevacao: 2.88 }, { id: 'd', nome: 'Sem altura' }]
 conferir('andares de baixo para cima', pavimentosEmOrdem(pavs).map((p) => p.id), ['b', 'd', 'c', 'a'])

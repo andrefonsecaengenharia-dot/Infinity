@@ -933,3 +933,4 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
   .acomp-3d { position: sticky; top: 8px; }
   .acomp .visor-3d { height: calc(100vh - 250px); min-height: 360px; }
 }
+.acomp .o3d-topo { flex-wrap: wrap; } /* no celular o cabeçalho passava da largura da tela */

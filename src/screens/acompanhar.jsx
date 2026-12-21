@@ -8,14 +8,15 @@ import { obterAcompanhamento, ouvirMudancas } from '../lib/dados.js'
 import { cortesDoModelo, envolverDesenho, guidDaPeca, parteDoToque } from '../lib/divisaoPecas.js'
 import { formatarNumero } from '../lib/formato.js'
 import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
-import { CORES_TIPO, COR_SEM_TIPO, pavimentosEmOrdem } from '../lib/modelo3d.js'
+import { CORES_TIPO, COR_SEM_TIPO, pavimentosEmOrdem, pavimentosNaVista } from '../lib/modelo3d.js'
 import { useObra } from '../lib/ObraContext.jsx'
 import { TIPOS } from '../lib/orcamento4d.js'
 import { podeAbrir } from '../lib/permissoes.js'
-import { SITUACOES_PROGRAMACAO, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao } from '../lib/programacaoConcretagem.js'
+import { SITUACOES_PROGRAMACAO, andarDaObra, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao } from '../lib/programacaoConcretagem.js'
 
 const m3 = (v) => `${formatarNumero(v)} m³`
-const FORA = { cor: '#8FA39A', opacidade: 0.1 } // peça fora da programação: fantasma
+const FANTASMA = { cor: '#8FA39A', opacidade: 0.1 }
+const FORA = { cor: '#4F5C55', opacidade: 1 } // peça fora da programação: cinza cheio, como no Plano do engenheiro
 
 // Tela de quem só acompanha a obra (pedido do dono, 21/12): o 3D e a programação das concretagens. Não grava nada e
 // não mostra valores. O engenheiro também abre, para ver o que a pessoa vê.
@@ -72,7 +73,7 @@ function Painel({ data }) {
   const [estado, setEstado] = useState('montando') // montando | pronto | erro
   const [aberto, setAberto] = useState(null) // id da concretagem escolhida
   const [sel, setSel] = useState(null) // id da peça tocada
-  const [andar, setAndar] = useState('')
+  const [andar, setAndar] = useState(null) // null = até o andar em que a obra está (o normal); '' = prédio inteiro; id = até o que a pessoa escolheu
 
   const c = useMemo(() => {
     const porId = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, e]))
@@ -86,6 +87,7 @@ function Painel({ data }) {
     }
   }, [data, hoje])
   const escolhido = c.itens.find((x) => x.id === aberto) ?? null
+  const vista = andar ?? andarDaObra(c.itens, data.modelo.pavimentos, (g) => c.porGuid[g]?.pavimentoId, escolhido) ?? ''
   const peca = c.porId[sel] ?? null
   const itemDaPeca = peca?.guid ? c.itemDe[peca.guid] ?? null : null
 
@@ -93,7 +95,7 @@ function Painel({ data }) {
     const novo = aberto === item.id ? null : item.id
     setAberto(novo)
     setSel(null)
-    setAndar('')
+    setAndar(null)
   }
   // Tocar na peça abre a concretagem dela na lista.
   function tocar(id) {
@@ -133,18 +135,21 @@ function Painel({ data }) {
     viz.current?.pintar((id) => {
       const g = c.porId[id]?.guid
       const item = g && c.itemDe[g]
-      if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao].cor, opacidade: 1 } : FORA
-      return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : FORA
+      if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao].cor, opacidade: 1 } : FANTASMA
+      return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : vista ? FORA : FANTASMA
     })
-  }, [estado, aberto, c])
-  useEffect(() => { viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andar || c.porId[id]?.pavimentoId === andar)) }, [estado, andar, c])
+  }, [estado, aberto, vista, c])
+  useEffect(() => {
+    const andares = pavimentosNaVista(data.modelo.pavimentos, vista, 'ate')
+    viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId)))
+  }, [estado, vista, c])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
   // Escolher na lista aproxima; tocar na peça não mexe na câmera (a pessoa já está olhando para ela).
   useEffect(() => {
     if (sel) return
     const ids = escolhido?.pecas.map((g) => c.porGuid[g]?.id).filter(Boolean) ?? []
     viz.current?.enquadrar(ids.length ? ids : undefined)
-  }, [estado, aberto, andar])
+  }, [estado, aberto, vista])
 
   const r = c.resumo
   return (
@@ -158,13 +163,13 @@ function Painel({ data }) {
       <div className="acomp-grade">
         <section className="acomp-3d" aria-label="Modelo 3D da obra">
           <div className="acomp-barra">
-            <label className="acomp-andar"><span>Andar</span>
-              <select className="campo-select" value={andar} onChange={(e) => { setAndar(e.target.value); setAberto(null); setSel(null) }}>
+            <label className="acomp-andar"><span>Mostrando até</span>
+              <select className="campo-select" value={vista} onChange={(e) => { setAndar(e.target.value); setAberto(null); setSel(null) }}>
                 <option value="">Prédio inteiro</option>
                 {pavimentosEmOrdem(data.modelo.pavimentos).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
-            {(aberto || andar || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(''); setSel(null) }}>Ver tudo</button>}
+            {(aberto || andar !== null || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(null); setSel(null) }}>Voltar ao andar da obra</button>}
           </div>
           <div className="visor-3d" ref={area}>
             {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}

@@ -1,5 +1,5 @@
 // Programação das concretagens para quem só acompanha: situação, ordem e resumo de cada uma.
-import { blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao, semDadosInternos } from '../src/lib/programacaoConcretagem.js'
+import { andarDaObra, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao, semDadosInternos } from '../src/lib/programacaoConcretagem.js'
 
 let ok = 0
 let tot = 0
@@ -52,6 +52,15 @@ conferir('resumo do topo', [r.total, r.concluidas, r.andamento, r.volume, r.lanc
 conferir('sem nada programado', [resumoDaProgramacao([], hoje).proxima, blocosDaProgramacao([], hoje)], [null, []])
 conferir('quando será', ['2026-12-22', '2026-12-28', '2026-12-20', '2026-12-18'].map((d) => quandoSera(d, hoje)), ['amanhã', 'em 7 dias', 'ontem', 'há 3 dias'])
 conferir('peça em duas: vale a que está em andamento', itemDasPecas([{ id: 'x', situacao: 'concluida', pecas: ['p'] }, { id: 'y', situacao: 'andamento', pecas: ['p'] }]).p.id, 'y')
+
+const pavs = [{ id: 'f', nome: 'Fundação', elevacao: -1 }, { id: 't', nome: 'PAVIMENTO TÉRREO', elevacao: 0 }, { id: '1', nome: '1º', elevacao: 3 }, { id: '2', nome: '2º', elevacao: 6 }]
+const it = (situacao, p, extra) => ({ situacao, pecas: [p], lancado: 0, data: hoje, ...extra })
+const andarCom = (itens, aberto, lista = pavs) => andarDaObra(itens, lista, (g) => g, aberto)
+conferir('andar da obra: só fundação feita mostra até o térreo', andarCom([it('concluida', 'f')]), 't')
+conferir('andar da obra: o mais alto já começado; o programado acima não conta', andarCom([it('concluida', 'f'), it('andamento', '1'), it('programada', '2')]), '1')
+conferir('andar da obra: não realizada que recebeu concreto conta', andarCom([it('nao_realizada', '1', { lancado: 2 })]), '1')
+conferir('andar da obra: abrir uma programada acima sobe até ela, abaixo não desce', [andarCom([it('andamento', '1')], it('programada', '2')), andarCom([it('andamento', '1')], it('concluida', 'f'))], ['2', '1'])
+conferir('andar da obra: sem térreo e nada começado, a próxima; sem nada, prédio inteiro', [andarCom([it('programada', '2', { data: '2026-12-30' }), it('programada', '1')], null, pavs.filter((p) => p.id !== 't')), andarCom([], null, [])], ['1', null])
 
 console.log(`${ok}/${tot} — programação das concretagens (quem acompanha)`)
 process.exit(ok === tot ? 0 : 1)

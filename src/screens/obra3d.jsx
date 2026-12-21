@@ -2391,7 +2391,7 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
   const classe = conc?.classe || classeIfc || c.classe
   async function salvar() {
     const dados = { numero: c.numero, data: c.data, horaInicio: c.horaInicio || null, pedidoM3, cargaCaminhao, fckSolicitado }
-    const e = c.fck.trim() && fckSolicitado == null ? 'fck da nota inválido: use um número em MPa, como 30.'
+    const e = c.fck.trim() && fckSolicitado == null ? 'fck solicitado inválido: use um número em MPa, como 30.'
       : c.pedido.trim() && pedidoM3 == null ? 'Volume solicitado inválido: use um número em m³, como 42,5.'
       : c.cargaCam.trim() && cargaCaminhao == null ? 'Carga de cada caminhão inválida: use um número em m³, como 8.'
       : validarConcretagem({ ...dados, classe, pecas: ['x'], terminoPrevisto: conc?.terminoPrevisto })
@@ -2406,14 +2406,14 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
       <b>1 · {conc ? `Concretagem nº ${conc.numero || '—'}` : titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         {/* Ordem pedida pelo dono (10/12): nº automático, data programada, hora de início, tipo de concreto do IFC
-            (travado), fck da nota; depois volume de projeto, solicitado e carga de cada caminhão. */}
+            (travado), fck solicitado (o da nota é no caminhão; pedido do dono, 21/12); depois volume de projeto, solicitado e carga de cada caminhão. */}
         <label className="gv-campo">Nº da concretagem<input value={c.numero} readOnly title="Automático: segue a numeração das concretagens criadas" /></label>
         <label className="gv-campo">Data programada<input type="date" value={c.data} onChange={campo('data')} /></label>
         <label className="gv-campo">Hora de início<input type="time" value={c.horaInicio} onChange={campo('horaInicio')} /></label>
         <label className="gv-campo">Tipo de concreto{travada ? ' (do IFC)' : ''}<input value={classe} readOnly={travada} title={travada ? 'Vem do IFC: não se altera' : 'O IFC não traz a classe: informe'} onChange={campo('classe')} placeholder="C30" /></label>
-        <label className="gv-campo">fck da nota (MPa)<input inputMode="decimal" value={c.fck} onChange={campo('fck')} placeholder={fckIfc != null ? String(fckIfc) : '30'} /></label>
+        <label className="gv-campo">fck solicitado (MPa)<input inputMode="decimal" value={c.fck} onChange={campo('fck')} placeholder={fckIfc != null ? String(fckIfc) : '30'} /></label>
       </div>
-      {fckSolicitado != null && fckIfc != null && fckSolicitado < fckIfc && <p className="erro-campo" role="alert">⚠ fck da nota ({num(fckSolicitado)} MPa) abaixo do fck do concreto do IFC ({fckIfc} MPa).</p>}
+      {fckSolicitado != null && fckIfc != null && fckSolicitado < fckIfc && <p className="erro-campo" role="alert">⚠ fck solicitado ({num(fckSolicitado)} MPa) abaixo do fck do concreto do IFC ({fckIfc} MPa).</p>}
       {/* Volume e caminhões (pedido do dono, 10/12): projeto calculado, solicitado e a carga de cada caminhão informados */}
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">Volume de projeto<input value={volumeConc != null ? m3t(volumeConc) : 'sem volume no IFC'} readOnly /></label>
@@ -2919,7 +2919,7 @@ function InicioDaDescarga({ k, conc, carga }) {
 }
 
 function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual }) {
-  const alertas = alertasDoCaminhao(k, conc.classe)
+  const alertas = alertasDoCaminhao(k, conc.classe, conc.fckSolicitado)
   const [aberto, setAberto] = useState(false)
   const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
   const resta = k.m3 > 0 ? Math.max(0, Math.round((k.m3 - lancado) * 1000) / 1000) : 0
@@ -3158,7 +3158,7 @@ function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = nul
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
     classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
-  const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe)
+  const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe, conc.fckSolicitado)
   const faixa = faixaDoAbatimento(dados)
   const inicioDescarga = <label className="gv-campo">11. Início da descarga<input type="time" value={k.inicioDescarga} min={k.chegada} onChange={campo('inicioDescarga')} /></label>
   // Ao vivo (pedido do dono, 21/12): com a hora de saída (ou de chegada), o caminhão novo já vai para quem acompanha, e cada
@@ -3244,7 +3244,7 @@ function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = nul
           : <label className="gv-campo">6. Classe do concreto (projeto)<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
         {extra && <label className="gv-campo">Classe acrescentada<input value={k.classeExtra} onChange={campo('classeExtra')} placeholder="C35" /></label>}
         <label className="gv-campo">6. Classe da nota fiscal<input value={k.classeNota} onChange={campo('classeNota')} placeholder={classeTravada ?? 'C30'} /></label>
-        <label className="gv-campo">6. fck da nota fiscal (MPa)<input inputMode="decimal" value={k.fckNota} onChange={campo('fckNota')} placeholder="30" /></label>
+        <label className="gv-campo">6. fck da nota fiscal (MPa)<input inputMode="decimal" value={k.fckNota} onChange={campo('fckNota')} placeholder={String(conc.fckSolicitado ?? 30).replace('.', ',')} />{conc.fckSolicitado != null && <small className="sub">solicitado: {t(conc.fckSolicitado)} MPa</small>}</label>
         <label className="gv-campo">7. Volume da nota (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
       </div>
       {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}

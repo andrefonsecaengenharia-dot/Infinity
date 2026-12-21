@@ -540,16 +540,18 @@ export function abatimentosForaDaTolerancia(c) {
 }
 
 // Avisos de um caminhão: passou do tempo, classe diferente da pedida, abatimento fora da tolerância.
-export function alertasDoCaminhao(c, classeConcretagem) {
+// fckSolicitado (o do Plano) manda: nota com a classe pedida não é divergência, e fck abaixo dele avisa.
+export function alertasDoCaminhao(c, classeConcretagem, fckSolicitado = null) {
   const a = []
   const m = minutosDesdeUsina(c)
   if (m != null && m > LIMITE_USINA_MIN) a.push(`${textoMinutos(m)} desde a usina (limite 2h30)`)
   // Classe e fck escritos na nota fiscal (pedido do dono, 09/12) contra a classe do concreto do projeto.
   const cl = lerClasse(c.classeNota ?? c.classe)
   const proj = lerClasse(classeConcretagem)
-  if (cl && proj && cl !== proj) a.push(`nota com ${cl}, projeto ${proj}`)
+  if (cl && proj && cl !== proj && fckDaClasse(cl) !== fckSolicitado) a.push(`nota com ${cl}, projeto ${proj}`)
   const fckProj = fckDaClasse(proj)
-  if (c.fckNota != null && fckProj && c.fckNota < fckProj) a.push(`fck da nota ${String(c.fckNota).replace('.', ',')} MPa abaixo do fck ${fckProj} MPa da classe ${proj}`)
+  if (c.fckNota != null && c.fckNota < fckSolicitado) a.push(`fck da nota ${String(c.fckNota).replace('.', ',')} MPa abaixo do solicitado (${String(fckSolicitado).replace('.', ',')} MPa)`)
+  else if (c.fckNota != null && fckProj && c.fckNota < fckProj) a.push(`fck da nota ${String(c.fckNota).replace('.', ',')} MPa abaixo do fck ${fckProj} MPa da classe ${proj}`)
   const ext = lerClasse(c.classeExtra)
   if (ext && ext !== (cl ?? lerClasse(classeConcretagem))) a.push(`classe acrescentada ${ext}, projeto ${cl ?? lerClasse(classeConcretagem)}`)
   for (const x of abatimentosForaDaTolerancia(c)) a.push(`${c.abatimentos.length > 1 ? `${x.n}º abatimento` : 'abatimento'} constatado ${cm(x.valor)} cm fora de ${faixaDoAbatimento(c).texto} cm (aceita ${faixaDoAbatimento(c).aceita})`)
@@ -572,7 +574,7 @@ export function resumoDaConcretagem(conc, volumeDe) {
     fck, entregue, pedido: conc.pedidoM3 ?? null, projeto, semVolume: vols.filter((v) => v == null).length,
     sobraDoPedido: conc.pedidoM3 != null ? r3(conc.pedidoM3 - entregue) : null,
     difProjeto: projeto != null && caminhoes.length ? r3(entregue - projeto) : null,
-    caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe).length, 0),
+    caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe, conc.fckSolicitado).length, 0),
     situacao,
   }
 }
@@ -734,7 +736,7 @@ ${graficoLinhaDoTempo(est)}
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {
     const ac = aceiteDoCaminhao(c, resumo.fck)
-    const al = alertasDoCaminhao(c, conc.classe)
+    const al = alertasDoCaminhao(c, conc.classe, conc.fckSolicitado)
     return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classeNota ?? c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}${c.fckNota != null ? `<br><small>fck NF ${num(c.fckNota, 1)} MPa</small>` : ''}</td>
 <td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${faixaDoAbatimento(c)?.texto ?? '—'}</td><td class="n${abatimentosForaDaTolerancia(c).length ? ' reprovado' : ''}">${(c.abatimentos ?? []).map(cm).join(' / ') || '—'}</td>
 <td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="13" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`

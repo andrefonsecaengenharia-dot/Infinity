@@ -30,6 +30,7 @@ conferir('caminhão válido e os erros de cada campo', [
 conferir('tempo desde a usina até o fim da descarga (sem saída, até a chegada)', [minutosDesdeUsina(cam), minutosDesdeUsina({ ...cam, saida: null }), minutosDesdeUsina({ ...cam, usina: null })], [80, 40, null])
 conferir('alertas: passou de 2h30 e classe da nota diferente', [alertasDoCaminhao(cam, 'C30'), alertasDoCaminhao({ ...cam, usina: '05:50', classe: 'C25' }, 'C30')], [[], ['2h40 desde a usina (limite 2h30)', 'nota com C25, projeto C30']])
 conferir('classe e fck da nota fiscal contra a classe do projeto', [alertasDoCaminhao({ ...cam, classeNota: 'C25', fckNota: 25 }, 'C30'), alertasDoCaminhao({ ...cam, classeNota: 'C30', fckNota: 30 }, 'C30')], [['nota com C25, projeto C30', 'fck da nota 25 MPa abaixo do fck 30 MPa da classe C30'], []])
+conferir('contra o fck solicitado: igual passa, abaixo avisa', [[40, 'C40'], [35, 'C35']].map(([f, c]) => alertasDoCaminhao({ ...cam, classe: 'C35', classeNota: c, fckNota: f }, 'C35', 40)), [[], ['fck da nota 35 MPa abaixo do solicitado (40 MPa)']])
 conferir('classe e fck da nota inválidos são recusados', [validarCaminhaoDoDia({ ...cam, classeNota: 'X1' }, '2026-12-08'), validarCaminhaoDoDia({ ...cam, fckNota: NaN }, '2026-12-08')], ['Classe da nota fiscal inválida (ex.: C30).', 'fck da nota fiscal: um número em MPa (ex.: 30).'])
 
 const rp = (idade, mpa) => ({ idade, mpa })

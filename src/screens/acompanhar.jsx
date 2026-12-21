@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Estados, Vazio, useCarregar } from '../components/index.jsx'
+import { Cronometro, Estados, Vazio, useCarregar } from '../components/index.jsx'
 import { classeDaPeca } from '../lib/classeConcreto.js'
 import { formatarData, hojeISO, nomeDoDia } from '../lib/datas.js'
-import { obterAcompanhamento } from '../lib/dados.js'
+import { umaPorVez } from '../lib/aoVivo.js'
+import { textoMinutos } from '../lib/concretagem.js'
+import { obterAcompanhamento, ouvirMudancas } from '../lib/dados.js'
 import { cortesDoModelo, envolverDesenho, guidDaPeca, parteDoToque } from '../lib/divisaoPecas.js'
 import { formatarNumero } from '../lib/formato.js'
 import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
@@ -18,7 +20,7 @@ const FORA = { cor: '#8FA39A', opacidade: 0.1 } // peça fora da programação: 
 // Tela de quem só acompanha a obra (pedido do dono, 21/12): o 3D e a programação das concretagens. Não grava nada e
 // não mostra valores. O engenheiro também abre, para ver o que a pessoa vê.
 export function Acompanhar({ goto, usuario }) {
-  const { obra, lidoAs, atualizarComServidor } = useObra()
+  const { obra, lidoAs, atualizarComServidor, buscarNovidades } = useObra()
   // Dando certo, a tela remonta com os dados novos.
   const [atualizando, setAtualizando] = useState(false)
   const [falhou, setFalhou] = useState(null)
@@ -28,13 +30,32 @@ export function Acompanhar({ goto, usuario }) {
     if (r.erro) { setFalhou(`Não atualizou: ${r.erro}`); setAtualizando(false) }
   }
   const { carregando, erro, data, recarregar } = useCarregar(obterAcompanhamento)
+  // Ao vivo (pedido do dono, 21/12): cada lançamento do engenheiro chega sozinho; ao voltar para a tela, confere o que passou.
+  const [aoVivo, setAoVivo] = useState(false)
+  const [semLeitura, setSemLeitura] = useState(false)
+  useEffect(() => {
+    let tentar = null
+    let vivo = true
+    const puxar = umaPorVez(async () => {
+      clearTimeout(tentar)
+      const r = await buscarNovidades()
+      if (!vivo) return
+      setSemLeitura(Boolean(r.erro))
+      if (r.erro) tentar = setTimeout(puxar, 5000) // o sinal veio e a leitura falhou: tenta de novo até conseguir
+      else if (r.data === 'leve') recarregar()
+    })
+    const aoVoltar = () => { if (document.visibilityState === 'visible') puxar() }
+    const parar = ouvirMudancas(puxar, setAoVivo)
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => { vivo = false; clearTimeout(tentar); parar(); document.removeEventListener('visibilitychange', aoVoltar) }
+  }, [])
   const engenheiro = podeAbrir(usuario.perfil, 'obra3d')
   return (
     <div className="acomp">
       <div className="o3d-topo">
         <span className="rotulo">Acompanhamento</span><b>{obra?.nome}</b>
         <button className="btn leve" disabled={atualizando} onClick={atualizar}>{atualizando ? 'Atualizando…' : 'Atualizar'}</button>
-        <small className="sub" role="status">{falhou ?? `lido às ${lidoAs}`}</small>
+        <small className="sub" role="status">{falhou ?? <>{semLeitura ? 'sem conexão, tentando de novo ·' : aoVivo && <b className="ao-vivo">● ao vivo</b>} lido às {lidoAs}</>}</small>
         <button className="link" onClick={() => goto(engenheiro ? 'obra3d' : 'conta')}>{engenheiro ? 'Voltar ao 4D-5D' : 'Minha conta'}</button>
       </div>
       <Estados carregando={carregando} erro={erro} tentar={recarregar}>
@@ -178,13 +199,14 @@ function Painel({ data }) {
 
 // Horários de cada caminhão; na concretagem em andamento ficam à vista sem precisar abrir.
 const HORARIOS = [['usina', 'Saiu da usina'], ['chegada', 'Chegou na obra'], ['inicio', 'Início da descarga'], ['fim', 'Fim da descarga']]
+const DURACAO = { chegada: 'de viagem', inicio: 'de espera', fim: 'de descarga' }
 function Caminhoes({ lista }) {
   return (
     <ul className="acomp-caminhoes" aria-label="Horários dos caminhões">
       {lista.map((k, i) => (
         <li key={k.id}>
-          <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && m3(k.m3), k.situacao].filter(Boolean).join(' · ')}</span></p>
-          <dl>{HORARIOS.map(([c, nome]) => <div key={c}><dt>{nome}</dt><dd>{k[c] ?? '—'}</dd></div>)}</dl>
+          <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && m3(k.m3), k.situacao].filter(Boolean).join(' · ')}{k.desde && <> há <Cronometro desde={k.desde} /></>}</span></p>
+          <dl>{HORARIOS.map(([c, nome]) => <div key={c}><dt>{nome}</dt><dd>{k[c] ?? '—'}{k[c] && k.min[c] != null && <small>{textoMinutos(k.min[c])} {DURACAO[c]}</small>}</dd></div>)}</dl>
         </li>
       ))}
     </ul>

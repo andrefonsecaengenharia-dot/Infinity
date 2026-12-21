@@ -253,6 +253,42 @@ export function desfazerConclusao(c) {
   if (saidaAuto) delete resto.saida
   return resto
 }
+// Caminhão a caminho (pedido do dono, 21/12): o que já se sabe dele antes de estar completo. Mora em conc.aCaminho, fora
+// de conc.caminhoes, para não contar em volume, relatório nem finalização até ser registrado.
+const TEXTOS_ACAMINHO = ['numero', 'nf', 'placa', 'classeNota', 'classeExtra']
+const NUMEROS_ACAMINHO = ['m3', 'slump', 'slumpTol', 'fckNota', 'cps']
+export function lerACaminho(k) {
+  const horas = Object.fromEntries(['usina', 'chegada', 'inicioDescarga', 'saida'].map((c) => [c, k[c] || null]))
+  if (Object.values(horas).some((h) => h && !HORA.test(h))) return { erro: 'Hora inválida.' }
+  if (!horas.usina && !horas.chegada) return { erro: 'Informe a hora de saída da usina.' }
+  if (horas.usina && horas.chegada && horas.usina > horas.chegada) return { erro: 'A saída da usina não pode ser depois da chegada na obra.' }
+  const descarga = problemaDoInicioDescarga(horas, horas.inicioDescarga)
+  if (descarga) return { erro: descarga }
+  const num = (n) => (Number.isFinite(n) ? n : null)
+  return {
+    erro: null,
+    caminhao: {
+      ...horas, ...Object.fromEntries(TEXTOS_ACAMINHO.map((c) => [c, String(k[c] ?? '').trim()])), ...Object.fromEntries(NUMEROS_ACAMINHO.map((c) => [c, num(k[c])])),
+      abatimentos: (k.abatimentos ?? []).filter(Number.isFinite), distribuicao: (k.distribuicao ?? []).filter((d) => d.m3 > 0),
+    },
+  }
+}
+// O que o caminhão está fazendo agora e desde que horas: { fase, desde } (desde null = já terminou).
+export function faseDoCaminhao(c) {
+  const t = temposDoCaminhao(c)
+  if (t.fim || c.descarregado) return { fase: 'terminou', desde: null }
+  if (t.inicio) return { fase: 'descarregando', desde: t.inicio }
+  if (t.chegada && c.distribuicao?.length) return { fase: 'descarregando', desde: null } // lançou sem marcar o início
+  return t.chegada ? { fase: 'na obra, esperando descarregar', desde: t.chegada } : { fase: 'a caminho da obra', desde: t.usina }
+}
+// Cronômetro: de "07:10" até agora → "23:14" ou "1:02:09". Hora ainda por vir (ou de ontem) → null.
+export function tempoCorrido(desde, agora = new Date()) {
+  if (!HORA.test(desde ?? '')) return null
+  const s = ((agora.getHours() * 60 + agora.getMinutes() - minutos(desde) + 1440) % 1440) * 60 + agora.getSeconds()
+  if (s >= 12 * 3600) return null
+  const dois = (n) => String(n).padStart(2, '0')
+  return s < 3600 ? `${dois(Math.floor(s / 60))}:${dois(s % 60)}` : `${Math.floor(s / 3600)}:${dois(Math.floor(s / 60) % 60)}:${dois(s % 60)}`
+}
 // Horários do caminhão: saída da usina → chegada na obra → início da descarga → fim do lançamento, com os tempos entre eles.
 // Sem o início da descarga (caminhões antigos), a descarga conta da chegada.
 export function temposDoCaminhao(c) {

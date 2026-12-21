@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
+import { Cabecalho, Cronometro, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, salvarACaminho, apagarACaminho, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
@@ -13,7 +13,7 @@ import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vista
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { MOTIVOS_NAO_REALIZADA, historicoNaoRealizada, podeRegistrarNaoRealizada, problemaDaNovaData, textoDaFalha, situacaoProgramada, validarNaoRealizada, faixaDoAbatimento, toleranciaAbatimento, diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { faseDoCaminhao, lerACaminho, MOTIVOS_NAO_REALIZADA, historicoNaoRealizada, podeRegistrarNaoRealizada, problemaDaNovaData, textoDaFalha, situacaoProgramada, validarNaoRealizada, faixaDoAbatimento, toleranciaAbatimento, diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -128,6 +128,10 @@ export function Obra3D({ goto }) {
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
+    // Enquanto se digita, não relê a tela (o formulário está aberto); quem chama relê ao fechar.
+    aCaminho: (concId, k) => salvarACaminho(concId, k),
+    reler: () => recarregar(),
+    apagarACaminho: async (concId, id) => { const r = await apagarACaminho(concId, id); avisar(r.erro ?? 'Caminhão a caminho apagado'); if (!r.erro) recarregar() },
     inicioDescarga: async (concId, camId, hora) => { const r = await marcarInicioDescarga(concId, camId, hora); avisar(r.erro ?? (hora ? `✓ Descarga iniciada às ${hora}` : 'Início da descarga desfeito')); if (!r.erro) recarregar(); return r },
     descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim, new Date().toTimeString().slice(0, 5)); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
     usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3, new Date().toTimeString().slice(0, 5)); if (r.erro) avisar(r.erro); else {
@@ -291,7 +295,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Camadas do IFC (pedido do dono, 10/12): cada tipo de peça preenchido, em grade ou escondido. tipo → 'grade' | 'oculta'
   const [camadas, setCamadas] = useState({})
   const [verCamadas, setVerCamadas] = useState(false)
-  const [novoCamGuid, setNovoCamGuid] = useState(null) // Acompanhamento: formulário de caminhão novo aberto neste elemento
+  const [novoCam, setNovoCam] = useState(null) // Acompanhamento: formulário de caminhão novo aberto neste elemento
   const [caminhando, setCaminhando] = useState('') // andar dentro do modelo (pedido do dono, 10/12): '' | 'esperando' (clique no piso) | 'andando'
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
   const [ocultarSemPeca, setOcultarSemPeca] = useState(() => lembrado(CHAVE_SO_INTEGRADAS)) // Cronograma só com as tarefas integradas (pedido do dono, 17/12); fica guardado no aparelho
@@ -1079,7 +1083,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
               // Caminhões da concretagem da peça tocada (pedido do dono, 08/12): nº, data e horários vêm do Plano de concretagem.
               const etapa = etapasPlano.find((e) => e.pecas.includes(elemento.guid))
               const conc = concDia.find((c) => c.id === etapa?.concretagemId) ?? concDia.find((c) => c.pecas.includes(elemento.guid))
-              const usar = (c) => <ConcretoNoElemento key={`c-${elemento.guid}`} guid={elemento.guid} concs={concDia} concDoElemento={c} projeto={volumeDoGuid(elemento.guid)} carga={carga} novoCaminhao={c ? () => setNovoCamGuid(elemento.guid) : null} />
+              const usar = (c) => <ConcretoNoElemento key={`c-${elemento.guid}`} guid={elemento.guid} concs={concDia} concDoElemento={c} projeto={volumeDoGuid(elemento.guid)} carga={carga} novoCaminhao={c ? () => setNovoCam({ guid: elemento.guid, id: novoIdACaminho() }) : null} />
               // Sem concretagem: o 1º caminhão já abre a concretagem de hoje com esta peça (pedido do dono, 09/12).
               if (!conc) return <>
                 {usar(null)}
@@ -1088,12 +1092,13 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                   fechar={() => {}} podeFechar={false} preparar={(classe) => garantirConcretagem(elemento.guid, classe, { data: hoje })} nomeDe={() => nomeDaPeca(elemento, nomePav)} volumeDe={volumeDoGuid} />
               </>
               return <>
+                <ACaminho emEdicao={novoCam?.guid === elemento.guid ? novoCam.id : null} conc={conc} carga={carga} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />
                 {usar(conc)}
-                {novoCamGuid === elemento.guid && <FormCaminhaoDoDia key={`novo-${conc.id}`} conc={conc} titulo={`Caminhão ${conc.caminhoes.length + 1} (novo)`} carga={carga}
-                  fechar={() => setNovoCamGuid(null)} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />}
+                {novoCam?.guid === elemento.guid && <FormCaminhaoDoDia key={novoCam.id} idNovo={novoCam.id} conc={conc} titulo={`Caminhão ${conc.caminhoes.length + 1} (novo)`} carga={carga}
+                  fechar={() => setNovoCam(null)} nomeDe={(g) => (porGuidEl[g] ? nomeDaPeca(porGuidEl[g], nomePav) : g)} volumeDe={volumeDoGuid} />}
                 <details style={{ marginTop: 8 }}>
                   <summary>Ver a concretagem toda (caminhões e volume lançado)</summary>
-                  <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} custoDe={custoDe} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} />
+                  <ConcretagemAberta key={conc.id} conc={conc} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} custoDe={custoDe} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} semACaminho />
                 </details>
               </>
             })()}
@@ -2701,9 +2706,9 @@ function FormConcretagem({ inicial = null, guidsSel, selecionar, modoSel, porGui
   )
 }
 
-function ConcretagemAberta({ custoDe, conc, fechar, guidsSel, selecionar, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio, guidAtual }) {
-  const [editando, setEditando] = useState(conc.caminhoes.length === 0 ? 'novo' : null) // 'novo' | 'dados' | id do caminhão
-  const [proximo, setProximo] = useState(0)
+function ConcretagemAberta({ custoDe, conc, fechar, guidsSel, selecionar, porGuidEl, nomePav, volumeDe, hoje, carga, relatorio, guidAtual, semACaminho = false }) {
+  const [editando, setEditando] = useState(conc.caminhoes.length === 0 && !conc.aCaminho?.length ? 'novo' : null) // 'novo' | 'dados' | id do caminhão
+  const [proximo, setProximo] = useState(novoIdACaminho) // id do próximo caminhão
   const r = resumoDaConcretagem(conc, volumeDe)
   const lista = [...conc.caminhoes].sort((a, b) => a.chegada.localeCompare(b.chegada))
   const [vista, setVista] = useState('caminhoes')
@@ -2756,9 +2761,10 @@ function ConcretagemAberta({ custoDe, conc, fechar, guidsSel, selecionar, porGui
       {lista.map((k, i) => editando === k.id
         ? <FormCaminhaoDoDia key={k.id} conc={conc} inicial={k} titulo={`Caminhão ${i + 1}`} carga={carga} fechar={() => setEditando(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
         : <CaminhaoDoDia key={k.id} k={k} i={i} conc={conc} carga={carga} editar={() => setEditando(k.id)} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />)}
+      {!semACaminho && <ACaminho emEdicao={editando === 'novo' ? proximo : null} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} />}
       {editando === 'novo'
-        ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} outro={() => setProximo(proximo + 1)} nomeDe={nomeDe} volumeDe={volumeDe} />
-        : <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditando('novo')}>+ Caminhão</button>}
+        ? <FormCaminhaoDoDia key={proximo} conc={conc} titulo={`Caminhão ${lista.length + 1} (novo)`} carga={carga} fechar={() => setEditando(null)} podeFechar={lista.length > 0} idNovo={proximo} outro={() => setProximo(novoIdACaminho())} nomeDe={nomeDe} volumeDe={volumeDe} />
+        : <button className="btn" style={{ marginTop: 10 }} onClick={() => { setProximo(novoIdACaminho()); setEditando('novo') }}>+ Caminhão</button>}
       </>}
       {(lista.length > 0 || conc.naoRealizadas?.length > 0) && <button className="btn leve" style={{ marginTop: 10, marginLeft: 8 }} onClick={() => relatorio(conc)}>Relatório da concretagem (PDF)</button>}
       {lista.length > 0 && <FinalizarConcretagem conc={conc} carga={carga} />}
@@ -2774,7 +2780,7 @@ function FinalizarConcretagem({ conc, carga }) {
   const [erro, setErro] = useState(null)
   const [f, setF] = useState(null) // { dia, hora, inicio } enquanto o formulário está aberto
   const [salvando, setSalvando] = useState(false)
-  const abertos = conc.caminhoes.filter((c) => !c.descarregado).length
+  const abertos = conc.caminhoes.filter((c) => !c.descarregado).length + (conc.aCaminho?.length ?? 0)
   const inicio = inicioDaConcretagem(conc)
   const comInicio = { ...conc, horaInicio: inicio ?? (f?.inicio || null) }
   const abrir = () => { setErro(null); setF({ ...terminoSugerido(conc, diaEHora()), inicio: '' }) }
@@ -2909,7 +2915,7 @@ function InicioDaDescarga({ k, conc, carga }) {
   }
   return k.inicioDescarga
     ? <p className="sub" style={{ margin: '6px 0' }}>Descarga iniciada às <b>{k.inicioDescarga}</b> <button className="link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button></p>
-    : <button className="btn" style={{ margin: '6px 0' }} disabled={salvando} onClick={() => marcar(new Date().toTimeString().slice(0, 5))}>▶ Iniciar descarga agora</button>
+    : <button className="btn" style={{ margin: '6px 0' }} disabled={salvando} onClick={() => marcar(agora())}>▶ Iniciar descarga agora</button>
 }
 
 function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual }) {
@@ -3102,25 +3108,109 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
   )
 }
 
-function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
+// Caminhões que saíram da usina e ainda não estão completos (pedido do dono, 21/12): o próximo passo num toque.
+const agora = () => new Date().toTimeString().slice(0, 5)
+const novoIdACaminho = () => `ac-${crypto.randomUUID()}`
+// emEdicao: o caminhão novo que está aberto no formulário ao lado não ganha cartão (seriam dois lugares mudando o mesmo).
+function ACaminho({ conc, carga, nomeDe, volumeDe, emEdicao = null }) {
+  const [aberto, setAberto] = useState(null) // o caminhão aberto no formulário, já com a hora que se acabou de marcar
+  const [salvando, setSalvando] = useState(false)
+  async function marcar(k, campos, abrir) {
+    setSalvando(true)
+    const r = await carga.aCaminho(conc.id, { id: k.id, ...campos })
+    setSalvando(false)
+    if (r.erro) return carga.avisar(r.erro)
+    carga.reler()
+    if (abrir) setAberto({ ...k, ...campos })
+  }
+  return (conc.aCaminho ?? []).filter((k) => k.id !== emEdicao).map((k) => {
+    const { fase, desde } = faseDoCaminhao(k)
+    if (aberto?.id === k.id) return <FormCaminhaoDoDia key={k.id} conc={conc} aCaminho={aberto} titulo={`Completar o caminhão${k.numero ? ` nº ${k.numero}` : ''}`} carga={carga} fechar={() => setAberto(null)} nomeDe={nomeDe} volumeDe={volumeDe} />
+    return (
+      <div key={k.id} className="o3d-caminhao">
+        <b>Caminhão{k.numero ? ` nº ${k.numero}` : ''}{k.nf ? ` · NF ${k.nf}` : ''} · {fase}</b>
+        <p className="sub" style={{ margin: '4px 0' }}>{[k.usina && `saiu da usina ${k.usina}`, k.chegada && `chegou ${k.chegada}`, k.inicioDescarga && `descarga ${k.inicioDescarga}`].filter(Boolean).join(' · ')}{desde && conc.data === hojeISO() && <> · há <Cronometro desde={desde} /></>}</p>
+        <span className="gv-barra" style={{ margin: 0 }}>
+          {!k.chegada && <button className="btn" disabled={salvando} onClick={() => marcar(k, { chegada: agora() }, true)}>✓ Chegou agora</button>}
+          {k.chegada && !k.inicioDescarga && !k.saida && <button className="btn" disabled={salvando} onClick={() => marcar(k, { inicioDescarga: agora() })}>▶ Iniciar descarga agora</button>}
+          <button className="btn leve" onClick={() => setAberto(k)}>Completar os dados</button>
+          <button className="link" disabled={salvando} onClick={() => window.confirm('Apagar este caminhão a caminho?') && carga.apagarACaminho(conc.id, k.id)}>Apagar</button>
+        </span>
+      </div>
+    )
+  })
+}
+
+function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = null, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
+  const inicial = salvo ?? aCaminho // o que está a caminho volta preenchido, mas ainda é um caminhão novo
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
-  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), inicioDescarga: inicial?.inicioDescarga ?? '', saida: inicial?.saida ?? '', slump: t(inicial?.slump), slumpTol: t(inicial?.slumpTol), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
+  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? '', inicioDescarga: inicial?.inicioDescarga ?? '', saida: inicial?.saida ?? '', slump: t(inicial?.slump), slumpTol: t(inicial?.slumpTol), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
   const classeTravada = lerClasse(conc.classe) // a do IFC (ou a da concretagem): não se troca
   const pecasConc = conc.pecas ?? []
   const [dist, setDist] = useState(() => Object.fromEntries((inicial?.distribuicao ?? []).map((d) => [d.guid, t(d.m3)])))
-  const outros = lancadoPorPeca(conc, inicial?.id ?? null).porPeca
+  const outros = lancadoPorPeca(conc, salvo?.id ?? null).porPeca
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
-  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, inicioDescarga: k.inicioDescarga === (inicial?.inicioDescarga ?? '') ? undefined : k.inicioDescarga, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
+  const dados = { id: salvo?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, inicioDescarga: salvo && k.inicioDescarga === (salvo.inicioDescarga ?? '') ? undefined : k.inicioDescarga, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
     classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
   const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe)
   const faixa = faixaDoAbatimento(dados)
   const inicioDescarga = <label className="gv-campo">11. Início da descarga<input type="time" value={k.inicioDescarga} min={k.chegada} onChange={campo('inicioDescarga')} /></label>
+  // Ao vivo (pedido do dono, 21/12): com a hora de saída (ou de chegada), o caminhão novo já vai para quem acompanha, e cada
+  // dado preenchido também, 1 s depois de parar de digitar. Completo ele só fica em "Salvar caminhão".
+  const aoVivo = !salvo && conc.data === hojeISO()
+  const idACaminho = useRef(aCaminho?.id ?? idNovo ?? novoIdACaminho())
+  const [salvando, setSalvando] = useState(false)
+  const [mostrando, setMostrando] = useState(Boolean(aCaminho))
+  const [falhaAoVivo, setFalhaAoVivo] = useState(null)
+  const parcial = { ...dados, inicioDescarga: k.inicioDescarga }
+  const chave = JSON.stringify(lerACaminho(parcial))
+  const enviado = useRef(aCaminho ? chave : null)
+  const parado = useRef(false) // salvando completo, salvo ou cancelado: nada mais vai sozinho
+  const naLista = useRef(false) // enviado sem a tela de trás saber: ela relê ao fechar o formulário
+  async function mandarParcial(concId = conc.id) {
+    enviado.current = chave
+    const r = await carga.aCaminho(concId, { ...parcial, id: idACaminho.current })
+    if (r.erro) enviado.current = null
+    else { naLista.current = true; setMostrando(true) }
+    setFalhaAoVivo(r.erro ?? null)
+    return r
+  }
+  useEffect(() => {
+    if (!aoVivo || !conc.id || chave === enviado.current || lerACaminho(parcial).erro) return undefined
+    const espera = setTimeout(() => { if (!parado.current) mandarParcial() }, 1000)
+    return () => clearTimeout(espera)
+  }, [chave, conc.id])
+  // Fechou o formulário (de qualquer jeito): o que foi digitado no último segundo vai também.
+  const aoSair = useRef(null)
+  useEffect(() => {
+    aoSair.current = () => {
+      if (!parado.current && aoVivo && conc.id && chave !== enviado.current && !lerACaminho(parcial).erro) { naLista.current = true; mandarParcial() }
+      if (naLista.current) carga.reler()
+    }
+  })
+  useEffect(() => () => aoSair.current(), [])
+  // Saiu da usina e ainda não chegou: guarda o que já se sabe e fecha.
+  async function deixarACaminho() {
+    const e = lerACaminho(parcial).erro
+    if (e) return setErro(e)
+    let concId = conc.id
+    if (!concId) {
+      if (!lerClasse(classeTravada ?? dados.classe)) return setErro('Informe a classe do concreto (ex.: C30).')
+      const p = await preparar(classeTravada ?? dados.classe)
+      if (p.erro) return setErro(p.erro)
+      concId = p.id
+    }
+    const r = await mandarParcial(concId)
+    if (r.erro) return setErro(r.erro)
+    carga.reler()
+    fechar()
+  }
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
@@ -3132,8 +3222,11 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       if (p.erro) return setErro(p.erro)
       concId = p.id
     }
-    const r = await carga.salvarCamDia(concId, dados)
-    if (r.erro) return setErro(r.erro)
+    parado.current = true
+    setSalvando(true)
+    const r = await carga.salvarCamDia(concId, { ...dados, aCaminhoId: salvo ? null : idACaminho.current })
+    setSalvando(false)
+    if (r.erro) { parado.current = false; return setErro(r.erro) }
     if (eOutro) outro()
     else fechar()
   }
@@ -3142,7 +3235,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       <b>{titulo}</b>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">1. Saída da usina<input type="time" value={k.usina} onChange={campo('usina')} /></label>
-        <label className="gv-campo">2. Chegada na obra<input type="time" value={k.chegada} onChange={campo('chegada')} /></label>
+        <label className="gv-campo">2. Chegada na obra<input type="time" value={k.chegada} onChange={campo('chegada')} />{aoVivo && !k.chegada && <button type="button" className="link" onClick={() => setK({ ...k, chegada: agora() })}>Chegou agora</button>}</label>
         <label className="gv-campo">3. Placa<input value={k.placa} onChange={campo('placa')} /></label>
         <label className="gv-campo">4. Nº do caminhão<input value={k.numero} onChange={campo('numero')} placeholder="betoneira" /></label>
         <label className="gv-campo">5. Nota fiscal<input value={k.nf} onChange={campo('nf')} /></label>
@@ -3169,7 +3262,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">9. CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-        {pecasConc.length === 1 && <label className="gv-campo">10. Volume utilizado na peça (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={(!inicial || inicial.nadaLancado) && conc.data === hojeISO() && !k.saida ? 'vazio = ainda vai descarregar' : k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
+        {pecasConc.length === 1 && <label className="gv-campo">10. Volume utilizado na peça (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={(!salvo || salvo.nadaLancado) && conc.data === hojeISO() && !k.saida ? 'vazio = ainda vai descarregar' : k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
         {pecasConc.length === 1 && inicioDescarga}
         {pecasConc.length === 1 && <label className="gv-campo">12. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>}
       </div>
@@ -3187,7 +3280,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
               ))}
             </ul>
             <small className="sub" style={{ margin: 0 }}>Descarregado {m3t(soma)} de {m3t(dados.m3 ?? 0)} da nota{dados.m3 > 0 && soma < dados.m3 ? ` · falta indicar ${m3t(Math.round((dados.m3 - soma) * 1000) / 1000)}` : ''}</small>
-            <div><button className="link" onClick={() => setDist(Object.fromEntries(preencherNaOrdem(conc, inicial?.id ?? null, dados.m3, volumeDe).map((d) => [d.guid, t(d.m3)])))} disabled={!(dados.m3 > 0)}>Preencher na ordem (enche cada peça até o projeto)</button>
+            <div><button className="link" onClick={() => setDist(Object.fromEntries(preencherNaOrdem(conc, salvo?.id ?? null, dados.m3, volumeDe).map((d) => [d.guid, t(d.m3)])))} disabled={!(dados.m3 > 0)}>Preencher na ordem (enche cada peça até o projeto)</button>
               <button className="link" onClick={() => setDist({})}>Limpar</button></div>
             <div className="o3d-datas" style={{ marginTop: 6 }}>{inicioDescarga}<label className="gv-campo">12. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label></div>
           </div>
@@ -3195,11 +3288,14 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       })()}
       {(() => { const s = saldoDaDigitacao(dados.m3, dados.distribuicao); return s && <AvisoSaldo saldo={s.saldo} nf={k.nf || '—'} /> })()}
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {a}</p>)}
+      {mostrando && !falhaAoVivo && <p className="sub" role="status" style={{ margin: '6px 0 0' }}>● Este caminhão já aparece para quem acompanha. Complete os dados e salve.</p>}
+      {falhaAoVivo && <p className="erro-campo" role="alert">Não apareceu para quem acompanha: {falhaAoVivo}</p>}
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 8 }}>
-        <button className="btn" onClick={() => salvar()}>Salvar caminhão</button>
-        {outro && <button className="btn leve" onClick={() => salvar(true)}>Salvar e lançar outro</button>}
-        {podeFechar && <button className="link" onClick={fechar}>Cancelar</button>}
+        {aoVivo && k.usina && !k.chegada && <button className="btn" onClick={deixarACaminho}>Saiu da usina: esperar a chegada</button>}
+        <button className={aoVivo && k.usina && !k.chegada ? 'btn leve' : 'btn'} disabled={salvando} onClick={() => salvar()}>{salvando ? 'Salvando…' : 'Salvar caminhão'}</button>
+        {outro && <button className="btn leve" disabled={salvando} onClick={() => salvar(true)}>Salvar e lançar outro</button>}
+        {(podeFechar || mostrando) && <button className="link" onClick={() => { if (!mostrando) parado.current = true; fechar() }}>{mostrando ? 'Fechar e completar depois' : 'Cancelar'}</button>}
       </div>
     </div>
   )

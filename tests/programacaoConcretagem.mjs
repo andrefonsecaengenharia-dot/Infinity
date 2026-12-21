@@ -44,6 +44,9 @@ conferir('horários dos caminhões, na ordem de chegada', horarios([
   { id: 'c', m3: 8, usina: '08:10', chegada: '08:50' }, { id: 'b', m3: 8, usina: '07:40', chegada: '08:20', inicioDescarga: '08:30' }, { id: 'a', m3: 8, usina: '07:00', chegada: '07:40', inicioDescarga: '07:50', saida: '08:15', descarregado: true },
 ]), [['07:00', '07:40', '07:50', '08:15', 'terminou'], ['07:40', '08:20', '08:30', null, 'descarregando'], ['08:10', '08:50', null, null, 'na obra, esperando descarregar']])
 conferir('já lançou concreto sem marcar o início: está descarregando', horarios([{ id: 'd', m3: 8, chegada: '08:00', distribuicao: [{ guid: 'z', m3: 4 }] }])[0][4], 'descarregando')
+const comSaida = (data) => programacaoDasConcretagens([conc('6', data, ['z'], { aCaminho: [{ id: 'k', usina: '07:10' }], caminhoes: [] })], { volumeDe: () => 100, hoje })[0]
+conferir('caminhão saiu da usina hoje: em andamento, com o tempo contando', [comSaida(hoje).situacao, comSaida(hoje).caminhoes[0].situacao, comSaida(hoje).caminhoes[0].desde, comSaida(hoje).lancado], ['andamento', 'a caminho da obra', '07:10', 0])
+conferir('em outro dia não conta tempo', [comSaida('2026-12-20').situacao, comSaida('2026-12-20').caminhoes[0].desde], ['nao_realizada', null])
 const r = resumoDaProgramacao(itens, hoje)
 conferir('resumo do topo', [r.total, r.concluidas, r.andamento, r.volume, r.lancado, r.proxima.id, r.quando], [7, 1, 1, 60, 9, '5', 'hoje'])
 conferir('sem nada programado', [resumoDaProgramacao([], hoje).proxima, blocosDaProgramacao([], hoje)], [null, []])

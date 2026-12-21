@@ -918,8 +918,11 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .acomp-caminhoes p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 14px; }
 .acomp-caminhoes p span { color: var(--tinta-2); font-size: 13px; }
 .acomp-caminhoes dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
-.acomp-caminhoes dl div { display: flex; flex-direction: column; justify-content: space-between; }
+.acomp-caminhoes dl div { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 2px; }
 .acomp-item .acomp-caminhoes dt { font-size: 12px; }
+.acomp-caminhoes dd small { display: block; font-weight: 400; font-size: 12px; }
+.acomp-caminhoes p .cronometro, .cronometro { color: var(--destaque); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ao-vivo { color: var(--ok); }
 .acomp-caminhoes dd { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .acomp-item dt { color: var(--tinta-2); font-size: 13px; }
 .acomp-item dd span { display: block; }

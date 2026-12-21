@@ -184,6 +184,15 @@ servidor.outroAparelho('o1|execucao_obra', () => {})
 conferir('mudança fora do plano não avisa quem acompanha', await dados.temNovidadeNoServidor(), false)
 servidor.outroAparelho('o1|concretagens', () => {})
 conferir('mudança no plano avisa quem acompanha', await dados.temNovidadeNoServidor(), true)
+servidor.outroAparelho('o1|concretagens', (d) => { d.push({ id: 'ao-vivo', pecas: [], caminhoes: [], aCaminho: [{ id: 'k', usina: '07:10', nf: '9' }], data: '2026-12-21' }) })
+const vivo = (await dados.lerNovidades()).data
+const dela = (await dados.obterAcompanhamento()).data.concretagens.find((c) => c.id === 'ao-vivo')
+conferir('ao vivo: lê só as concretagens, sem a nota do caminhão', [vivo, dela.aCaminho, (await dados.lerNovidades()).data], ['leve', [{ id: 'k', usina: '07:10' }], 'nada'])
+servidor.outroAparelho('o1|ifcs', () => {})
+conferir('mudou o modelo: precisa abrir a obra de novo', (await dados.lerNovidades()).data, 'completa')
+servidor.falhar = true
+conferir('sem internet: avisa', (await dados.lerNovidades()).erro, 'sem internet')
+servidor.falhar = false
 dados.definirUsuarioAtual(engenheiro)
 await dados.carregarDadosDaObra()
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { avisarNovidade, carregarDadosDaObra, definirObraAtual, listarMinhasObras, marcarAtualizadoDeFora, temNovidadeNoServidor } from './dados.js'
+import { avisarNovidade, carregarDadosDaObra, definirObraAtual, lerNovidades, listarMinhasObras, marcarAtualizadoDeFora, temNovidadeNoServidor } from './dados.js'
 
 const ObraContext = createContext(null)
 const CHAVE = (usuarioId) => `infinity-obra-${usuarioId}`
@@ -67,6 +67,15 @@ export function ObraProvider({ usuario, children }) {
     return r
   }
 
+  // Tela ao vivo: lê só o que mudou, sem remontar; mudou o modelo, abre a obra de novo.
+  async function buscarNovidades() {
+    const r = await lerNovidades().catch(() => ({ erro: 'Sem conexão.' }))
+    if (r.erro) return r
+    if (r.data === 'completa') return atualizarComServidor()
+    anotarLeitura()
+    return r
+  }
+
   function trocarObra(id) {
     setObraId(null)
     abrir(id)
@@ -75,7 +84,7 @@ export function ObraProvider({ usuario, children }) {
 
   const obra = obras?.find((o) => o.id === obraId) ?? null
   return (
-    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro, rodada, lidoAs, atualizarComServidor }}>
+    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro, rodada, lidoAs, atualizarComServidor, buscarNovidades }}>
       {children}
     </ObraContext.Provider>
   )

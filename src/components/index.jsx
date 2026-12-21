@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useObra } from '../lib/ObraContext.jsx'
 import { TELAS_POR_PERFIL } from '../lib/permissoes.js'
 import { dispensarErroDeSalvamento, NUVEM, ouvirSalvamento, salvarTudo } from '../lib/dados.js'
+import { tempoCorrido } from '../lib/concretagem.js'
 import { FOTO_LADO_MAX, FOTO_QUALIDADE, MINIATURA_LADO_MAX, medidaEncolhida } from '../lib/fotos.js'
 
 // ── Ícones (SVG próprio; nada de emoji) ──
@@ -199,6 +200,14 @@ export function useCarregar(buscar) {
   }, [versao])
   const recarregar = useCallback(() => setVersao((v) => v + 1), [])
   return { ...estado, recarregar }
+}
+
+// Cronômetro ao vivo: conta de "07:10" até agora. O relógio é só da tela, não consulta nada.
+export function Cronometro({ desde }) {
+  const [agora, setAgora] = useState(() => new Date())
+  useEffect(() => { const t = setInterval(() => setAgora(new Date()), 1000); return () => clearInterval(t) }, [])
+  const texto = tempoCorrido(desde, agora)
+  return texto && <span className="cronometro">{texto}</span>
 }
 
 // ── Mensagem rápida ("em breve", "salvo", erro) ──

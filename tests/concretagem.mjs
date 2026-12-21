@@ -100,6 +100,30 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   conferir('informar o fim no Corrigir conclui com o volume da nota', [f2.descarregado, f2.saida], [true, '09:30'])
   await dados.apagarConcretagemDoDia(uma.id)
 }
+// Caminhão a caminho (pedido do dono, 21/12): existe desde a saída da usina e não conta em nada até ser registrado.
+{
+  const m = await import('../src/lib/concretagem.js')
+  const pilar = (await dados.obterModeloIfc()).data.elementos.find((e) => e.tipo === 'pilar').guid
+  const uma = (await dados.salvarConcretagemDoDia({ data: '2026-12-10', classe: 'C30', pecas: [pilar] })).data.filter((c) => c.pecas && !c.plano).at(-1)
+  const conc = (r) => r.data.find((c) => c.id === uma.id)
+  conferir('sem hora nenhuma ainda não vai', (await dados.salvarACaminho(uma.id, { id: 'x', numero: '12' })).erro, 'Informe a hora de saída da usina.')
+  await dados.salvarACaminho(uma.id, { id: 'x', usina: '07:10' })
+  const c = conc(await dados.salvarACaminho(uma.id, { id: 'x', usina: '07:10', numero: '12', m3: NaN }))
+  conferir('salvar enquanto digita não duplica; número incompleto fica vazio', [c.aCaminho.length, c.aCaminho[0].numero, c.aCaminho[0].m3, c.caminhoes.length], [1, '12', null, 0])
+  conferir('não conta no volume nem no relatório', [m.resumoDaConcretagem(c, () => 4).caminhoes, m.estatisticasDaConcretagem(c).porCaminhao.length], [0, 0])
+  const so = conc(await dados.salvarACaminho(uma.id, { id: 'x', placa: 'ABC', distribuicao: [{ guid: pilar, m3: 3 }, { guid: pilar, m3: NaN }] })).aCaminho[0]
+  conferir('mudar um dado não apaga os outros', [so.usina, so.numero, so.placa, so.distribuicao, m.faseDoCaminhao(so).desde], ['07:10', '12', 'ABC', [{ guid: pilar, m3: 3 }], '07:10'])
+  conferir('chegada antes da saída é recusada', (await dados.salvarACaminho(uma.id, { id: 'x', usina: '07:10', chegada: '07:00' })).erro, 'A saída da usina não pode ser depois da chegada na obra.')
+  const f = conc(await dados.salvarCaminhaoDoDia(uma.id, { aCaminhoId: 'x', nf: '6363', m3: 4, usina: '07:10', chegada: '07:50', slump: 10, abatimentos: [10] }, '08:40'))
+  conferir('completou: sai de "a caminho" e vira caminhão', [f.aCaminho.length, f.caminhoes.length], [0, 1])
+  await dados.salvarACaminho(uma.id, { id: 'y', usina: '08:10' })
+  conferir('apagar o que está a caminho', conc(await dados.apagarACaminho(uma.id, 'y')).aCaminho, [])
+  await dados.apagarConcretagemDoDia(uma.id)
+  conferir('fase e desde quando conta', [{ usina: '07:10' }, { usina: '07:10', chegada: '07:50' }, { chegada: '07:50', inicioDescarga: '08:00' }, { chegada: '07:50', saida: '08:30' }].map((k) => m.faseDoCaminhao(k)),
+    [{ fase: 'a caminho da obra', desde: '07:10' }, { fase: 'na obra, esperando descarregar', desde: '07:50' }, { fase: 'descarregando', desde: '08:00' }, { fase: 'terminou', desde: null }])
+  const as = (h, min, s) => new Date(2026, 11, 21, h, min, s)
+  conferir('cronômetro', [m.tempoCorrido('07:10', as(7, 33, 14)), m.tempoCorrido('07:10', as(8, 12, 9)), m.tempoCorrido('23:50', as(0, 5, 0)), m.tempoCorrido('07:10', as(7, 5, 0)), m.tempoCorrido('', as(7, 5, 0))], ['23:14', '1:02:09', '15:00', null, null])
+}
 // Um caminhão em várias peças: lança um pouco em cada uma; o que sobra é perda (pedido do dono, 09/12).
 {
   const so = (await dados.salvarConcretagemDoDia({ data: '2026-12-09', classe: 'C30', pecas: [guids[2]] })).data.filter((c) => c.pecas && !c.plano).at(-1)

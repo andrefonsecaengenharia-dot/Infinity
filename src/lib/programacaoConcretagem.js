@@ -1,6 +1,6 @@
 // Tela de quem acompanha (pedido do dono, 21/12): a programação do plano de concretagem, só para ver, sem valores.
 // Junta a etapa do plano e a concretagem do dia ligada a ela num item só. Puras: sem React, sem banco.
-import { ehConcretagemDoDia, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
+import { ehConcretagemDoDia, faseDoCaminhao, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano } from './planoConcretagem.js'
 import { CORES_4D } from './project.js'
 import { diasEntre } from './datas.js'
@@ -33,8 +33,9 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
     const data = conc?.data ?? etapa?.data ?? null
     const programada = conc ? situacaoProgramada(conc, hoje) : null
     const pronta = Boolean(conc?.finalizada) || (Boolean(conc?.caminhoes?.length) && pecas.length > 0 && pecas.every((g) => prontas.has(g)))
+    const aCaminho = conc?.aCaminho ?? []
     const situacao = pronta ? 'concluida'
-      : programada === 'realizada' ? 'andamento'
+      : programada === 'realizada' || (programada === 'programada' && data === hoje && aCaminho.length) ? 'andamento'
         : ['nao_realizada', 'sem_justificativa'].includes(programada) || (!conc && data && data < hoje) ? 'nao_realizada' : 'programada'
     const volume = r3(pecas.reduce((s, g) => s + (volumeDe(g) ?? 0), 0))
     const lancado = conc ? r3(Object.values(lancadoPorPeca(conc).porPeca).reduce((s, l) => s + l.m3, 0)) : 0
@@ -45,16 +46,21 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
       classes: [...new Set(pecas.map(classeDe).filter(Boolean))].sort(),
       motivo: conc && foiNaoRealizada(conc) ? conc.naoRealizadas.at(-1).motivo : null,
       remarcadaDe: conc && situacao !== 'nao_realizada' ? conc.naoRealizadas?.at(-1)?.data ?? null : null,
-      caminhoes: [...(conc?.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? '')).map(horariosDoCaminhao),
+      caminhoes: [...(conc?.caminhoes ?? []), ...aCaminho].sort((a, b) => ordemNaObra(a).localeCompare(ordemNaObra(b))).map((c) => horariosDoCaminhao(c, data === hoje && !pronta)),
     }
   })
 }
 
 // Os horários de cada caminhão (pedido do dono, 21/12): saída da usina, chegada, início e fim da descarga.
-function horariosDoCaminhao(c) {
+// desde: de que hora o cronômetro conta (só no dia da concretagem). min: quanto durou cada parte que já acabou.
+const ordemNaObra = (c) => c.chegada || `99 ${c.usina ?? ''}` // quem ainda não chegou fica por último
+function horariosDoCaminhao(c, aoVivo) {
   const t = temposDoCaminhao(c)
-  const situacao = t.fim || c.descarregado ? 'terminou' : t.inicio || c.distribuicao?.length ? 'descarregando' : 'na obra, esperando descarregar'
-  return { id: c.id, numero: c.numero || null, m3: c.m3 ?? null, usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao }
+  const { fase, desde } = faseDoCaminhao(c)
+  return {
+    id: c.id, numero: c.numero || null, m3: c.m3 ?? null, usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao: fase, desde: aoVivo ? desde : null,
+    min: { chegada: t.trajeto, inicio: t.espera, fim: t.descarga },
+  }
 }
 
 // A lista em blocos, na ordem de quem quer saber "o que acontece agora e o que vem". Blocos vazios não aparecem.

@@ -3,6 +3,7 @@
 // A obra atual e o usuário são injetados aqui dentro: as telas não passam obra_id.
 // Na Etapa 7, USAR_MOCK vira false e só o miolo destas funções muda.
 import { criarMock } from './mockData.js'
+import { ouvir, sinalizar } from './aoVivo.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc } from './ifc.js'
@@ -15,7 +16,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { problemaDoInicioDescarga, faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { lerACaminho, problemaDoInicioDescarga, faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { semDadosInternos } from './programacaoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
@@ -1366,7 +1367,7 @@ export function desfazerNaoRealizada(concretagemId) {
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
 // A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, inicioDescarga, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }, hora = null) {
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, inicioDescarga, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null, aCaminhoId = null }, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1385,6 +1386,7 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   else if (atual?.nadaLancado === 'chegou' && campos.saida && !atual.saida) campos.nadaLancado = false // informou o fim: volta a valer o volume da nota
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else conc.caminhoes.push({ id: `cm-${crypto.randomUUID()}`, ...campos, rompimentos: [], por: usuarioAtual.nome })
+  if (aCaminhoId) conc.aCaminho = (conc.aCaminho ?? []).filter((c) => c.id !== aCaminhoId) // completou: deixa de estar a caminho
   // Já salvo com todo o volume nas peças: concluído sozinho, como ao zerar pelo Lançar (pedido do dono, 10/12).
   const cam = atual ?? conc.caminhoes.at(-1)
   if (!cam.descarregado && saldoParaLancar(cam, conc) === 0) Object.assign(cam, concluirCaminhao(cam, hora))
@@ -1425,6 +1427,32 @@ export function alterarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3, hora 
   const r = alterarNoElemento(cam, conc, guid, m3, hora)
   if (r.erro) return falha(r.erro)
   conc.caminhoes = conc.caminhoes.map((c) => (c.id === caminhaoId ? { ...r.caminhao, por: usuarioAtual.nome } : c))
+  return salvo('concretagens', copia(lista))
+}
+
+// Caminhão que saiu da usina (pedido do dono, 21/12): aparece para quem acompanha antes de estar completo. O id vem da
+// tela, para salvar enquanto se digita sem duplicar.
+export function salvarACaminho(concretagemId, { id, ...k }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  if (!conc) return falha('Concretagem não encontrada.')
+  if (foiNaoRealizada(conc)) return falha(NAO_REALIZADA)
+  const r = lerACaminho({ ...conc.aCaminho?.find((c) => c.id === id), ...k }) // só o que veio muda
+  if (r.erro) return falha(r.erro)
+  conc.aCaminho = [...(conc.aCaminho ?? []).filter((c) => c.id !== id), { id, ...r.caminhao, por: usuarioAtual.nome }]
+  return salvo('concretagens', copia(lista))
+}
+export function apagarACaminho(concretagemId, id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const conc = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))
+  if (!conc?.aCaminho?.some((c) => c.id === id)) return falha('Caminhão não encontrado.')
+  conc.aCaminho = conc.aCaminho.filter((c) => c.id !== id)
   return salvo('concretagens', copia(lista))
 }
 
@@ -1917,7 +1945,7 @@ export async function dividirPeca(guid, pcts, { corte = null } = {}) {
     if (x.guid && ren[x.guid]) { x.guid = ren[x.guid]; mudouConc = true }
     if (ehConcretagemDoDia(x)) {
       if (x.pecas.some((g) => ren[g])) { x.pecas = x.pecas.map(novoNome); mudouConc = true }
-      for (const cam of x.caminhoes ?? []) if (cam.distribuicao?.some((d) => ren[d.guid])) { cam.distribuicao = cam.distribuicao.map((d) => ({ ...d, guid: novoNome(d.guid) })); mudouConc = true }
+      for (const cam of [...(x.caminhoes ?? []), ...(x.aCaminho ?? [])]) if (cam.distribuicao?.some((d) => ren[d.guid])) { cam.distribuicao = cam.distribuicao.map((d) => ({ ...d, guid: novoNome(d.guid) })); mudouConc = true }
     }
   }
   const etapas = listaConc.filter(ehEtapaDoPlano)
@@ -2053,6 +2081,7 @@ async function enviar(obra, chave, texto) {
     if (r.error) return `Não salvou no servidor (${r.error.message}). Confira a internet e tente de novo.`
     versao[k] = texto == null ? null : r.data[0].atualizado_em
     noServidor[k] = texto
+    if (servidor.channel && ASSUNTOS_DE_QUEM_ACOMPANHA.includes(chave)) sinalizar(servidor, obra)
     return null
   } catch (e) {
     return `Não salvou no servidor (${e.message}). Confira a internet e tente de novo.`
@@ -2127,6 +2156,34 @@ export async function temNovidadeNoServidor() {
   if (error) return false
   const noServidorAgora = Object.fromEntries(data.map((x) => [x.chave, x.atualizado_em]))
   return assuntosDoUsuario().some((c) => (noServidorAgora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
+}
+
+// Tela de quem acompanha, ao vivo: lê só o que mudou. 'nada' | 'leve' (concretagens, já na memória) | 'completa' (mudou o
+// modelo ou o corte das peças: precisa abrir a obra de novo).
+export async function lerNovidades() {
+  if (!nuvem() || !obraAtualId) return ok('nada')
+  const o = obraAtualId
+  const antes = gravacoes
+  const linhas = () => servidor.from('obra_estado')
+  const { data, error } = await linhas().select('chave, atualizado_em').eq('obra_id', o).in('chave', ASSUNTOS_DE_QUEM_ACOMPANHA)
+  if (error) return falha(error.message)
+  const agora = Object.fromEntries(data.map((x) => [x.chave, x.atualizado_em]))
+  const mudou = ASSUNTOS_DE_QUEM_ACOMPANHA.filter((c) => (agora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
+  if (!mudou.length) return ok('nada')
+  if (mudou.some((c) => c !== 'concretagens')) return ok('completa')
+  const r = await linhas().select('dados, atualizado_em').eq('obra_id', o).eq('chave', 'concretagens')
+  if (r.error) return falha(r.error.message)
+  if (o !== obraAtualId || gravacoes !== antes || situacao.pendentes) return falha('Há uma gravação em andamento.')
+  const linha = r.data[0]
+  versao[`${o}|concretagens`] = linha?.atualizado_em ?? null
+  noServidor[`${o}|concretagens`] = linha ? JSON.stringify(linha.dados) : null
+  GUARDAS.concretagens.por(o, linha?.dados ?? null)
+  avisarNovidade(false)
+  return ok('leve')
+}
+// Fica ouvindo as mudanças da obra aberta; devolve a função que para de ouvir.
+export function ouvirMudancas(aoMudar, aoLigar) {
+  return servidor?.channel && obraAtualId ? ouvir(servidor, obraAtualId, aoMudar, aoLigar) : () => {}
 }
 
 // Outro aparelho salvou: a tela oferece "Atualizar" (não troca sozinha, para não perder o que se

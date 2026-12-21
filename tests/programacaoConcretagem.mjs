@@ -39,6 +39,11 @@ conferir('dados internos não saem', semDadosInternos([{ id: '1', por: 'Fulano',
 conferir('nenhum valor em dinheiro nem justificativa interna sai no item', /preco|valor|custo|justificativa|texto interno/i.test(JSON.stringify(itens)), false)
 conferir('blocos na ordem: agora, hoje, próximas, sem data, não realizadas, concluídas', blocosDaProgramacao(itens, hoje).map((b) => [b.id, b.itens.map((x) => x.id)]),
   [['andamento', ['2']], ['hoje', ['5']], ['proximas', ['4']], ['sem_data', ['e2']], ['nao_realizada', ['e3', '3']], ['concluida', ['1']]])
+const horarios = (extra) => programacaoDasConcretagens([conc('7', hoje, ['z'], { caminhoes: extra })], { volumeDe: () => 100, hoje })[0].caminhoes.map((c) => [c.usina, c.chegada, c.inicio, c.fim, c.situacao])
+conferir('horários dos caminhões, na ordem de chegada', horarios([
+  { id: 'c', m3: 8, usina: '08:10', chegada: '08:50' }, { id: 'b', m3: 8, usina: '07:40', chegada: '08:20', inicioDescarga: '08:30' }, { id: 'a', m3: 8, usina: '07:00', chegada: '07:40', inicioDescarga: '07:50', saida: '08:15', descarregado: true },
+]), [['07:00', '07:40', '07:50', '08:15', 'terminou'], ['07:40', '08:20', '08:30', null, 'descarregando'], ['08:10', '08:50', null, null, 'na obra, esperando descarregar']])
+conferir('já lançou concreto sem marcar o início: está descarregando', horarios([{ id: 'd', m3: 8, chegada: '08:00', distribuicao: [{ guid: 'z', m3: 4 }] }])[0][4], 'descarregando')
 const r = resumoDaProgramacao(itens, hoje)
 conferir('resumo do topo', [r.total, r.concluidas, r.andamento, r.volume, r.lancado, r.proxima.id, r.quando], [7, 1, 1, 60, 9, '5', 'hoje'])
 conferir('sem nada programado', [resumoDaProgramacao([], hoje).proxima, blocosDaProgramacao([], hoje)], [null, []])

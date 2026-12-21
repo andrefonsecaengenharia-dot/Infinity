@@ -59,6 +59,14 @@ export function proximoNumeroConcretagem(lista) {
   return String(ns.length ? Math.max(...ns) + 1 : 1)
 }
 
+// Início da descarga (pedido do dono, 21/12): opcional, entre a chegada e o fim da descarga.
+export function problemaDoInicioDescarga(c, hora) {
+  if (!hora) return null
+  if (!HORA.test(hora)) return 'Hora de início da descarga inválida.'
+  if (c.chegada && hora < c.chegada) return 'O início da descarga não pode ser antes da chegada na obra.'
+  if (c.saida && hora > c.saida) return 'O início da descarga não pode ser depois do fim.'
+  return null
+}
 export function validarCaminhaoDoDia(c, dataConcretagem) {
   if (!String(c.nf ?? '').trim()) return 'Informe o número da nota fiscal.'
   if (!(c.m3 > 0 && c.m3 <= 20)) return 'Informe os m³ do caminhão (maior que 0 e até 20).'
@@ -71,6 +79,8 @@ export function validarCaminhaoDoDia(c, dataConcretagem) {
   if (c.usina && c.chegada && HORA.test(c.chegada) && c.usina > c.chegada) return 'A saída da usina não pode ser depois da chegada na obra.'
   const base = validarCaminhao({ data: dataConcretagem, chegada: c.chegada, saida: c.saida, slump: c.slump })
   if (base) return base
+  const descarga = problemaDoInicioDescarga(c, c.inicioDescarga)
+  if (descarga) return descarga
   if (c.slumpTol != null && !(c.slumpTol >= 0 && c.slumpTol <= 10 && c.slumpTol < c.slump)) return 'Tolerância do abatimento (±): de 0 a 10 cm e menor que o abatimento da nota.'
   const ab = c.abatimentos ?? []
   if (!ab.length || ab[0] == null) return 'Informe o abatimento constatado no campo (cm).'
@@ -243,10 +253,12 @@ export function desfazerConclusao(c) {
   if (saidaAuto) delete resto.saida
   return resto
 }
-// Horários do caminhão: saída da usina → chegada na obra → fim do lançamento, com os tempos entre eles.
+// Horários do caminhão: saída da usina → chegada na obra → início da descarga → fim do lançamento, com os tempos entre eles.
+// Sem o início da descarga (caminhões antigos), a descarga conta da chegada.
 export function temposDoCaminhao(c) {
   const fim = c.saida || null
-  return { usina: c.usina || null, chegada: c.chegada || null, fim, trajeto: entre(c.usina, c.chegada), descarga: entre(c.chegada, fim), total: entre(c.usina || c.chegada, fim) }
+  const inicio = c.inicioDescarga || null
+  return { usina: c.usina || null, chegada: c.chegada || null, inicio, fim, trajeto: entre(c.usina, c.chegada), espera: entre(c.chegada, inicio), descarga: entre(inicio ?? c.chegada, fim), total: entre(c.usina || c.chegada, fim) }
 }
 export function perdaDoCaminhao(c, conc) {
   return c.descarregado && c.m3 > 0 ? Math.max(0, r3x(c.m3 - usadoNoCaminhao(c, conc))) : 0 // nada lançado = tudo perda
@@ -542,7 +554,7 @@ export function estatisticasDaConcretagem(conc, volumeDe = () => null) {
   const cams = [...(conc.caminhoes ?? [])].filter((c) => HORA.test(c.chegada ?? '')).sort((a, b) => a.chegada.localeCompare(b.chegada))
   const porCaminhao = cams.map((c, i) => {
     const dist = distribuicaoDoCaminhao(c, conc)
-    const descarregado = dist.length ? r3(dist.reduce((s, d) => s + d.m3, 0)) : c.m3 ?? null
+    const descarregado = dist.length ? r3(dist.reduce((s, d) => s + d.m3, 0)) : c.nadaLancado ? 0 : c.m3 ?? null
     return {
       ordem: i + 1, nf: c.nf, numero: c.numero || '', usina: c.usina || null, chegada: c.chegada, fim: c.saida || null, m3: c.m3 ?? null, descarregado, perda: !c.descarregado ? 0 : c.m3 != null && descarregado != null ? r3(Math.max(0, c.m3 - descarregado)) : null,
       trajeto: entre(c.usina, c.chegada), descarga: entre(c.chegada, c.saida), total: minutosDesdeUsina(c),

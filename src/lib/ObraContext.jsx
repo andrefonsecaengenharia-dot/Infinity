@@ -12,6 +12,8 @@ export function ObraProvider({ usuario, children }) {
   const [erro, setErro] = useState(null)
   const [rodada, setRodada] = useState(0) // muda quando chegam dados de outro aparelho: as telas remontam
 
+  const [lidoAs, setLidoAs] = useState(null) // hora da última leitura do servidor
+  const anotarLeitura = () => setLidoAs(new Date().toTimeString().slice(0, 5))
   const pedido = useRef(0)
 
   // Trocar de obra no meio do carregamento: vale só o último pedido.
@@ -25,6 +27,7 @@ export function ObraProvider({ usuario, children }) {
       return setErro(r.erro)
     }
     setErro(null)
+    anotarLeitura()
     setObraId(id)
   }
 
@@ -58,6 +61,7 @@ export function ObraProvider({ usuario, children }) {
   async function atualizarComServidor() {
     const r = await carregarDadosDaObra()
     if (r.erro) return r
+    anotarLeitura()
     setRodada((n) => n + 1)
     marcarAtualizadoDeFora()
     return r
@@ -71,7 +75,7 @@ export function ObraProvider({ usuario, children }) {
 
   const obra = obras?.find((o) => o.id === obraId) ?? null
   return (
-    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro, rodada, atualizarComServidor }}>
+    <ObraContext.Provider value={{ obras, obraId, obra, trocarObra, erro, rodada, lidoAs, atualizarComServidor }}>
       {children}
     </ObraContext.Provider>
   )

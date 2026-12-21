@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Cabecalho, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
-  mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
+  mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
@@ -128,6 +128,7 @@ export function Obra3D({ goto }) {
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
+    inicioDescarga: async (concId, camId, hora) => { const r = await marcarInicioDescarga(concId, camId, hora); avisar(r.erro ?? (hora ? `✓ Descarga iniciada às ${hora}` : 'Início da descarga desfeito')); if (!r.erro) recarregar(); return r },
     descarregado: async (concId, camId, sim, aviso) => { const r = await marcarCaminhaoDescarregado(concId, camId, sim, new Date().toTimeString().slice(0, 5)); avisar(r.erro ?? aviso); if (!r.erro) recarregar(); return r },
     usarCaminhao: async (concId, camId, guid, m3) => { const r = await usarCaminhaoNaPeca(concId, camId, guid, m3, new Date().toTimeString().slice(0, 5)); if (r.erro) avisar(r.erro); else {
       const conc = r.data?.find((c) => c.id === concId), cam = conc?.caminhoes?.find((c) => c.id === camId)
@@ -2897,6 +2898,20 @@ function DesenhoCaminhao({ resta, cor = 'var(--destaque)' }) {
   )
 }
 
+// Início da descarga num toque (pedido do dono, 21/12): quem acompanha vê a hora. Só ao vivo; depois, é pelo Corrigir.
+function InicioDaDescarga({ k, conc, carga }) {
+  const [salvando, setSalvando] = useState(false)
+  if (k.saida || k.descarregado || conc.data !== hojeISO()) return null
+  async function marcar(hora) {
+    setSalvando(true)
+    await carga.inicioDescarga(conc.id, k.id, hora)
+    setSalvando(false)
+  }
+  return k.inicioDescarga
+    ? <p className="sub" style={{ margin: '6px 0' }}>Descarga iniciada às <b>{k.inicioDescarga}</b> <button className="link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button></p>
+    : <button className="btn" style={{ margin: '6px 0' }} disabled={salvando} onClick={() => marcar(new Date().toTimeString().slice(0, 5))}>▶ Iniciar descarga agora</button>
+}
+
 function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual }) {
   const alertas = alertasDoCaminhao(k, conc.classe)
   const [aberto, setAberto] = useState(false)
@@ -2924,6 +2939,7 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
         <small className="sub">{aberto ? '▲ fechar' : '▼ informações'}</small>
       </button>
       {alertas.map((a) => <p key={a} className="erro-campo" style={{ margin: 0 }}>⚠ {a}</p>)}
+      <InicioDaDescarga k={k} conc={conc} carga={carga} />
       {!k.descarregado && <LancarNosBlocos k={k} conc={conc} carga={carga} nomeDe={nomeDe} volumeDe={volumeDe} guidAtual={guidAtual} />}
       {aberto && <>
       <ul className="o3d-cam-info">
@@ -2933,7 +2949,8 @@ function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual 
         {k.descarregado && <li><span>{perda > 0 ? 'Perda de concreto' : 'Perda'}</span><b style={{ color: perda > 0 ? 'var(--atrasada, #e5484d)' : undefined }}>{m3t(perda)}{perda > 0 && k.m3 > 0 ? ` (${Math.round((perda / k.m3) * 100)}%)` : ''}</b></li>}
         <li><span>Saída da usina</span><b>{t.usina ?? '—'}</b></li>
         <li><span>Chegada na obra</span><b>{t.chegada ?? '—'}{t.trajeto != null ? ` · ${textoMinutos(t.trajeto)} de trajeto` : ''}</b></li>
-        <li><span>Fim do lançamento</span><b>{t.fim ? `${t.fim}${t.descarga != null ? ` · ${textoMinutos(t.descarga)} lançando` : ''}` : lancando?.descarga != null ? `lançando há ${textoMinutos(lancando.descarga)}` : '—'}</b></li>
+        <li><span>Início da descarga</span><b>{t.inicio ?? '—'}{t.espera != null ? ` · ${textoMinutos(t.espera)} de espera` : ''}</b></li>
+        <li><span>Fim do lançamento</span><b>{t.fim ? `${t.fim}${t.descarga != null ? ` · ${textoMinutos(t.descarga)} lançando` : ''}` : lancando?.descarga != null && (t.inicio || lancado > 0) ? `lançando há ${textoMinutos(lancando.descarga)}` : '—'}</b></li>
         <li><span>Tempo total (usina → fim)</span><b>{t.fim ? (t.total != null ? textoMinutos(t.total) : '—') : lancando?.total != null ? `${textoMinutos(lancando.total)} até agora` : '—'}</b></li>
       </ul>
       <small className="sub" style={{ display: 'block', margin: '6px 0' }}>
@@ -3065,6 +3082,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
                 <span>Sai do caminhão NF {cam.nf}: <b>{m3t(digitado > 0 ? digitado : 0)}</b><br /><small className="sub">fica com {m3t(Math.max(0, fica ?? cam.saldo))} de {m3t(cam.m3)}</small></span>
               </div>
             )}
+            {cam && (() => { const conc = concs.find((c) => c.id === cam.concId); return <InicioDaDescarga k={conc.caminhoes.find((c) => c.id === cam.camId)} conc={conc} carga={carga} /> })()}
             {fica != null && <AvisoSaldo saldo={fica} nf={cam.nf} depois />}
             {digitado > 0 && passouDoProjeto(lancado + digitado, projeto) > passou && <p className="erro-campo" style={{ margin: '4px 0' }}>⚠ Com este lançamento o elemento fica {m3t(passouDoProjeto(lancado + digitado, projeto))} acima do projeto.</p>}
             {erro && <p className="erro-campo" role="alert">{erro}</p>}
@@ -3086,7 +3104,7 @@ function ConcretoNoElemento({ guid, concs, concDoElemento, projeto, carga, novoC
 
 function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = true, outro = null, preparar = null, nomeDe = (g) => g, volumeDe = () => null }) {
   const t = (x) => (x == null ? '' : String(x).replace('.', ','))
-  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), saida: inicial?.saida ?? '', slump: t(inicial?.slump), slumpTol: t(inicial?.slumpTol), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
+  const [k, setK] = useState({ numero: inicial?.numero ?? '', cps: inicial?.cps != null ? String(inicial.cps) : String(CPS_PADRAO), nf: inicial?.nf ?? '', placa: inicial?.placa ?? '', lacre: inicial?.lacre ?? '', classe: inicial?.classe ?? conc.classe, m3: t(inicial?.m3), usina: inicial?.usina ?? '', chegada: inicial?.chegada ?? (inicial ? '' : new Date().toTimeString().slice(0, 5)), inicioDescarga: inicial?.inicioDescarga ?? '', saida: inicial?.saida ?? '', slump: t(inicial?.slump), slumpTol: t(inicial?.slumpTol), classeExtra: inicial?.classeExtra ?? '', classeNota: inicial?.classeNota ?? '', fckNota: t(inicial?.fckNota) })
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
@@ -3096,12 +3114,13 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
   const outros = lancadoPorPeca(conc, inicial?.id ?? null).porPeca
   const [erro, setErro] = useState(null)
   const campo = (c) => (e) => setK({ ...k, [c]: e.target.value })
-  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
+  const dados = { id: inicial?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, inicioDescarga: k.inicioDescarga === (inicial?.inicioDescarga ?? '') ? undefined : k.inicioDescarga, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
     classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
   const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe)
   const faixa = faixaDoAbatimento(dados)
+  const inicioDescarga = <label className="gv-campo">11. Início da descarga<input type="time" value={k.inicioDescarga} min={k.chegada} onChange={campo('inicioDescarga')} /></label>
   async function salvar(eOutro = false) {
     const e = validarCaminhaoDoDia(dados, conc.data) ?? validarDistribuicao(dados.distribuicao, dados.m3, pecasConc)
     if (e) return setErro(e)
@@ -3150,8 +3169,9 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
       </span>
       <div className="o3d-datas" style={{ marginTop: 6 }}>
         <label className="gv-campo">9. CPs moldados<input inputMode="numeric" value={k.cps} onChange={campo('cps')} /></label>
-        {pecasConc.length === 1 && <label className="gv-campo">10. Volume utilizado na peça (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
-        {pecasConc.length === 1 && <label className="gv-campo">11. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>}
+        {pecasConc.length === 1 && <label className="gv-campo">10. Volume utilizado na peça (m³)<input inputMode="decimal" value={dist[pecasConc[0]] ?? ''} placeholder={(!inicial || inicial.nadaLancado) && conc.data === hojeISO() && !k.saida ? 'vazio = ainda vai descarregar' : k.m3 || 'o da nota'} onChange={(ev) => setDist({ [pecasConc[0]]: ev.target.value })} /></label>}
+        {pecasConc.length === 1 && inicioDescarga}
+        {pecasConc.length === 1 && <label className="gv-campo">12. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>}
       </div>
       {pecasConc.length > 1 && (() => {
         const soma = Math.round(dados.distribuicao.reduce((s, d) => s + (d.m3 || 0), 0) * 1000) / 1000
@@ -3169,7 +3189,7 @@ function FormCaminhaoDoDia({ conc, inicial, titulo, carga, fechar, podeFechar = 
             <small className="sub" style={{ margin: 0 }}>Descarregado {m3t(soma)} de {m3t(dados.m3 ?? 0)} da nota{dados.m3 > 0 && soma < dados.m3 ? ` · falta indicar ${m3t(Math.round((dados.m3 - soma) * 1000) / 1000)}` : ''}</small>
             <div><button className="link" onClick={() => setDist(Object.fromEntries(preencherNaOrdem(conc, inicial?.id ?? null, dados.m3, volumeDe).map((d) => [d.guid, t(d.m3)])))} disabled={!(dados.m3 > 0)}>Preencher na ordem (enche cada peça até o projeto)</button>
               <button className="link" onClick={() => setDist({})}>Limpar</button></div>
-            <label className="gv-campo" style={{ marginTop: 6, maxWidth: 200 }}>11. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label>
+            <div className="o3d-datas" style={{ marginTop: 6 }}>{inicioDescarga}<label className="gv-campo">12. Fim da descarga<input type="time" value={k.saida} min={k.chegada} onChange={campo('saida')} /></label></div>
           </div>
         )
       })()}

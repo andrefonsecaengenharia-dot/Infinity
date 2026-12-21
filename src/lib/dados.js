@@ -15,7 +15,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { problemaDoInicioDescarga, faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { semDadosInternos } from './programacaoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
@@ -1366,7 +1366,7 @@ export function desfazerNaoRealizada(concretagemId) {
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
 // A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }, hora = null) {
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, inicioDescarga, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null }, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1374,11 +1374,15 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   if (!conc) return falha('Concretagem não encontrada.')
   if (foiNaoRealizada(conc)) return falha(NAO_REALIZADA)
   const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, slumpTol: slumpTol ?? null, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra), distribuicao: (distribuicao ?? []).filter((d) => d.m3 > 0).map((d) => ({ guid: d.guid, m3: d.m3 })), classeNota: String(classeNota ?? '').trim() ? (lerClasse(classeNota) ?? String(classeNota).trim()) : null, fckNota: fckNota ?? null }
+  const atual = id ? conc.caminhoes.find((c) => c.id === id) : null
+  if (id && !atual) return falha('Caminhão não encontrado.')
+  campos.inicioDescarga = (inicioDescarga === undefined ? atual?.inicioDescarga : inicioDescarga) || null
   const invalido = validarCaminhaoDoDia(campos, conc.data) ?? validarDistribuicao(campos.distribuicao, campos.m3, conc.pecas)
   if (invalido) return falha(invalido)
   if (conc.caminhoes.some((c) => c.id !== id && c.nf.toLowerCase() === campos.nf.toLowerCase())) return falha(`A nota fiscal ${campos.nf} já está nesta concretagem.`)
-  const atual = id ? conc.caminhoes.find((c) => c.id === id) : null
-  if (id && !atual) return falha('Caminhão não encontrado.')
+  // Lançado ao vivo numa peça só (21/12): sem volume utilizado nem fim, ele acabou de chegar; não conta como lançado nem termina sozinho.
+  if (!atual && conc.data === hojeISO() && !campos.saida && !campos.distribuicao.length) campos.nadaLancado = 'chegou'
+  else if (atual?.nadaLancado === 'chegou' && campos.saida && !atual.saida) campos.nadaLancado = false // informou o fim: volta a valer o volume da nota
   if (atual) Object.assign(atual, campos, { por: usuarioAtual.nome })
   else conc.caminhoes.push({ id: `cm-${crypto.randomUUID()}`, ...campos, rompimentos: [], por: usuarioAtual.nome })
   // Já salvo com todo o volume nas peças: concluído sozinho, como ao zerar pelo Lançar (pedido do dono, 10/12).
@@ -1421,6 +1425,20 @@ export function alterarCaminhaoNaPeca(concretagemId, caminhaoId, guid, m3, hora 
   const r = alterarNoElemento(cam, conc, guid, m3, hora)
   if (r.erro) return falha(r.erro)
   conc.caminhoes = conc.caminhoes.map((c) => (c.id === caminhaoId ? { ...r.caminhao, por: usuarioAtual.nome } : c))
+  return salvo('concretagens', copia(lista))
+}
+
+// Início da descarga com um toque (pedido do dono, 21/12); hora null desfaz.
+export function marcarInicioDescarga(concretagemId, caminhaoId, hora) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = erroQualidade()
+  if (erro) return falha(erro)
+  const lista = concretagens[obraAtualId] ?? []
+  const cam = lista.find((c) => c.id === concretagemId && ehConcretagemDoDia(c))?.caminhoes.find((c) => c.id === caminhaoId)
+  if (!cam) return falha('Caminhão não encontrado.')
+  const invalido = problemaDoInicioDescarga(cam, hora)
+  if (invalido) return falha(invalido)
+  cam.inicioDescarga = hora || null
   return salvo('concretagens', copia(lista))
 }
 

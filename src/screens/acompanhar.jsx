@@ -18,13 +18,23 @@ const FORA = { cor: '#8FA39A', opacidade: 0.1 } // peça fora da programação: 
 // Tela de quem só acompanha a obra (pedido do dono, 21/12): o 3D e a programação das concretagens. Não grava nada e
 // não mostra valores. O engenheiro também abre, para ver o que a pessoa vê.
 export function Acompanhar({ goto, usuario }) {
-  const { obra } = useObra()
+  const { obra, lidoAs, atualizarComServidor } = useObra()
+  // Dando certo, a tela remonta com os dados novos.
+  const [atualizando, setAtualizando] = useState(false)
+  const [falhou, setFalhou] = useState(null)
+  async function atualizar() {
+    setAtualizando(true)
+    const r = await atualizarComServidor().catch(() => ({ erro: 'confira a internet.' }))
+    if (r.erro) { setFalhou(`Não atualizou: ${r.erro}`); setAtualizando(false) }
+  }
   const { carregando, erro, data, recarregar } = useCarregar(obterAcompanhamento)
   const engenheiro = podeAbrir(usuario.perfil, 'obra3d')
   return (
     <div className="acomp">
       <div className="o3d-topo">
         <span className="rotulo">Acompanhamento</span><b>{obra?.nome}</b>
+        <button className="btn leve" disabled={atualizando} onClick={atualizar}>{atualizando ? 'Atualizando…' : 'Atualizar'}</button>
+        <small className="sub" role="status">{falhou ?? `lido às ${lidoAs}`}</small>
         <button className="link" onClick={() => goto(engenheiro ? 'obra3d' : 'conta')}>{engenheiro ? 'Voltar ao 4D-5D' : 'Minha conta'}</button>
       </div>
       <Estados carregando={carregando} erro={erro} tentar={recarregar}>
@@ -166,6 +176,21 @@ function Painel({ data }) {
   )
 }
 
+// Horários de cada caminhão; na concretagem em andamento ficam à vista sem precisar abrir.
+const HORARIOS = [['usina', 'Saiu da usina'], ['chegada', 'Chegou na obra'], ['inicio', 'Início da descarga'], ['fim', 'Fim da descarga']]
+function Caminhoes({ lista }) {
+  return (
+    <ul className="acomp-caminhoes" aria-label="Horários dos caminhões">
+      {lista.map((k, i) => (
+        <li key={k.id}>
+          <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && m3(k.m3), k.situacao].filter(Boolean).join(' · ')}</span></p>
+          <dl>{HORARIOS.map(([c, nome]) => <div key={c}><dt>{nome}</dt><dd>{k[c] ?? '—'}</dd></div>)}</dl>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function Item({ item: x, aberto, abrir, hoje, c }) {
   const s = SITUACOES_PROGRAMACAO[x.situacao]
   const andares = [...new Set(x.pecas.map((g) => c.nomePav[c.porGuid[g]?.pavimentoId]).filter(Boolean))]
@@ -182,6 +207,7 @@ function Item({ item: x, aberto, abrir, hoje, c }) {
         </span>
         <span className="acomp-selo">{s.nome}</span>
       </button>
+      {(aberto || x.situacao === 'andamento') && x.caminhoes.length > 0 && <Caminhoes lista={x.caminhoes} />}
       {aberto && (
         <dl>
           <div><dt>Peças</dt><dd>{Object.entries(porTipo).map(([t, n]) => `${t}: ${n}`).join(' · ') || 'ainda não escolhidas'}</dd></div>
@@ -189,7 +215,6 @@ function Item({ item: x, aberto, abrir, hoje, c }) {
           {x.terminouEm && <div><dt>Terminou em</dt><dd>{formatarData(x.terminouEm)}{x.fim ? ` às ${x.fim}` : ''}</dd></div>}
           {x.motivo && <div><dt>Por que não aconteceu</dt><dd>{x.motivo}</dd></div>}
           {x.remarcadaDe && <div><dt>Remarcada</dt><dd>era para {formatarData(x.remarcadaDe)}</dd></div>}
-          {x.caminhoes.length > 0 && <div><dt>Caminhões</dt><dd>{x.caminhoes.map((k, i) => <span key={k.id}>{k.numero ? `nº ${k.numero}` : `${i + 1}º`}{k.m3 != null ? ` · ${m3(k.m3)}` : ''}{k.chegada ? ` · chegou ${k.chegada}` : ''}{k.saida ? ` · terminou ${k.saida}` : ''}</span>)}</dd></div>}
         </dl>
       )}
     </article>

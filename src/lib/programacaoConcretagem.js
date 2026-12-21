@@ -1,6 +1,6 @@
 // Tela de quem acompanha (pedido do dono, 21/12): a programação do plano de concretagem, só para ver, sem valores.
 // Junta a etapa do plano e a concretagem do dia ligada a ela num item só. Puras: sem React, sem banco.
-import { ehConcretagemDoDia, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada } from './concretagem.js'
+import { ehConcretagemDoDia, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano } from './planoConcretagem.js'
 import { CORES_4D } from './project.js'
 import { diasEntre } from './datas.js'
@@ -45,9 +45,16 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
       classes: [...new Set(pecas.map(classeDe).filter(Boolean))].sort(),
       motivo: conc && foiNaoRealizada(conc) ? conc.naoRealizadas.at(-1).motivo : null,
       remarcadaDe: conc && situacao !== 'nao_realizada' ? conc.naoRealizadas?.at(-1)?.data ?? null : null,
-      caminhoes: (conc?.caminhoes ?? []).map((c) => ({ id: c.id, numero: c.numero || null, m3: c.m3 ?? null, chegada: c.chegada || null, saida: c.saida || null })),
+      caminhoes: [...(conc?.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? '')).map(horariosDoCaminhao),
     }
   })
+}
+
+// Os horários de cada caminhão (pedido do dono, 21/12): saída da usina, chegada, início e fim da descarga.
+function horariosDoCaminhao(c) {
+  const t = temposDoCaminhao(c)
+  const situacao = t.fim || c.descarregado ? 'terminou' : t.inicio || c.distribuicao?.length ? 'descarregando' : 'na obra, esperando descarregar'
+  return { id: c.id, numero: c.numero || null, m3: c.m3 ?? null, usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao }
 }
 
 // A lista em blocos, na ordem de quem quer saber "o que acontece agora e o que vem". Blocos vazios não aparecem.

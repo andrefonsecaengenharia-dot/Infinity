@@ -79,6 +79,27 @@ conferir('caminhão gravado na concretagem, placa em maiúsculas', [rk.erro, k1.
   conferir('caminhão zerado ao salvar: concluído, com a hora como fim do lançamento', [k.descarregado, k.concluidoEm, k.saida], [true, '08:40', '08:40'])
   await dados.apagarConcretagemDoDia(uma.id)
 }
+// Ao vivo, numa peça só: chegou, iniciou a descarga num toque e terminou ao lançar (pedido do dono, 21/12).
+{
+  const { hojeISO } = await import('../src/lib/datas.js')
+  const pilar = (await dados.obterModeloIfc()).data.elementos.find((e) => e.tipo === 'pilar').guid
+  const uma = (await dados.salvarConcretagemDoDia({ data: hojeISO(), classe: 'C30', pecas: [pilar] })).data.filter((c) => c.pecas && !c.plano).at(-1)
+  const cam = (r) => r.data.find((c) => c.id === uma.id).caminhoes[0]
+  const base = { nf: '6161', m3: 4, usina: '07:20', chegada: '08:00', slump: 10, abatimentos: [10] }
+  const k = cam(await dados.salvarCaminhaoDoDia(uma.id, base, '08:02'))
+  conferir('chegou agora: não termina sozinho', [k.descarregado ?? false, k.saida, k.inicioDescarga], [false, null, null])
+  const est = (await import('../src/lib/concretagem.js')).estatisticasDaConcretagem({ ...uma, caminhoes: [k] })
+  conferir('nada lançado ainda: o relatório não conta a nota como descarregada', est.porCaminhao[0].descarregado, 0)
+  conferir('início antes da chegada é recusado', (await dados.marcarInicioDescarga(uma.id, k.id, '07:50')).erro, 'O início da descarga não pode ser antes da chegada na obra.')
+  conferir('início marcado', cam(await dados.marcarInicioDescarga(uma.id, k.id, '08:10')).inicioDescarga, '08:10')
+  conferir('corrigir sem falar do início mantém a hora', cam(await dados.salvarCaminhaoDoDia(uma.id, { ...base, id: k.id, placa: 'abc' }, '08:12')).inicioDescarga, '08:10')
+  const fim = cam(await dados.usarCaminhaoNaPeca(uma.id, k.id, pilar, 4, '08:40'))
+  conferir('lançou tudo: os quatro horários', [fim.usina, fim.chegada, fim.inicioDescarga, fim.saida, fim.descarregado], ['07:20', '08:00', '08:10', '08:40', true])
+  const k2 = (await dados.salvarCaminhaoDoDia(uma.id, { ...base, nf: '6162' }, '09:00')).data.find((c) => c.id === uma.id).caminhoes[1]
+  const f2 = (await dados.salvarCaminhaoDoDia(uma.id, { ...base, id: k2.id, nf: '6162', saida: '09:30' }, '09:31')).data.find((c) => c.id === uma.id).caminhoes[1]
+  conferir('informar o fim no Corrigir conclui com o volume da nota', [f2.descarregado, f2.saida], [true, '09:30'])
+  await dados.apagarConcretagemDoDia(uma.id)
+}
 // Um caminhão em várias peças: lança um pouco em cada uma; o que sobra é perda (pedido do dono, 09/12).
 {
   const so = (await dados.salvarConcretagemDoDia({ data: '2026-12-09', classe: 'C30', pecas: [guids[2]] })).data.filter((c) => c.pecas && !c.plano).at(-1)
@@ -345,7 +366,11 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
     [null, null, 'Informe a hora do término.', 'O término não pode ser antes do início da concretagem.', 'O término não pode ser no futuro.', 'Falta a hora de início da concretagem.'])
   conferir('dia do concreto completo: o da última concretagem da peça; incompleta fica de fora',
     m.diaDoConcretoCompleto([{ id: '1', data: '2026-11-28', pecas: ['A', 'B'], caminhoes: [] }, { id: '2', data: '2026-11-30', pecas: ['A'], caminhoes: [] }], new Set(['A'])), { A: '2026-11-30' })
-  conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', fim: '11:20', trajeto: 30, descarga: 50, total: 80 })
+  conferir('tempos: usina 10:00 → obra 10:30 → fim 11:20', m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', saida: '11:20' }), { usina: '10:00', chegada: '10:30', inicio: null, fim: '11:20', trajeto: 30, espera: null, descarga: 50, total: 80 })
+  const comInicio = m.temposDoCaminhao({ usina: '10:00', chegada: '10:30', inicioDescarga: '10:45', saida: '11:20' })
+  conferir('com o início da descarga: 15 min de espera e 35 descarregando', [comInicio.inicio, comInicio.espera, comInicio.descarga], ['10:45', 15, 35])
+  conferir('início da descarga fora da ordem é recusado', ['10:20', '11:30', '25:00', '10:45', null].map((h) => m.problemaDoInicioDescarga({ chegada: '10:30', saida: '11:20' }, h)),
+    ['O início da descarga não pode ser antes da chegada na obra.', 'O início da descarga não pode ser depois do fim.', 'Hora de início da descarga inválida.', null, null])
   conferir('lançar de novo no mesmo bloco soma; bloco novo começa do zero', [m.somarNoBloco(cam, conc2, 'A', 1.5), m.somarNoBloco(cam, conc2, 'B', 2)], [4.5, 2])
 }
 

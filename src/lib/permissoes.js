@@ -4,21 +4,21 @@
 export const PERFIS = {
   engenheiro: { nome: 'Engenheiro', descricao: 'Vê tudo, inclusive valores' },
   campo: { nome: 'Equipe de campo', descricao: 'Diário, tarefas e estoque, sem valores' },
-  cliente: { nome: 'Cliente', descricao: 'Só os relatórios liberados' },
+  cliente: { nome: 'Acompanhamento', descricao: 'Só vê o 3D e a programação das concretagens, sem valores' },
 }
 
 // Telas de cada perfil, na ordem do menu. As 4 primeiras vão na barra do celular;
 // o resto vai para "Mais".
 export const TELAS_POR_PERFIL = {
-  engenheiro: ['obra3d', 'inicio', 'frentes', 'diario', 'estoque', 'tarefas', 'contratos', 'medicoes', 'orcamento', 'modelo3d', 'qualidade', 'plantas', 'conta'],
+  engenheiro: ['obra3d', 'inicio', 'frentes', 'diario', 'estoque', 'tarefas', 'contratos', 'medicoes', 'orcamento', 'modelo3d', 'qualidade', 'plantas', 'acompanhar', 'conta'],
   campo: ['tarefas', 'diario', 'estoque', 'frentes', 'qualidade', 'plantas', 'conta'],
-  cliente: ['conta'],
+  cliente: ['acompanhar', 'conta'],
 }
 
 const ACOES = {
-  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade', 'marcar_planta', 'gerenciar_plantas', 'alocar_mdo', 'editar_modelo', 'acompanhar_obra'],
+  engenheiro: ['ver_valores', 'ver_painel', 'editar_cronograma', 'lancar_diario', 'movimentar_estoque', 'gerenciar_tarefas', 'apagar', 'gerenciar_usuarios', 'registrar_qualidade', 'aprovar_qualidade', 'marcar_planta', 'gerenciar_plantas', 'alocar_mdo', 'editar_modelo', 'acompanhar_obra', 'ver_programacao'],
   campo: ['lancar_diario', 'movimentar_estoque', 'concluir_tarefa', 'registrar_qualidade', 'marcar_planta', 'acompanhar_obra'],
-  cliente: [],
+  cliente: ['ver_programacao'],
 }
 
 export function pode(perfil, acao) {

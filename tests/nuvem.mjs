@@ -22,12 +22,13 @@ function servidorDeMentira() {
     const filtros = []
     const q = {
       eq(c, v) { filtros.push([c, v]); return q },
+      in(c, vs) { filtros.push([c, vs]); return q },
       select() { return q },
       then(res, rej) { return Promise.resolve().then(executar).then(res, rej) },
     }
     function executar() {
       if (s.falhar) return { data: null, error: { message: 'sem internet' } }
-      const casa = (l) => filtros.every(([c, v]) => l[c] === v)
+      const casa = (l) => filtros.every(([c, v]) => (Array.isArray(v) ? v.includes(l[c]) : l[c] === v))
       const copia = (l) => JSON.parse(JSON.stringify(l))
       if (op === 'select') return { data: [...linhas.values()].filter(casa).map(copia), error: null }
       if (op === 'insert') {
@@ -171,6 +172,20 @@ const linhaCanteiro = servidor.linhas.get('o1|canteiro')?.dados
 conferir('canteiro no servidor (portão só x e z, material com id)', [r9.erro, linhaCanteiro.portao, linhaCanteiro.materiais[0].id.startsWith('mt-'), linhaCanteiro.materiais[0].consumo], [null, { x: 1.5, z: -2 }, true, { uid: 1, quantidade: 400 }])
 await dados.carregarDadosDaObra()
 conferir('canteiro volta ao abrir a obra', (await dados.obterCanteiro()).data.materiais[0].nome, 'Aço')
+
+// Quem só acompanha: preço, mão de obra e marcas nem chegam ao aparelho; e só é avisado do que lhe interessa.
+const engenheiro = (await dados.entrarComoDemo('engenheiro')).data
+dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
+await dados.carregarDadosDaObra()
+const visita = await dados.obterAcompanhamento()
+conferir('quem acompanha recebe o modelo e o plano do servidor', [visita.erro, visita.data.modelo?.elementos.length > 0, visita.data.concretagens.length > 0], [null, true, true])
+conferir('quem acompanha não baixa as marcas da obra nem os funcionários', [(await dados.listarExecucaoObra()).data.length, (await dados.listarFuncionarios()).data?.some((x) => x.nome === 'Fulano de Teste') ?? false], [0, false])
+servidor.outroAparelho('o1|execucao_obra', () => {})
+conferir('mudança fora do plano não avisa quem acompanha', await dados.temNovidadeNoServidor(), false)
+servidor.outroAparelho('o1|concretagens', () => {})
+conferir('mudança no plano avisa quem acompanha', await dados.temNovidadeNoServidor(), true)
+dados.definirUsuarioAtual(engenheiro)
+await dados.carregarDadosDaObra()
 
 // Começar a obra do zero: o 4D-5D sai do servidor (e o IFC da pasta); diário e funcionários ficam.
 const rz = await dados.zerarObra4D()

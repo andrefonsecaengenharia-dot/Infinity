@@ -1,0 +1,87 @@
+// Tela de quem acompanha (pedido do dono, 21/12): a programação do plano de concretagem, só para ver, sem valores.
+// Junta a etapa do plano e a concretagem do dia ligada a ela num item só. Puras: sem React, sem banco.
+import { ehConcretagemDoDia, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada } from './concretagem.js'
+import { ehEtapaDoPlano } from './planoConcretagem.js'
+import { CORES_4D } from './project.js'
+import { diasEntre } from './datas.js'
+
+// As cores do 4D aprovadas pelo dono: amarelo vem aí, laranja em andamento, verde pronta, vermelho não aconteceu.
+export const SITUACOES_PROGRAMACAO = {
+  andamento: { nome: 'Em andamento', cor: CORES_4D.andamento },
+  programada: { nome: 'Programada', cor: CORES_4D.vinculada },
+  nao_realizada: { nome: 'Não realizada', cor: CORES_4D.atrasada },
+  concluida: { nome: 'Concluída', cor: CORES_4D.concluida },
+}
+
+// O que a tela de quem acompanha não usa e não recebe: quem registrou, nota, placa, lacre, concreteira e a justificativa escrita.
+const INTERNOS = new Set(['por', 'nf', 'placa', 'lacre', 'concreteira', 'justificativa'])
+export const semDadosInternos = (lista) => JSON.parse(JSON.stringify(lista, (k, v) => (INTERNOS.has(k) ? undefined : v)))
+
+const r3 = (n) => Math.round(n * 1000) / 1000
+
+// Ligada: a etapa e a concretagem dela contam uma vez só. Concretagem sem etapa e etapa sem concretagem também entram.
+// lista: a lista 'concretagens' da obra. volumeDe(guid) → m³ de projeto | null; classeDe(guid) → 'C35' | null.
+export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => null, hoje }) {
+  const concs = lista.filter(ehConcretagemDoDia)
+  const etapas = lista.filter(ehEtapaDoPlano)
+  const prontas = pecasComLancamentoConcluido(concs, volumeDe)
+  const etapaDa = Object.fromEntries(etapas.filter((e) => e.concretagemId).map((e) => [e.concretagemId, e]))
+  const comConc = new Set(concs.map((c) => c.id))
+  const pares = [...concs.map((conc) => ({ conc, etapa: etapaDa[conc.id] ?? null })), ...etapas.filter((e) => !comConc.has(e.concretagemId)).map((etapa) => ({ conc: null, etapa }))]
+  return pares.map(({ conc, etapa }) => {
+    const pecas = conc?.pecas.length ? conc.pecas : etapa?.pecas ?? []
+    const data = conc?.data ?? etapa?.data ?? null
+    const programada = conc ? situacaoProgramada(conc, hoje) : null
+    const pronta = Boolean(conc?.finalizada) || (Boolean(conc?.caminhoes?.length) && pecas.length > 0 && pecas.every((g) => prontas.has(g)))
+    const situacao = pronta ? 'concluida'
+      : programada === 'realizada' ? 'andamento'
+        : ['nao_realizada', 'sem_justificativa'].includes(programada) || (!conc && data && data < hoje) ? 'nao_realizada' : 'programada'
+    const volume = r3(pecas.reduce((s, g) => s + (volumeDe(g) ?? 0), 0))
+    const lancado = conc ? r3(Object.values(lancadoPorPeca(conc).porPeca).reduce((s, l) => s + l.m3, 0)) : 0
+    return {
+      id: conc?.id ?? etapa.id, nome: etapa?.nome || conc?.titulo || 'Concretagem', numero: conc?.numero || null,
+      data, inicio: conc?.horaInicio ?? null, fim: conc?.horaFim ?? null, terminouEm: conc?.finalizada ?? null, pecas, situacao, volume, lancado,
+      pct: pronta ? 100 : volume > 0 ? Math.min(100, Math.round((lancado / volume) * 100)) : 0,
+      classes: [...new Set(pecas.map(classeDe).filter(Boolean))].sort(),
+      motivo: conc && foiNaoRealizada(conc) ? conc.naoRealizadas.at(-1).motivo : null,
+      remarcadaDe: conc && situacao !== 'nao_realizada' ? conc.naoRealizadas?.at(-1)?.data ?? null : null,
+      caminhoes: (conc?.caminhoes ?? []).map((c) => ({ id: c.id, numero: c.numero || null, m3: c.m3 ?? null, chegada: c.chegada || null, saida: c.saida || null })),
+    }
+  })
+}
+
+// A lista em blocos, na ordem de quem quer saber "o que acontece agora e o que vem". Blocos vazios não aparecem.
+export function blocosDaProgramacao(itens, hoje) {
+  const pelaData = (a, b) => (a.data ?? '9').localeCompare(b.data ?? '9') || (a.inicio ?? '99').localeCompare(b.inicio ?? '99')
+  const de = (s, filtro = () => true) => itens.filter((x) => x.situacao === s && filtro(x)).sort(pelaData)
+  return [
+    { id: 'andamento', nome: 'Em andamento', itens: de('andamento') },
+    { id: 'hoje', nome: 'Hoje', itens: de('programada', (x) => x.data === hoje) },
+    { id: 'proximas', nome: 'Próximas', itens: de('programada', (x) => x.data && x.data !== hoje) },
+    { id: 'sem_data', nome: 'Ainda sem data', itens: de('programada', (x) => !x.data) },
+    { id: 'nao_realizada', nome: 'Não realizadas, esperando nova data', itens: de('nao_realizada') },
+    { id: 'concluida', nome: 'Concluídas', itens: de('concluida').reverse() },
+  ].filter((b) => b.itens.length)
+}
+
+export function resumoDaProgramacao(itens, hoje) {
+  const programadas = itens.filter((x) => x.situacao === 'programada' && x.data).sort((a, b) => a.data.localeCompare(b.data))
+  return {
+    total: itens.length, concluidas: itens.filter((x) => x.situacao === 'concluida').length, andamento: itens.filter((x) => x.situacao === 'andamento').length,
+    volume: r3(itens.reduce((s, x) => s + x.volume, 0)), lancado: r3(itens.reduce((s, x) => s + x.lancado, 0)),
+    proxima: programadas[0] ?? null, quando: programadas[0] ? quandoSera(programadas[0].data, hoje) : null,
+  }
+}
+
+export function quandoSera(data, hoje) {
+  const n = diasEntre(hoje, data)
+  return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n === -1 ? 'ontem' : n > 0 ? `em ${n} dias` : `há ${-n} dias`
+}
+
+// guid → item, para pintar o 3D. Peça em dois itens: vale o que pede mais atenção agora.
+const PESO = ['andamento', 'nao_realizada', 'programada', 'concluida']
+export function itemDasPecas(itens) {
+  const m = {}
+  for (const x of [...itens].sort((a, b) => PESO.indexOf(b.situacao) - PESO.indexOf(a.situacao))) for (const g of x.pecas) m[g] = x
+  return m
+}

@@ -27,10 +27,13 @@ export default function Login({ nuvem, aoEntrar, aoEntrarComSenha, erro }) {
         </form>
       ) : (
         <>
-          <p className="sub">Toque em Infinity para abrir.</p>
+          <p className="sub">Escolha como entrar.</p>
           <div className="perfis">
             <button onClick={() => aoEntrar('engenheiro')}>
               <b>Infinity</b><span>Infinity 4D - 5D: modelo, cronograma, orçamento e acompanhamento</span>
+            </button>
+            <button onClick={() => aoEntrar('cliente')}>
+              <b>Acompanhamento</b><span>O que vê quem só acompanha: o 3D e a programação das concretagens</span>
             </button>
           </div>
         </>

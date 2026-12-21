@@ -1,10 +1,6 @@
 // Quem vê o quê, e uma obra nunca mostrando dado da outra (pela camada de dados).
 import { pode, podeAbrir, TELAS_POR_PERFIL } from '../src/lib/permissoes.js'
-import {
-  definirUsuarioAtual, definirObraAtual, entrarComoDemo, listarMinhasObras, listarFrentes, listarContratos,
-  listarMedicoes, listarOrcamento, listarMateriais, listarTarefas, marcarTarefa,
-  importarIfc, obterModeloIfc, salvarPreco,
-} from '../src/lib/dados.js'
+import { definirUsuarioAtual, definirObraAtual, entrarComoDemo, listarMinhasObras, listarFrentes, listarContratos, listarMedicoes, listarOrcamento, listarMateriais, listarTarefas, marcarTarefa, importarIfc, obterModeloIfc, salvarPreco, obterAcompanhamento, obterPrecos, obterArquivoIfc, salvarConcretagemDoDia } from '../src/lib/dados.js'
 
 let ok = 0
 let tot = 0
@@ -19,7 +15,7 @@ conferir('equipe de campo não vê valores', pode('campo', 'ver_valores'), false
 conferir('cliente não vê valores', pode('cliente', 'ver_valores'), false)
 conferir('só o engenheiro apaga', ['engenheiro', 'campo', 'cliente'].map((p) => pode(p, 'apagar')), [true, false, false])
 conferir('equipe de campo não abre contratos', podeAbrir('campo', 'contratos'), false)
-conferir('cliente só abre a conta (a aba Relatórios saiu em 28/11)', TELAS_POR_PERFIL.cliente, ['conta'])
+conferir('quem acompanha só abre o acompanhamento e a conta', TELAS_POR_PERFIL.cliente, ['acompanhar', 'conta'])
 conferir('nenhum perfil abre Relatórios', ['engenheiro', 'campo', 'cliente'].some((p) => podeAbrir(p, 'relatorios')), false)
 
 // Sem login, nada sai
@@ -65,6 +61,11 @@ conferir('equipe de campo não marca tarefa de outro', (await marcarTarefa('t1',
 const cliente = (await entrarComoDemo('cliente')).data
 definirUsuarioAtual(cliente); definirObraAtual('o1')
 conferir('cliente é recusado em contratos', (await listarContratos()).erro !== null, true)
+const ac = await obterAcompanhamento()
+conferir('quem acompanha recebe o modelo e o plano', [ac.erro, Object.keys(ac.data).sort(), ac.data.modelo.elementos.length > 0], [null, ['concretagens', 'modelo', 'pecasApp', 'texto'], true])
+conferir('quem acompanha não abre preços, orçamento nem grava concretagem', [(await obterPrecos()).erro !== null, (await obterArquivoIfc()).erro !== null, (await salvarConcretagemDoDia({ data: '2026-12-21', classe: 'C30', pecas: [], semPecas: true })).erro !== null], [true, true, true])
+definirUsuarioAtual(campo)
+conferir('a tela de acompanhamento não abre para a equipe de campo', (await obterAcompanhamento()).erro !== null, true)
 
 console.log(`${ok}/${tot} — quem vê o quê e separação das obras`)
 process.exit(ok === tot ? 0 : 1)

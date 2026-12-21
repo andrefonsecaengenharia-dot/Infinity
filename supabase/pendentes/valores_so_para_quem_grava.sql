@@ -1,11 +1,6 @@
 -- AINDA NÃO APLICADA (a permissão recusou em 30/11 e 01/12). Colar no SQL Editor do Supabase
 -- ou aplicar com o ok do dono; depois mover para supabase/migrations/ com data no nome.
--- Preços, orçamento e MDO (R$ a pagar) só para quem grava (engenheiro e campo).
-drop policy obra_estado_select on public.obra_estado;
-create policy obra_estado_select on public.obra_estado for select to authenticated
-  using (obra_id in (select public.minhas_obras())
-    and (chave not in ('precos', 'orcamento_modelo', 'execucoes_mdo') or (select public.posso_gravar())));
-
+-- (A trava de leitura dos valores saiu daqui em 21/12: está em supabase/migrations/20261221120000_quem_acompanha_nao_ve_valores.sql.)
 drop policy ifc_update on storage.objects;
 create policy ifc_update on storage.objects for update to authenticated
   using (bucket_id = 'ifc' and (storage.foldername(name))[1] in (select o::text from public.minhas_obras() o) and (select public.posso_gravar()))

@@ -17,6 +17,7 @@ import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
 import { faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
+import { semDadosInternos } from './programacaoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
 import { CONJUNTO_APP, chaveParametro, validarParametro } from './modelo3d.js'
 import { CLASSES_SLUMP, incluirConcreto, itemDoConcreto, soUmConcreto, validarPrecoConcreto } from './custoConcreto.js'
@@ -343,9 +344,19 @@ export function obterModeloIfc() {
 // peças dele no 3D. null sem nenhum arquivo.
 export function obterArquivoIfc() {
   const erro = exigirValores()
-  if (erro) return falha(erro)
+  return erro ? falha(erro) : ok(textosDosIfcs())
+}
+function textosDosIfcs() {
   const lista = ifcsDaObra[obraAtualId] ?? []
-  return ok(lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto })) : null)
+  return lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto })) : null
+}
+
+// Tela de quem só acompanha (pedido do dono, 21/12): o modelo, os dados das peças e o plano de concretagem. Sem valores.
+export function obterAcompanhamento() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_programacao') ? null : 'Você não tem acesso ao acompanhamento.')
+  if (erro) return falha(erro)
+  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}) })
 }
 
 export function obterPrecos() {
@@ -1949,6 +1960,9 @@ const GUARDAS = {
   canteiro: porObra(canteiros), funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
+// Quem só acompanha baixa só estes assuntos: preço, orçamento e mão de obra nem chegam ao aparelho (a RLS repete isso).
+const ASSUNTOS_DE_QUEM_ACOMPANHA = ['ifcs', 'concretagens', 'pecas_app']
+const assuntosDoUsuario = () => (usuarioAtual?.perfil === 'cliente' ? ASSUNTOS_DE_QUEM_ACOMPANHA : ['ifcs', ...Object.keys(GUARDAS)])
 const CONFLITO = 'Outro aparelho salvou esta parte depois que você abriu a obra. Aperte F5 para ver o mais novo e faça de novo.'
 const versao = {} // "obra|assunto" → atualizado_em da linha no servidor (null = não existe)
 const noServidor = {} // "obra|assunto" → texto JSON da linha no servidor
@@ -2094,7 +2108,7 @@ export async function temNovidadeNoServidor() {
   const { data, error } = await servidor.from('obra_estado').select('chave, atualizado_em').eq('obra_id', o)
   if (error) return false
   const noServidorAgora = Object.fromEntries(data.map((x) => [x.chave, x.atualizado_em]))
-  return ['ifcs', ...Object.keys(GUARDAS)].some((c) => (noServidorAgora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
+  return assuntosDoUsuario().some((c) => (noServidorAgora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
 }
 
 // Outro aparelho salvou: a tela oferece "Atualizar" (não troca sozinha, para não perder o que se
@@ -2117,7 +2131,7 @@ export async function carregarDadosDaObra() {
   const o = obraAtualId
   const gravacoesAntes = gravacoes
   try {
-    const { data, error } = await servidor.from('obra_estado').select('chave, dados, atualizado_em').eq('obra_id', o)
+    const { data, error } = await servidor.from('obra_estado').select('chave, dados, atualizado_em').eq('obra_id', o).in('chave', assuntosDoUsuario())
     if (error) return falha(`Não deu para abrir os dados da obra: ${error.message}`)
     const linhas = Object.fromEntries(data.map((r) => [r.chave, r]))
     await abrirFotos(data)

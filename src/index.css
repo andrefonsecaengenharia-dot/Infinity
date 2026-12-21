@@ -880,3 +880,44 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .gi-lista label.gi-marcada { background: rgba(46, 230, 104, .1); }
 .gi-titulo { margin: 0; padding: 9px 10px; border-bottom: 1px solid var(--linha); font-size: 13px; font-weight: 700; color: var(--tinta-2); }
 .gi-lista-alta > * { content-visibility: auto; contain-intrinsic-size: auto 44px; } /* cronograma com centenas de linhas: só desenha o que aparece */
+
+/* Tela de quem acompanha (21/12): 3D e programação lado a lado no computador, um embaixo do outro no celular. */
+.conteudo:has(.acomp) { max-width: none; padding-top: 12px; }
+.acomp-resumo { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.acomp-resumo li { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); }
+.acomp-resumo small, .acomp-resumo span { font-size: 13px; color: var(--tinta-2); }
+.acomp-resumo b { font-size: 20px; color: var(--escuro); font-variant-numeric: tabular-nums; }
+.acomp-grade { display: grid; gap: 14px; }
+.acomp-grade > * { min-width: 0; }
+.acomp-barra { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.acomp-andar { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--tinta-2); }
+.acomp-andar select { min-width: 0; min-height: 44px; font-size: 15px; }
+.acomp .visor-3d { height: 50vh; min-height: 300px; max-height: none; margin-top: 8px; }
+.acomp-peca { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; background: rgba(0, 0, 0, .72); font-size: 13px; pointer-events: none; }
+.acomp-peca span { color: var(--tinta-2); }
+.acomp-legenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 13px; color: var(--tinta-2); }
+.acomp-legenda li { display: flex; align-items: center; gap: 6px; }
+.acomp-legenda i { width: 12px; height: 12px; border-radius: 3px; }
+.acomp-fora { border: 1px solid #8FA39A; background: rgba(143, 163, 154, .2); }
+.acomp-lista h2 { margin: 0 0 4px; font-size: 16px; letter-spacing: .08em; }
+.acomp-lista .rotulo { margin: 14px 0 6px; }
+.acomp-item { border: 1px solid var(--linha); border-left: 4px solid var(--cor); border-radius: 8px; background: var(--papel); margin-bottom: 8px; scroll-margin: 12px; }
+.acomp-item[data-aberto] { border-color: var(--cor); }
+.acomp-item > button { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 64px; padding: 10px 12px; text-align: left; }
+.acomp-item > button:hover { background: var(--papel-2); }
+.acomp-dia, .acomp-texto { display: grid; gap: 2px; min-width: 0; }
+.acomp-dia b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.acomp-item small { font-size: 13px; color: var(--tinta-2); }
+.acomp-selo { font-size: 12px; font-weight: 600; color: var(--cor); }
+.acomp-progresso { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--linha); overflow: hidden; }
+.acomp-progresso i { display: block; height: 100%; background: var(--cor); }
+.acomp-item dl { display: grid; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--linha); font-size: 14px; }
+.acomp-item dt { color: var(--tinta-2); font-size: 13px; }
+.acomp-item dd span { display: block; }
+@media (max-width: 480px) { .acomp-item > button { grid-template-columns: 62px minmax(0, 1fr); } .acomp-selo { grid-column: 2; } }
+@media (min-width: 900px) {
+  .acomp-resumo { grid-template-columns: repeat(4, 1fr); }
+  .acomp-grade { grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); align-items: start; }
+  .acomp-3d { position: sticky; top: 8px; }
+  .acomp .visor-3d { height: calc(100vh - 250px); min-height: 360px; }
+}

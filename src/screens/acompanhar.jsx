@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Estados, Vazio, useCarregar } from '../components/index.jsx'
+import { classeDaPeca } from '../lib/classeConcreto.js'
+import { formatarData, hojeISO, nomeDoDia } from '../lib/datas.js'
+import { obterAcompanhamento } from '../lib/dados.js'
+import { cortesDoModelo, envolverDesenho, guidDaPeca, parteDoToque } from '../lib/divisaoPecas.js'
+import { formatarNumero } from '../lib/formato.js'
+import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
+import { CORES_TIPO, COR_SEM_TIPO, pavimentosEmOrdem } from '../lib/modelo3d.js'
+import { useObra } from '../lib/ObraContext.jsx'
+import { TIPOS } from '../lib/orcamento4d.js'
+import { podeAbrir } from '../lib/permissoes.js'
+import { SITUACOES_PROGRAMACAO, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao } from '../lib/programacaoConcretagem.js'
+
+const m3 = (v) => `${formatarNumero(v)} m³`
+const FORA = { cor: '#8FA39A', opacidade: 0.1 } // peça fora da programação: fantasma
+
+// Tela de quem só acompanha a obra (pedido do dono, 21/12): o 3D e a programação das concretagens. Não grava nada e
+// não mostra valores. O engenheiro também abre, para ver o que a pessoa vê.
+export function Acompanhar({ goto, usuario }) {
+  const { obra } = useObra()
+  const { carregando, erro, data, recarregar } = useCarregar(obterAcompanhamento)
+  const engenheiro = podeAbrir(usuario.perfil, 'obra3d')
+  return (
+    <div className="acomp">
+      <div className="o3d-topo">
+        <span className="rotulo">Acompanhamento</span><b>{obra?.nome}</b>
+        <button className="link" onClick={() => goto(engenheiro ? 'obra3d' : 'conta')}>{engenheiro ? 'Voltar ao 4D-5D' : 'Minha conta'}</button>
+      </div>
+      <Estados carregando={carregando} erro={erro} tentar={recarregar}>
+        {data && (data.modelo ? <Painel data={data} /> : <Vazio icone="cubo" titulo="O modelo 3D ainda não foi carregado" texto="Assim que o engenheiro carregar o modelo da obra, o 3D e a programação aparecem aqui." />)}
+      </Estados>
+    </div>
+  )
+}
+
+function Painel({ data }) {
+  const hoje = hojeISO()
+  const area = useRef(null)
+  const viz = useRef(null)
+  const [estado, setEstado] = useState('montando') // montando | pronto | erro
+  const [aberto, setAberto] = useState(null) // id da concretagem escolhida
+  const [sel, setSel] = useState(null) // id da peça tocada
+  const [andar, setAndar] = useState('')
+
+  const c = useMemo(() => {
+    const porId = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, e]))
+    const porGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e]))
+    const volumeDe = (g) => (porGuid[g] ? volumeDeProjeto(porGuid[g], data.pecasApp[g]?.medidas) : null)
+    const classeDe = (g) => (porGuid[g] ? classeDaPeca(porGuid[g], data.modelo.parametros?.[porGuid[g].id], data.pecasApp[g]?.parametros ?? data.pecasApp[guidDaPeca(g)]?.parametros) : null)
+    const itens = programacaoDasConcretagens(data.concretagens, { volumeDe, classeDe, hoje })
+    return {
+      porId, porGuid, volumeDe, classeDe, itens, blocos: blocosDaProgramacao(itens, hoje), resumo: resumoDaProgramacao(itens, hoje), itemDe: itemDasPecas(itens),
+      nomePav: Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), soDesenho: new Set(data.modelo.soDesenho ?? []),
+    }
+  }, [data, hoje])
+  const escolhido = c.itens.find((x) => x.id === aberto) ?? null
+  const peca = c.porId[sel] ?? null
+  const itemDaPeca = peca?.guid ? c.itemDe[peca.guid] ?? null : null
+
+  function abrir(item) {
+    const novo = aberto === item.id ? null : item.id
+    setAberto(novo)
+    setSel(null)
+    setAndar('')
+  }
+  // Tocar na peça abre a concretagem dela na lista.
+  function tocar(id) {
+    const novo = id ? parteDoToque(id, sel, viz.current?.partes ?? {}) : null
+    const item = novo && c.itemDe[c.porId[novo]?.guid]
+    setSel(novo)
+    if (!item) return
+    setAberto(item.id)
+    setTimeout(() => document.getElementById(`prog-${item.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60)
+  }
+  const aoTocar = useRef(tocar)
+  useEffect(() => { aoTocar.current = tocar })
+
+  useEffect(() => {
+    let vivo = true
+    import('../components/visualizador3d.js')
+      .then(({ criarVisualizador }) => criarVisualizador(area.current, {
+        arquivos: data.texto,
+        corDe: (id) => (c.porId[id] ? CORES_TIPO[c.porId[id].tipo] ?? COR_SEM_TIPO : null),
+        transparente: (id) => c.porId[id]?.tipo === 'janela',
+        corSelecao: '#FFFFFF',
+        aoSelecionar: (id) => aoTocar.current(id),
+      }))
+      .then((v) => {
+        if (!vivo) return v.destruir()
+        v.cortes(cortesDoModelo(data.modelo.elementos))
+        v.modoFantasma(true)
+        viz.current = envolverDesenho(v, data.modelo.elementos)
+        setEstado('pronto')
+      })
+      .catch(() => { if (vivo) setEstado('erro') })
+    return () => { vivo = false; viz.current?.destruir(); viz.current = null }
+  }, [])
+
+  useEffect(() => {
+    const doEscolhido = escolhido && new Set(escolhido.pecas)
+    viz.current?.pintar((id) => {
+      const g = c.porId[id]?.guid
+      const item = g && c.itemDe[g]
+      if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao].cor, opacidade: 1 } : FORA
+      return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : FORA
+    })
+  }, [estado, aberto, c])
+  useEffect(() => { viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andar || c.porId[id]?.pavimentoId === andar)) }, [estado, andar, c])
+  useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
+  // Escolher na lista aproxima; tocar na peça não mexe na câmera (a pessoa já está olhando para ela).
+  useEffect(() => {
+    if (sel) return
+    const ids = escolhido?.pecas.map((g) => c.porGuid[g]?.id).filter(Boolean) ?? []
+    viz.current?.enquadrar(ids.length ? ids : undefined)
+  }, [estado, aberto, andar])
+
+  const r = c.resumo
+  return (
+    <>
+      <ul className="acomp-resumo">
+        <li><small>Próxima concretagem</small><b>{r.proxima ? `${formatarData(r.proxima.data)}${r.proxima.inicio ? ` às ${r.proxima.inicio}` : ''}` : '—'}</b><span>{r.proxima ? `${r.quando} · ${r.proxima.nome}` : 'nenhuma programada'}</span></li>
+        <li><small>Em andamento</small><b>{r.andamento}</b><span>{r.andamento === 1 ? 'concretagem' : 'concretagens'}</span></li>
+        <li><small>Concluídas</small><b>{r.concluidas} de {r.total}</b><span>concretagens do plano</span></li>
+        <li><small>Concreto lançado</small><b>{m3(r.lancado)}</b><span>de {m3(r.volume)} do plano</span></li>
+      </ul>
+      <div className="acomp-grade">
+        <section className="acomp-3d" aria-label="Modelo 3D da obra">
+          <div className="acomp-barra">
+            <label className="acomp-andar"><span>Andar</span>
+              <select className="campo-select" value={andar} onChange={(e) => { setAndar(e.target.value); setAberto(null); setSel(null) }}>
+                <option value="">Prédio inteiro</option>
+                {pavimentosEmOrdem(data.modelo.pavimentos).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
+            </label>
+            {(aberto || andar || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(''); setSel(null) }}>Ver tudo</button>}
+          </div>
+          <div className="visor-3d" ref={area}>
+            {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
+            {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.</p>}
+            {peca && (
+              <div className="acomp-peca" role="status">
+                <b>{TIPOS[peca.tipo]?.nome ?? 'Elemento'} · {peca.nome || 'sem nome'}</b>
+                <span>{[c.nomePav[peca.pavimentoId], peca.guid && c.volumeDe(peca.guid) != null && m3(c.volumeDe(peca.guid)), peca.guid && c.classeDe(peca.guid)].filter(Boolean).join(' · ')}</span>
+                <span>{itemDaPeca ? `${itemDaPeca.nome}: ${SITUACOES_PROGRAMACAO[itemDaPeca.situacao].nome.toLowerCase()}${itemDaPeca.data ? `, ${formatarData(itemDaPeca.data)}` : ''}` : 'Fora da programação de concretagem'}</span>
+              </div>
+            )}
+          </div>
+          <ul className="acomp-legenda" aria-label="Cores do 3D">
+            {Object.entries(SITUACOES_PROGRAMACAO).map(([k, s]) => <li key={k}><i style={{ background: s.cor }} />{s.nome}</li>)}
+            <li><i className="acomp-fora" />Fora da programação</li>
+          </ul>
+        </section>
+        <section className="acomp-lista" aria-label="Programação das concretagens">
+          <h2>Programação das concretagens</h2>
+          {!c.itens.length && <p className="sub">O engenheiro ainda não programou nenhuma concretagem. Quando programar, ela aparece aqui com a data e as peças no 3D.</p>}
+          {c.blocos.map((b) => (
+            <div key={b.id}>
+              <p className="rotulo">{b.nome} · {b.itens.length}</p>
+              {b.itens.map((x) => <Item key={x.id} item={x} aberto={aberto === x.id} abrir={() => abrir(x)} hoje={hoje} c={c} />)}
+            </div>
+          ))}
+        </section>
+      </div>
+    </>
+  )
+}
+
+function Item({ item: x, aberto, abrir, hoje, c }) {
+  const s = SITUACOES_PROGRAMACAO[x.situacao]
+  const andares = [...new Set(x.pecas.map((g) => c.nomePav[c.porGuid[g]?.pavimentoId]).filter(Boolean))]
+  const porTipo = {}
+  for (const g of x.pecas) { const t = TIPOS[c.porGuid[g]?.tipo]?.nome ?? 'Outros'; porTipo[t] = (porTipo[t] ?? 0) + 1 }
+  return (
+    <article className="acomp-item" id={`prog-${x.id}`} style={{ '--cor': s.cor }} data-aberto={aberto || undefined}>
+      <button aria-expanded={aberto} onClick={abrir}>
+        <span className="acomp-dia">{x.data ? <><b>{formatarData(x.data)}</b><small>{nomeDoDia(x.data)}</small></> : <small>sem data</small>}</span>
+        <span className="acomp-texto">
+          <b>{x.nome}{x.numero ? ` · nº ${x.numero}` : ''}</b>
+          <small>{[x.data && x.situacao === 'programada' && quandoSera(x.data, hoje), x.inicio && `início ${x.inicio}`, andares.join(', '), m3(x.volume)].filter(Boolean).join(' · ')}</small>
+          {x.lancado > 0 && <><i className="acomp-progresso"><i style={{ width: `${x.pct}%` }} /></i><small>{m3(x.lancado)} lançados de {m3(x.volume)} · {x.pct}%</small></>}
+        </span>
+        <span className="acomp-selo">{s.nome}</span>
+      </button>
+      {aberto && (
+        <dl>
+          <div><dt>Peças</dt><dd>{Object.entries(porTipo).map(([t, n]) => `${t}: ${n}`).join(' · ') || 'ainda não escolhidas'}</dd></div>
+          {x.classes.length > 0 && <div><dt>Concreto do projeto</dt><dd>{x.classes.join(', ')}</dd></div>}
+          {x.terminouEm && <div><dt>Terminou em</dt><dd>{formatarData(x.terminouEm)}{x.fim ? ` às ${x.fim}` : ''}</dd></div>}
+          {x.motivo && <div><dt>Por que não aconteceu</dt><dd>{x.motivo}</dd></div>}
+          {x.remarcadaDe && <div><dt>Remarcada</dt><dd>era para {formatarData(x.remarcadaDe)}</dd></div>}
+          {x.caminhoes.length > 0 && <div><dt>Caminhões</dt><dd>{x.caminhoes.map((k, i) => <span key={k.id}>{k.numero ? `nº ${k.numero}` : `${i + 1}º`}{k.m3 != null ? ` · ${m3(k.m3)}` : ''}{k.chegada ? ` · chegou ${k.chegada}` : ''}{k.saida ? ` · terminou ${k.saida}` : ''}</span>)}</dd></div>}
+        </dl>
+      )}
+    </article>
+  )
+}

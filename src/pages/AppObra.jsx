@@ -15,11 +15,12 @@ import { Modelo3D } from '../screens/modelo3d.jsx'
 import { Qualidade } from '../screens/qualidade.jsx'
 import { GestaoVisual } from '../screens/plantas.jsx'
 import { Mais } from '../screens/mais.jsx'
+import { Acompanhar } from '../screens/acompanhar.jsx'
 import { Conta } from '../screens/conta.jsx'
 
 const TELAS = {
   obra3d: Obra3D, inicio: Inicio, frentes: Frentes, tarefas: Tarefas, diario: Diario, estoque: Estoque,
-  contratos: Contratos, medicoes: Medicoes, orcamento: Orcamento, modelo3d: Modelo3D, qualidade: Qualidade, plantas: GestaoVisual, mais: Mais, conta: Conta,
+  contratos: Contratos, medicoes: Medicoes, orcamento: Orcamento, modelo3d: Modelo3D, qualidade: Qualidade, plantas: GestaoVisual, acompanhar: Acompanhar, mais: Mais, conta: Conta,
 }
 
 // A shell dos três perfis: o menu e as telas permitidas saem de lib/permissoes.js.

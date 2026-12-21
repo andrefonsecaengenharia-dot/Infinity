@@ -1121,6 +1121,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <ResumoDaObra pct={pctObra} contagem={contagem} />
           </>
         )}
+        {aba === 'plano' && <button className="link" onClick={() => goto('acompanhar')}>Ver a tela de quem acompanha</button>}
         {aba === 'plano' && (
           <PlanoDeConcretagem custoDe={custoDe} relatorio={relatorioConcretagem} etapas={etapasPlano} cores={corEtapa} elemento={elemento?.guid && aceitaConcreto(elemento) ? elemento : null}
             guidsSel={(() => { const g = [...selecionados].map((id) => porId[id]?.guid).filter((x) => x && aceitaConcreto(porGuidEl[x])); return g.length || modoSel ? g : elemento?.guid && aceitaConcreto(elemento) ? [elemento.guid] : [] })()}

@@ -132,11 +132,12 @@ function Painel({ data }) {
   }, [])
 
   useEffect(() => {
+    // Escolhida na lista: as peças a concretar ficam em laranja (pedido do dono, 21/12).
     const doEscolhido = escolhido && new Set(escolhido.pecas)
     viz.current?.pintar((id) => {
       const g = c.porId[id]?.guid
       const item = g && c.itemDe[g]
-      if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao].cor, opacidade: 1 } : FANTASMA
+      if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao === 'programada' ? 'andamento' : escolhido.situacao].cor, opacidade: 1 } : FANTASMA
       return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : vista ? FORA : FANTASMA
     })
   }, [estado, aberto, vista, c])
@@ -145,12 +146,8 @@ function Painel({ data }) {
     viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId) || c.porId[id]?.tipo === 'fundacao'))
   }, [estado, vista, c])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
-  // Escolher na lista aproxima; tocar na peça não mexe na câmera (a pessoa já está olhando para ela).
-  useEffect(() => {
-    if (sel) return
-    const ids = escolhido?.pecas.map((g) => c.porGuid[g]?.id).filter(Boolean) ?? []
-    viz.current?.enquadrar(ids.length ? ids : undefined)
-  }, [estado, aberto, vista])
+  // A câmera só se ajusta quando muda o andar mostrado: escolher concretagem ou peça não dá zoom (pedido do dono, 21/12).
+  useEffect(() => { if (!sel) viz.current?.enquadrar() }, [estado, vista])
 
   const r = c.resumo
   return (

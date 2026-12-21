@@ -1,6 +1,6 @@
 // Tela de quem acompanha (pedido do dono, 21/12): a programação do plano de concretagem, só para ver, sem valores.
 // Junta a etapa do plano e a concretagem do dia ligada a ela num item só. Puras: sem React, sem banco.
-import { ehConcretagemDoDia, faseDoCaminhao, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
+import { distribuicaoDoCaminhao, ehConcretagemDoDia, faseDoCaminhao, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano } from './planoConcretagem.js'
 import { CORES_4D } from './project.js'
 import { diasEntre } from './datas.js'
@@ -38,15 +38,18 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
       : programada === 'realizada' || (programada === 'programada' && data === hoje && aCaminho.length) ? 'andamento'
         : ['nao_realizada', 'sem_justificativa'].includes(programada) || (!conc && data && data < hoje) ? 'nao_realizada' : 'programada'
     const volume = r3(pecas.reduce((s, g) => s + (volumeDe(g) ?? 0), 0))
-    const lancado = conc ? r3(Object.values(lancadoPorPeca(conc).porPeca).reduce((s, l) => s + l.m3, 0)) : 0
+    const lancadoDe = conc ? lancadoPorPeca(conc).porPeca : {}
+    const lancado = r3(Object.values(lancadoDe).reduce((s, l) => s + l.m3, 0))
     return {
       id: conc?.id ?? etapa.id, nome: etapa?.nome || conc?.titulo || 'Concretagem', numero: conc?.numero || null,
-      data, inicio: conc?.horaInicio ?? null, fim: conc?.horaFim ?? null, terminouEm: conc?.finalizada ?? null, pecas, situacao, volume, lancado,
+      data, inicio: conc?.horaInicio ?? null, fim: conc?.horaFim ?? null, terminouEm: conc?.finalizada ?? null, pecas, situacao, volume, solicitado: conc?.pedidoM3 ?? null, lancado,
+      // bloco a bloco (pedido do dono, 21/12): volume do IFC e o que já foi lançado nele
+      blocos: pecas.map((guid) => { const projeto = volumeDe(guid) ?? null; const m3 = lancadoDe[guid]?.m3 ?? 0; return { guid, projeto, lancado: m3, pct: projeto > 0 ? Math.min(100, Math.round((m3 / projeto) * 100)) : 0 } }),
       pct: pronta ? 100 : volume > 0 ? Math.min(100, Math.round((lancado / volume) * 100)) : 0,
       classes: [...new Set(pecas.map(classeDe).filter(Boolean))].sort(),
       motivo: conc && foiNaoRealizada(conc) ? conc.naoRealizadas.at(-1).motivo : null,
       remarcadaDe: conc && situacao !== 'nao_realizada' ? conc.naoRealizadas?.at(-1)?.data ?? null : null,
-      caminhoes: [...(conc?.caminhoes ?? []), ...aCaminho].sort((a, b) => ordemNaObra(a).localeCompare(ordemNaObra(b))).map((c) => horariosDoCaminhao(c, data === hoje && !pronta)),
+      caminhoes: [...(conc?.caminhoes ?? []), ...aCaminho].sort((a, b) => ordemNaObra(a).localeCompare(ordemNaObra(b))).map((c) => horariosDoCaminhao(c, conc, data === hoje && !pronta)),
     }
   })
 }
@@ -54,12 +57,13 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
 // Os horários de cada caminhão (pedido do dono, 21/12): saída da usina, chegada, início e fim da descarga.
 // desde: de que hora o cronômetro conta (só no dia da concretagem). min: quanto durou cada parte que já acabou.
 const ordemNaObra = (c) => c.chegada || `99 ${c.usina ?? ''}` // quem ainda não chegou fica por último
-function horariosDoCaminhao(c, aoVivo) {
+function horariosDoCaminhao(c, conc, aoVivo) {
+  const onde = conc.caminhoes?.includes(c) ? distribuicaoDoCaminhao(c, conc) : [] // a caminho ainda não lançou nada
   const t = temposDoCaminhao(c)
   const { fase, desde } = faseDoCaminhao(c)
   return {
-    id: c.id, numero: c.numero || null, m3: c.m3 ?? null, usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao: fase, desde: aoVivo ? desde : null,
-    min: { chegada: t.trajeto, inicio: t.espera, fim: t.descarga },
+    id: c.id, numero: c.numero || null, m3: c.m3 ?? null, lancado: r3(onde.reduce((s, d) => s + d.m3, 0)), onde: onde.map((d) => d.guid), usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao: fase, desde: aoVivo ? desde : null,
+    min: { chegada: t.trajeto, inicio: t.espera, fim: t.descarga }, total: t.total,
   }
 }
 
@@ -93,6 +97,7 @@ export function quandoSera(data, hoje) {
 
 // O andar em que a obra está (pedido do dono, 21/12: o 3D de quem acompanha mostra sempre a obra até ele): o mais alto
 // com concretagem começada, nunca abaixo do térreo; nada começado e sem térreo, o da próxima programada.
+// pavimentoDe(guid): a tela não conta fundação, que alguns IFCs cadastram no andar de cima.
 // aberto: a concretagem escolhida na lista entra na conta, para as peças dela aparecerem. null = prédio inteiro.
 export function andarDaObra(itens, pavimentos, pavimentoDe, aberto = null) {
   const semAcento = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -100,6 +105,7 @@ export function andarDaObra(itens, pavimentos, pavimentoDe, aberto = null) {
   const andaresDe = (lista) => { const ids = new Set(lista.flatMap((x) => x.pecas.map(pavimentoDe))); return pavimentos.filter((p) => ids.has(p.id)) }
   let base = [...andaresDe(comecadas), ...pavimentos.filter((p) => /\bterreo\b/.test(semAcento(p.nome)))]
   if (!base.length) base = andaresDe(itens.filter((x) => x.situacao === 'programada' && x.data).sort((a, b) => a.data.localeCompare(b.data)).slice(0, 1))
+  if (!base.length && comecadas.length) base = [...pavimentos].sort((a, b) => (a.elevacao ?? 0) - (b.elevacao ?? 0)).slice(0, 1) // só fundação feita
   const altura = (p) => p.elevacao ?? -Infinity
   return [...base, ...andaresDe(aberto ? [aberto] : [])].reduce((alto, p) => (!alto || altura(p) > altura(alto) ? p : alto), null)?.id ?? null
 }

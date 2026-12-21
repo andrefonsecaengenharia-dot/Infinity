@@ -87,8 +87,9 @@ function Painel({ data }) {
     }
   }, [data, hoje])
   const escolhido = c.itens.find((x) => x.id === aberto) ?? null
-  const vista = andar ?? andarDaObra(c.itens, data.modelo.pavimentos, (g) => c.porGuid[g]?.pavimentoId, escolhido) ?? ''
+  const vista = andar ?? andarDaObra(c.itens, data.modelo.pavimentos, (g) => (c.porGuid[g]?.tipo === 'fundacao' ? null : c.porGuid[g]?.pavimentoId), escolhido) ?? ''
   const peca = c.porId[sel] ?? null
+  const blocoTocado = peca?.guid && c.itemDe[peca.guid]?.blocos.find((b) => b.guid === peca.guid)
   const itemDaPeca = peca?.guid ? c.itemDe[peca.guid] ?? null : null
 
   function abrir(item) {
@@ -141,7 +142,7 @@ function Painel({ data }) {
   }, [estado, aberto, vista, c])
   useEffect(() => {
     const andares = pavimentosNaVista(data.modelo.pavimentos, vista, 'ate')
-    viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId)))
+    viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId) || c.porId[id]?.tipo === 'fundacao'))
   }, [estado, vista, c])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
   // Escolher na lista aproxima; tocar na peça não mexe na câmera (a pessoa já está olhando para ela).
@@ -158,7 +159,7 @@ function Painel({ data }) {
         <li><small>Próxima concretagem</small><b>{r.proxima ? `${formatarData(r.proxima.data)}${r.proxima.inicio ? ` às ${r.proxima.inicio}` : ''}` : '—'}</b><span>{r.proxima ? `${r.quando} · ${r.proxima.nome}` : 'nenhuma programada'}</span></li>
         <li><small>Em andamento</small><b>{r.andamento}</b><span>{r.andamento === 1 ? 'concretagem' : 'concretagens'}</span></li>
         <li><small>Concluídas</small><b>{r.concluidas} de {r.total}</b><span>concretagens do plano</span></li>
-        <li><small>Concreto lançado</small><b>{m3(r.lancado)}</b><span>de {m3(r.volume)} do plano</span></li>
+        <li><small>Concreto lançado</small><b>{m3(r.lancado)}</b><span>de {m3(r.volume)} do IFC, no plano</span></li>
       </ul>
       <div className="acomp-grade">
         <section className="acomp-3d" aria-label="Modelo 3D da obra">
@@ -179,6 +180,7 @@ function Painel({ data }) {
                 <b>{TIPOS[peca.tipo]?.nome ?? 'Elemento'} · {peca.nome || 'sem nome'}</b>
                 <span>{[c.nomePav[peca.pavimentoId], peca.guid && c.volumeDe(peca.guid) != null && m3(c.volumeDe(peca.guid)), peca.guid && c.classeDe(peca.guid)].filter(Boolean).join(' · ')}</span>
                 <span>{itemDaPeca ? `${itemDaPeca.nome}: ${SITUACOES_PROGRAMACAO[itemDaPeca.situacao].nome.toLowerCase()}${itemDaPeca.data ? `, ${formatarData(itemDaPeca.data)}` : ''}` : 'Fora da programação de concretagem'}</span>
+                {blocoTocado && <span><b>Lançado {m3(blocoTocado.lancado)}</b>{blocoTocado.projeto != null && ` de ${m3(blocoTocado.projeto)} do IFC`}</span>}
               </div>
             )}
           </div>
@@ -193,7 +195,7 @@ function Painel({ data }) {
           {c.blocos.map((b) => (
             <div key={b.id}>
               <p className="rotulo">{b.nome} · {b.itens.length}</p>
-              {b.itens.map((x) => <Item key={x.id} item={x} aberto={aberto === x.id} abrir={() => abrir(x)} hoje={hoje} c={c} />)}
+              {b.itens.map((x) => <Item key={x.id} item={x} aberto={aberto === x.id} abrir={() => abrir(x)} tocarBloco={(g) => { setAberto(x.id); setSel(c.porGuid[g]?.id ?? null) }} sel={peca?.guid} hoje={hoje} c={c} />)}
             </div>
           ))}
         </section>
@@ -205,20 +207,44 @@ function Painel({ data }) {
 // Horários de cada caminhão; na concretagem em andamento ficam à vista sem precisar abrir.
 const HORARIOS = [['usina', 'Saiu da usina'], ['chegada', 'Chegou na obra'], ['inicio', 'Início da descarga'], ['fim', 'Fim da descarga']]
 const DURACAO = { chegada: 'de viagem', inicio: 'de espera', fim: 'de descarga' }
-function Caminhoes({ lista }) {
+function Caminhoes({ lista, nomeDe }) {
   return (
     <ul className="acomp-caminhoes" aria-label="Horários dos caminhões">
       {lista.map((k, i) => (
         <li key={k.id}>
-          <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && m3(k.m3), k.situacao].filter(Boolean).join(' · ')}{k.desde && <> há <Cronometro desde={k.desde} /></>}</span></p>
+          <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && `${m3(k.m3)} no caminhão`, k.situacao].filter(Boolean).join(' · ')}{k.desde && <> há <Cronometro desde={k.desde} /></>}</span></p>
           <dl>{HORARIOS.map(([c, nome]) => <div key={c}><dt>{nome}</dt><dd>{k[c] ?? '—'}{k[c] && k.min[c] != null && <small>{textoMinutos(k.min[c])} {DURACAO[c]}</small>}</dd></div>)}</dl>
+          {(k.lancado > 0 || k.total != null) && <p className="acomp-onde"><span>{[k.lancado > 0 && `Lançou ${m3(k.lancado)} em ${k.onde.map(nomeDe).join(', ')}`, k.total != null && `${textoMinutos(k.total)} no total`].filter(Boolean).join(' · ')}</span></p>}
         </li>
       ))}
     </ul>
   )
 }
 
-function Item({ item: x, aberto, abrir, hoje, c }) {
+// Volume do IFC, solicitado e lançado, no total e bloco a bloco (pedido do dono, 21/12). Tocar no bloco mostra ele no 3D.
+function Volumes({ item: x, nomeDe, tocarBloco, sel }) {
+  return (
+    <div className="acomp-volumes">
+      <dl>
+        <div><dt>Volume do IFC</dt><dd>{m3(x.volume)}</dd></div>
+        <div><dt>Solicitado</dt><dd>{x.solicitado != null ? m3(x.solicitado) : '—'}</dd></div>
+        <div><dt>Lançado</dt><dd>{m3(x.lancado)}</dd></div>
+      </dl>
+      <ul aria-label="Volume em cada bloco">
+        {x.blocos.map((b) => (
+          <li key={b.guid}><button aria-pressed={sel === b.guid} onClick={() => tocarBloco(b.guid)}>
+            <span><b>{nomeDe(b.guid)}</b><span>{m3(b.lancado)}{b.projeto != null && ` de ${m3(b.projeto)}`}</span></span>
+            <i className="acomp-progresso"><i style={{ width: `${b.pct}%` }} /></i>
+          </button></li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function Item({ item: x, aberto, abrir, tocarBloco, sel, hoje, c }) {
+  const nomeDe = (g) => c.porGuid[g]?.nome || TIPOS[c.porGuid[g]?.tipo]?.nome || 'Bloco'
+  const detalhar = aberto || x.situacao === 'andamento'
   const s = SITUACOES_PROGRAMACAO[x.situacao]
   const andares = [...new Set(x.pecas.map((g) => c.nomePav[c.porGuid[g]?.pavimentoId]).filter(Boolean))]
   const porTipo = {}
@@ -234,7 +260,9 @@ function Item({ item: x, aberto, abrir, hoje, c }) {
         </span>
         <span className="acomp-selo">{s.nome}</span>
       </button>
-      {(aberto || x.situacao === 'andamento') && x.caminhoes.length > 0 && <Caminhoes lista={x.caminhoes} />}
+      {detalhar && x.pecas.length > 0 && <Volumes item={x} nomeDe={nomeDe} tocarBloco={tocarBloco} sel={sel} />}
+      {detalhar && x.caminhoes.length > 0 && <Caminhoes lista={x.caminhoes} nomeDe={nomeDe} />}
+      {aberto && x.situacao === 'programada' && !x.caminhoes.length && <p className="acomp-aviso">Os caminhões aparecem aqui, com os horários, quando o primeiro sair da usina.</p>}
       {aberto && (
         <dl>
           <div><dt>Peças</dt><dd>{Object.entries(porTipo).map(([t, n]) => `${t}: ${n}`).join(' · ') || 'ainda não escolhidas'}</dd></div>

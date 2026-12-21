@@ -53,6 +53,11 @@ conferir('sem nada programado', [resumoDaProgramacao([], hoje).proxima, blocosDa
 conferir('quando será', ['2026-12-22', '2026-12-28', '2026-12-20', '2026-12-18'].map((d) => quandoSera(d, hoje)), ['amanhã', 'em 7 dias', 'ontem', 'há 3 dias'])
 conferir('peça em duas: vale a que está em andamento', itemDasPecas([{ id: 'x', situacao: 'concluida', pecas: ['p'] }, { id: 'y', situacao: 'andamento', pecas: ['p'] }]).p.id, 'y')
 
+const vol = programacaoDasConcretagens([conc('v', hoje, ['p', 'q'], { pedidoM3: 16, aCaminho: [{ id: 'z', usina: '09:00', m3: 8 }], caminhoes: [{ ...cam('k', 8, [{ guid: 'p', m3: 5 }, { guid: 'q', m3: 2 }]), usina: '07:20', inicioDescarga: '08:10', saida: '08:40' }] })], { volumeDe: (g) => (g === 'p' ? 5 : 8), hoje })[0]
+conferir('volumes: IFC, solicitado e lançado, no total e bloco a bloco', [vol.volume, vol.solicitado, vol.lancado, vol.blocos], [13, 16, 7, [{ guid: 'p', projeto: 5, lancado: 5, pct: 100 }, { guid: 'q', projeto: 8, lancado: 2, pct: 25 }]])
+conferir('caminhão: quanto lançou, onde e o tempo total; a caminho ainda não lançou', vol.caminhoes.map((k) => [k.lancado, k.onde, k.min, k.total]), [[7, ['p', 'q'], { chegada: 40, inicio: 10, fim: 30 }, 80], [0, [], { chegada: null, inicio: null, fim: null }, null]])
+conferir('sem pedido informado', programacaoDasConcretagens([conc('v', hoje, ['p'])], { volumeDe: () => null, hoje })[0].solicitado, null)
+
 const pavs = [{ id: 'f', nome: 'Fundação', elevacao: -1 }, { id: 't', nome: 'PAVIMENTO TÉRREO', elevacao: 0 }, { id: '1', nome: '1º', elevacao: 3 }, { id: '2', nome: '2º', elevacao: 6 }]
 const it = (situacao, p, extra) => ({ situacao, pecas: [p], lancado: 0, data: hoje, ...extra })
 const andarCom = (itens, aberto, lista = pavs) => andarDaObra(itens, lista, (g) => g, aberto)
@@ -61,6 +66,8 @@ conferir('andar da obra: o mais alto já começado; o programado acima não cont
 conferir('andar da obra: não realizada que recebeu concreto conta', andarCom([it('nao_realizada', '1', { lancado: 2 })]), '1')
 conferir('andar da obra: abrir uma programada acima sobe até ela, abaixo não desce', [andarCom([it('andamento', '1')], it('programada', '2')), andarCom([it('andamento', '1')], it('concluida', 'f'))], ['2', '1'])
 conferir('andar da obra: sem térreo e nada começado, a próxima; sem nada, prédio inteiro', [andarCom([it('programada', '2', { data: '2026-12-30' }), it('programada', '1')], null, pavs.filter((p) => p.id !== 't')), andarCom([], null, [])], ['1', null])
+
+conferir('andar da obra: só fundação feita e sem térreo, o mais baixo', andarDaObra([it('concluida', 'x')], pavs.filter((p) => p.id !== 't'), () => null), 'f')
 
 console.log(`${ok}/${tot} — programação das concretagens (quem acompanha)`)
 process.exit(ok === tot ? 0 : 1)

@@ -934,3 +934,14 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
   .acomp .visor-3d { height: calc(100vh - 250px); min-height: 360px; }
 }
 .acomp .o3d-topo { flex-wrap: wrap; } /* no celular o cabeçalho passava da largura da tela */
+.acomp-volumes { border-top: 1px solid var(--linha); padding: 10px 12px; }
+.acomp-volumes dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.acomp-volumes dd { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.acomp-volumes ul { list-style: none; margin-top: 8px; max-height: 300px; overflow-y: auto; }
+.acomp-volumes li button { width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 14px; }
+.acomp-volumes li button:hover, .acomp-volumes li button[aria-pressed=true] { background: var(--papel-2); }
+.acomp-volumes li button > span { display: flex; justify-content: space-between; gap: 10px; }
+.acomp-volumes li b { min-width: 0; overflow-wrap: anywhere; }
+.acomp-volumes li button > span > span { flex: none; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+.acomp-onde { margin-top: 6px; }
+.acomp-aviso { padding: 10px 12px; border-top: 1px solid var(--linha); font-size: 14px; color: var(--tinta-2); }

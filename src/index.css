@@ -954,3 +954,13 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .acomp-despejo { margin-top: 8px; font-size: 14px; }
 .acomp-despejo p { display: flex; justify-content: space-between; gap: 10px; }
 .acomp-despejo b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.acomp-abas { display: flex; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--linha); overflow-x: auto; }
+.acomp-abas button { min-height: 44px; padding: 8px 14px; border-bottom: 3px solid transparent; font-size: 15px; color: var(--tinta-2); white-space: nowrap; }
+.acomp-abas button[aria-selected=true] { color: var(--destaque); border-bottom-color: var(--destaque); font-weight: 600; }
+.acomp-modos { display: flex; gap: 6px; margin: 8px 0; }
+.acomp-modos button { flex: 1; min-height: 44px; border: 1px solid var(--linha); border-radius: 8px; font-size: 15px; }
+.acomp-modos button[aria-pressed=true] { border-color: var(--destaque); color: var(--destaque); font-weight: 600; }
+.acomp-data4d { margin-top: 8px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.acomp-data4d.grande { font-size: 22px; color: var(--escuro); }
+.acomp-regua { width: 100%; margin: 10px 0; accent-color: var(--destaque); }
+.acomp-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

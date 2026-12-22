@@ -183,6 +183,38 @@ export function instantesDaSimulacao({ inicio, fim, caminhoes = [] }) {
   return lista
 }
 
+// A simulação inteira (a mesma no 4D-5D do engenheiro e na Interação 4D de quem acompanha, 22/12).
+// real = Executado (pelo que foi marcado na obra); senão Planejado (prazo da integração contra o dia em que foi executada:
+// término marcado ou todo o concreto lançado, diaConcreto por guid). caminhoes: os registros antigos de caminhão com dia e chegada.
+export function montarSimulacao4D({ real, tarefas, pecas, elementos, pavimentos, inicioReal = {}, fimReal = {}, diaConcreto = {}, caminhoes = [], hoje }) {
+  const comPeca = new Set(elementos.map((e) => e.pavimentoId))
+  const integrada = Object.keys(pecas).length > 0
+  const janelas = real ? janelasReais({ inicioReal, fimReal }) : {}
+  const prazos = real ? {} : prazosDaSimulacao({ pecas, elementos, janelasAndares: integrada ? {} : janelasDosAndares({ tarefas, pavimentos: pavimentos.filter((p) => comPeca.has(p.id)) }).janelas })
+  const fimDe = Object.fromEntries(elementos.map((e) => [e.id, fimReal[e.id] ?? diaConcreto[e.guid]]).filter(([, d]) => d))
+  const ids = Object.keys(real ? janelas : { ...prazos, ...fimDe })
+  // Executado: do primeiro dia marcado até hoje. Planejado: do início ao fim do cronograma.
+  const datas = (real ? [...Object.values(inicioReal), ...Object.values(fimReal), ...caminhoes.map((c) => c.data)].filter((d) => d <= hoje).concat(hoje)
+    : [...tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)]).sort()
+  const idDoGuid = Object.fromEntries(elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
+  const instantes = datas.length && (!real || Object.keys(janelas).length) ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : []
+  return {
+    janelas, ids, caminhoes, idDoGuid, real, instantes, integrada,
+    semTarefa: elementos.filter((e) => !prazos[e.id] && !fimDe[e.id]).length,
+    situacao: (id, t) => situacaoNoPrazo({ prazo: prazos[id], fim: fimDe[id], data: dataDoNum(t), hoje }),
+    // como pintar a peça no instante t
+    estilo: (id, t) => (real ? estiloNaSimulacao(situacaoNaSimulacao(janelas[id], t)) : estiloNoPrazo(situacaoNoPrazo({ prazo: prazos[id], fim: fimDe[id], data: dataDoNum(t), hoje }))),
+  }
+}
+// Tocando: o próximo passo da régua. vel = 1 anda instante a instante; 7 ou 30 pulam esses dias.
+export function proximoInstante(instantes, i, vel) {
+  const fim = instantes.length - 1
+  if (vel === 1) return Math.min(i + 1, fim)
+  let j = i + 1
+  while (j < fim && instantes[j].t < instantes[i].t + vel) j++
+  return Math.min(j, fim)
+}
+
 // Data digitada na simulação (pedido do dono, 17/12). Enquanto se digita o ano, o campo passa por 0002, 0020…: ainda não vale.
 export const dataDigitadaVale = (data) => DATA.test(data ?? '') && data >= '1990-01-01'
 // Posição da régua para a data: o começo daquele dia; fora do cronograma, a ponta mais perto.

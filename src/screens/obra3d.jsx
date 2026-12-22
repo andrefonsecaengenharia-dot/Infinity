@@ -8,7 +8,7 @@ import {
 } from '../lib/dados.js'
 import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
-import { dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, CORES_MATERIAL, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
+import { montarSimulacao4D, proximoInstante, dataDigitadaVale, dataDoNum, etapaNaData, indiceDaData, caminhaoNoInstante, CORES_MATERIAL, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../lib/simulacao.js'
 import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vistaAlterada } from '../lib/operacao3d.js'
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
@@ -475,26 +475,10 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const mo = item ? precosDoItem(item).maoDeObra : 0
     return { volumeDe: (p) => comMedidas(p, medidasApp).volume ?? null, precoMO: mo > 0 ? mo : null }
   }
-  const sim = useMemo(() => {
-    if (!projeto) return null
-    const real = simModo === 'real'
-    const comPeca = new Set(data.modelo.elementos.map((e) => e.pavimentoId))
-    const integrada = Object.keys(pecas).length > 0
-    // Planejado: cada peça pelo prazo da tarefa a que foi integrada, contra o dia em que foi executada (término
-    // marcado ou todo o concreto lançado).
-    const janelas = real ? janelasReais({ inicioReal, fimReal }) : {}
-    const prazos = real ? {} : prazosDaSimulacao({ pecas, elementos: data.modelo.elementos, janelasAndares: integrada ? {} : janelasDosAndares({ tarefas: projeto.tarefas, pavimentos: data.modelo.pavimentos.filter((p) => comPeca.has(p.id)) }).janelas })
-    const diaConcreto = diaDoConcretoCompleto(concDia, lancConcluido)
-    const fimDe = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, fimReal[e.id] ?? diaConcreto[e.guid]]).filter(([, d]) => d))
-    const ids = Object.keys(real ? janelas : { ...prazos, ...fimDe })
-    const caminhoes = (data.concretagens ?? []).filter((c) => c.data && c.chegada)
-    // Executado: do primeiro dia marcado até hoje. Planejado: do início ao fim do cronograma.
-    const datas = (real ? [...Object.values(inicioReal), ...Object.values(fimReal), ...caminhoes.map((c) => c.data)].filter((d) => d <= hoje).concat(hoje)
-      : [...projeto.tarefas.filter((x) => !x.resumo && x.inicio && x.fim).flatMap((x) => [x.inicio, x.fim]), ...caminhoes.map((c) => c.data)]).sort()
-    const idDoGuid = Object.fromEntries(data.modelo.elementos.filter((e) => e.guid).map((e) => [e.guid, e.id]))
-    const instantes = datas.length && (!real || Object.keys(janelas).length) ? instantesDaSimulacao({ inicio: datas[0], fim: datas.at(-1), caminhoes }) : []
-    return { janelas, ids, caminhoes, idDoGuid, real, instantes, integrada, semTarefa: data.modelo.elementos.filter((e) => !prazos[e.id] && !fimDe[e.id]).length, situacao: (id, t) => situacaoNoPrazo({ prazo: prazos[id], fim: fimDe[id], data: dataDoNum(t), hoje }) }
-  }, [base, simModo, concDia, lancConcluido])
+  const sim = useMemo(() => (projeto ? montarSimulacao4D({
+    real: simModo === 'real', tarefas: projeto.tarefas, pecas, elementos: data.modelo.elementos, pavimentos: data.modelo.pavimentos, inicioReal, fimReal,
+    diaConcreto: diaDoConcretoCompleto(concDia, lancConcluido), caminhoes: (data.concretagens ?? []).filter((c) => c.data && c.chegada), hoje,
+  }) : null), [base, simModo, concDia, lancConcluido])
   const instanteSim = sim?.instantes[Math.min(simIdx, sim.instantes.length - 1)] ?? null
   const tSim = instanteSim?.t ?? 0
   const [dataEscolhida, setDataEscolhida] = useState(null)
@@ -506,14 +490,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Simulação 4D: a régua anda sozinha (0,15 s por passo) até o fim (só a tela; não consulta nada).
   useEffect(() => {
     if (!tocando || !sim?.instantes.length) return undefined
-    const passo = setInterval(() => setSimIdx((i) => {
-      const fim = sim.instantes.length - 1
-      if (simVel === 1) return Math.min(i + 1, fim)
-      const alvo = sim.instantes[i].t + simVel
-      let j = i + 1
-      while (j < fim && sim.instantes[j].t < alvo) j++
-      return Math.min(j, fim)
-    }), 150)
+    const passo = setInterval(() => setSimIdx((i) => proximoInstante(sim.instantes, i, simVel)), 150)
     return () => clearInterval(passo)
   }, [tocando, simVel, sim])
   useEffect(() => { if (tocando && sim && simIdx >= sim.instantes.length - 1) setTocando(false) }, [simIdx, tocando, sim])
@@ -798,7 +775,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : aba === 'orcamento' && itemVisto ? (guidsDoItem.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'orcamento' && tarefaVista ? (pecasDaVista.has(id) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 })
       : aba === 'execucao' ? estiloDaExecucao(Boolean(fimReal[id] && fimReal[id] <= hoje) || concretoPronto(id))
-      : aba === 'simulacao' && sim ? (sim.real ? estiloNaSimulacao(situacaoNaSimulacao(sim.janelas[id], tSim)) : estiloNoPrazo(sim.situacao(id, tSim)))
+      : aba === 'simulacao' && sim ? sim.estilo(id, tSim)
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'critico' ? (!critico?.pecas.has(id) ? { cor: '#55625B', opacidade: 0.1 } // caminho crítico: as peças das tarefas críticas; feitas em verde
         : fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } : { cor: CORES_4D.atrasada, opacidade: 1 })
       : aba === 'cronograma' && ganttAtiv && pinturaCrono === 'executado' ? (execCron?.executadas.has(id) || fimReal[id] ? { cor: CORES_4D.concluida, opacidade: 1 } // feita: pelo % do cronograma ou com término marcado, ligada ou não

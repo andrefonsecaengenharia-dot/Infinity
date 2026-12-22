@@ -357,7 +357,8 @@ export function obterAcompanhamento() {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_programacao') ? null : 'Você não tem acesso ao acompanhamento.')
   if (erro) return falha(erro)
-  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}) })
+  // cronograma e execução das peças entram para a Interação 4D (pedido do dono, 22/12): datas, sem valor em dinheiro
+  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}), cronograma: cronogramas[obraAtualId] ? semDadosInternos(cronogramas[obraAtualId]) : null, execucaoObra: semDadosInternos(Object.values(execucaoObra[obraAtualId] ?? {})) })
 }
 
 export function obterPrecos() {
@@ -2021,7 +2022,7 @@ const GUARDAS = {
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
 // Quem só acompanha baixa só estes assuntos: preço, orçamento e mão de obra nem chegam ao aparelho (a RLS repete isso).
-const ASSUNTOS_DE_QUEM_ACOMPANHA = ['ifcs', 'concretagens', 'pecas_app']
+const ASSUNTOS_DE_QUEM_ACOMPANHA = ['ifcs', 'concretagens', 'pecas_app', 'cronograma', 'execucao_obra']
 const assuntosDoUsuario = () => (usuarioAtual?.perfil === 'cliente' ? ASSUNTOS_DE_QUEM_ACOMPANHA : ['ifcs', ...Object.keys(GUARDAS)])
 const CONFLITO = 'Outro aparelho salvou esta parte depois que você abriu a obra. Aperte F5 para ver o mais novo e faça de novo.'
 const versao = {} // "obra|assunto" → atualizado_em da linha no servidor (null = não existe)

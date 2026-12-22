@@ -3,7 +3,10 @@ import { Cronometro, Estados, Vazio, useCarregar } from '../components/index.jsx
 import { classeDaPeca } from '../lib/classeConcreto.js'
 import { formatarData, hojeISO, nomeDoDia } from '../lib/datas.js'
 import { umaPorVez } from '../lib/aoVivo.js'
-import { textoMinutos } from '../lib/concretagem.js'
+import { COR_CONCRETO, diaDoConcretoCompleto, ehConcretagemDoDia, pecasComLancamentoConcluido, textoMinutos } from '../lib/concretagem.js'
+import { fimRealDasPecas, inicioRealDasPecas } from '../lib/acompanhamentoObra.js'
+import { CORES_4D, cronogramaDasPecas, ligarTarefas } from '../lib/project.js'
+import { indiceDaData, montarSimulacao4D, proximoInstante, rotuloDoInstante } from '../lib/simulacao.js'
 import { obterAcompanhamento, ouvirMudancas } from '../lib/dados.js'
 import { cortesDoModelo, envolverDesenho, guidDaPeca, parteDoToque } from '../lib/divisaoPecas.js'
 import { formatarNumero } from '../lib/formato.js'
@@ -74,6 +77,12 @@ function Painel({ data }) {
   const [aberto, setAberto] = useState(null) // id da concretagem escolhida
   const [sel, setSel] = useState(null) // id da peça tocada
   const [andar, setAndar] = useState(null) // null = até o andar em que a obra está (o normal); '' = prédio inteiro; id = até o que a pessoa escolheu
+  // Duas abas (pedido do dono, 22/12): o acompanhamento da execução e a Interação 4D (o prédio no tempo, só para ver)
+  const [aba, setAba] = useState('execucao')
+  const [modo4d, setModo4d] = useState('plano') // 'plano' = pelo cronograma; 'real' = pelo que foi marcado na obra
+  const [idx, setIdx] = useState(null) // posição da régua; null = hoje
+  const [tocando, setTocando] = useState(false)
+  const [vel, setVel] = useState(7)
 
   const c = useMemo(() => {
     const porId = Object.fromEntries(data.modelo.elementos.map((e) => [e.id, e]))
@@ -86,6 +95,27 @@ function Painel({ data }) {
       nomePav: Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), soDesenho: new Set(data.modelo.soDesenho ?? []),
     }
   }, [data, hoje])
+  const base4d = useMemo(() => {
+    const projeto = data.cronograma?.projeto
+    if (!projeto) return null
+    const ligacoes = ligarTarefas(projeto, data.modelo, data.cronograma.ajustes, data.cronograma.pecas)
+    const concs = data.concretagens.filter(ehConcretagemDoDia)
+    return {
+      projeto, pecas: cronogramaDasPecas(projeto, ligacoes), caminhoes: data.concretagens.filter((x) => x.data && x.chegada),
+      fimReal: fimRealDasPecas(data.modelo.elementos, data.execucaoObra ?? [], []), inicioReal: inicioRealDasPecas(data.modelo.elementos, data.execucaoObra ?? [], []),
+      diaConcreto: diaDoConcretoCompleto(concs, pecasComLancamentoConcluido(concs, c.volumeDe)),
+    }
+  }, [data, c])
+  const sim = useMemo(() => base4d && montarSimulacao4D({ real: modo4d === 'real', tarefas: base4d.projeto.tarefas, elementos: data.modelo.elementos, pavimentos: data.modelo.pavimentos, hoje, ...base4d }), [base4d, modo4d, hoje])
+  const iSim = sim?.instantes.length ? Math.min(idx ?? indiceDaData(sim.instantes, hoje), sim.instantes.length - 1) : 0
+  const tSim = sim?.instantes[iSim]?.t ?? 0
+  const no4d = aba === '4d' && sim?.instantes.length > 0
+  useEffect(() => {
+    if (!tocando || !sim?.instantes.length) return undefined
+    const passo = setInterval(() => setIdx((i) => proximoInstante(sim.instantes, i ?? 0, vel)), 150) // só a tela anda; não consulta nada
+    return () => clearInterval(passo)
+  }, [tocando, vel, sim])
+  useEffect(() => { if (tocando && sim && iSim >= sim.instantes.length - 1) setTocando(false) }, [iSim, tocando, sim])
   const escolhido = c.itens.find((x) => x.id === aberto) ?? null
   const vista = andar ?? andarDaObra(c.itens, data.modelo.pavimentos, (g) => (c.porGuid[g]?.tipo === 'fundacao' ? null : c.porGuid[g]?.pavimentoId), escolhido) ?? ''
   const peca = c.porId[sel] ?? null
@@ -132,6 +162,7 @@ function Painel({ data }) {
   }, [])
 
   useEffect(() => {
+    if (no4d) return viz.current?.pintar((id) => sim.estilo(id, tSim))
     // Escolhida na lista: as peças a concretar ficam em laranja (pedido do dono, 21/12).
     const doEscolhido = escolhido && new Set(escolhido.pecas)
     viz.current?.pintar((id) => {
@@ -140,14 +171,14 @@ function Painel({ data }) {
       if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao === 'programada' ? 'andamento' : escolhido.situacao].cor, opacidade: 1 } : FANTASMA
       return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : vista ? FORA : FANTASMA
     })
-  }, [estado, aberto, vista, c])
+  }, [estado, aberto, vista, c, no4d, sim, tSim])
   useEffect(() => {
-    const andares = pavimentosNaVista(data.modelo.pavimentos, vista, 'ate')
+    const andares = no4d ? null : pavimentosNaVista(data.modelo.pavimentos, vista, 'ate') // no 4D, o prédio inteiro
     viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId) || c.porId[id]?.tipo === 'fundacao'))
-  }, [estado, vista, c])
+  }, [estado, vista, c, no4d])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
-  // A câmera só se ajusta quando muda o andar mostrado: escolher concretagem ou peça não dá zoom (pedido do dono, 21/12).
-  useEffect(() => { if (!sel) viz.current?.enquadrar() }, [estado, vista])
+  // A câmera só se ajusta quando muda o andar mostrado (ou a aba): escolher concretagem ou peça não dá zoom (pedido do dono, 21/12).
+  useEffect(() => { if (!sel) viz.current?.enquadrar() }, [estado, vista, no4d])
 
   const r = c.resumo
   return (
@@ -158,9 +189,14 @@ function Painel({ data }) {
         <li><small>Concluídas</small><b>{r.concluidas} de {r.total}</b><span>concretagens do plano</span></li>
         <li><small>Concreto lançado</small><b>{m3(r.lancado)}</b><span>de {m3(r.volume)} do IFC, no plano</span></li>
       </ul>
+      <div className="acomp-abas" role="tablist">
+        {[['execucao', 'Acompanhamento da execução'], ['4d', 'Interação 4D']].map(([k, nome]) => (
+          <button key={k} role="tab" aria-selected={aba === k} onClick={() => { setAba(k); setTocando(false); setSel(null) }}>{nome}</button>
+        ))}
+      </div>
       <div className="acomp-grade">
         <section className="acomp-3d" aria-label="Modelo 3D da obra">
-          <div className="acomp-barra">
+          {aba === 'execucao' && <div className="acomp-barra">
             <label className="acomp-andar"><span>Mostrando até</span>
               <select className="campo-select" value={vista} onChange={(e) => { setAndar(e.target.value); setAberto(null); setSel(null) }}>
                 <option value="">Prédio inteiro</option>
@@ -168,7 +204,8 @@ function Painel({ data }) {
               </select>
             </label>
             {(aberto || andar !== null || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(null); setSel(null) }}>Voltar ao andar da obra</button>}
-          </div>
+          </div>}
+          {no4d && <p className="acomp-data4d" role="status">{rotuloDoInstante(tSim, sim.instantes[iSim]?.hora)}</p>}
           <div className="visor-3d" ref={area}>
             {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
             {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.</p>}
@@ -181,12 +218,37 @@ function Painel({ data }) {
               </div>
             )}
           </div>
-          <ul className="acomp-legenda" aria-label="Cores do 3D">
+          {no4d ? <ul className="acomp-legenda" aria-label="Cores do 3D">{(sim.real ? LEGENDA_REAL : LEGENDA_PLANO).map(([cor, nome]) => <li key={nome}><i style={{ background: cor }} />{nome}</li>)}</ul> : <ul className="acomp-legenda" aria-label="Cores do 3D">
             {Object.entries(SITUACOES_PROGRAMACAO).map(([k, s]) => <li key={k}><i style={{ background: s.cor }} />{s.nome}</li>)}
             <li><i className="acomp-fora" />Fora da programação</li>
-          </ul>
+          </ul>}
         </section>
-        <section className="acomp-lista" aria-label="Programação das concretagens">
+        {aba === '4d' && (
+          <section className="acomp-lista" aria-label="Interação 4D">
+            <h2>Interação 4D</h2>
+            {!sim ? <p className="sub">O engenheiro ainda não carregou o cronograma da obra. Quando carregar, o prédio aparece aqui sendo construído no tempo.</p> : <>
+              <div className="acomp-modos" role="group" aria-label="O que mostrar">
+                <button aria-pressed={modo4d === 'plano'} onClick={() => { setModo4d('plano'); setIdx(null); setTocando(false) }}>Planejado</button>
+                <button aria-pressed={modo4d === 'real'} onClick={() => { setModo4d('real'); setIdx(null); setTocando(false) }}>Executado</button>
+              </div>
+              <p className="sub">{sim.real ? 'Como a obra foi feita, pelo que o engenheiro marcou: cada peça aparece no dia em que começou e fica verde no dia em que terminou.' : 'Onde a obra deveria estar em cada data, pelo cronograma: verde o que já foi executado, vermelho o que passou do prazo, cor de concreto o que está dentro do prazo.'}</p>
+              {!sim.instantes.length ? <p className="sub">{sim.real ? 'Ainda não há peça marcada como executada.' : 'O cronograma ainda não tem tarefas com datas.'}</p> : <>
+                <p className="acomp-data4d grande">{rotuloDoInstante(tSim, sim.instantes[iSim]?.hora)}</p>
+                <input className="acomp-regua" type="range" min={0} max={sim.instantes.length - 1} value={iSim} aria-label="Data" onChange={(e) => { setTocando(false); setIdx(Number(e.target.value)) }} />
+                <div className="acomp-controles">
+                  <button className="btn" onClick={() => { if (!tocando && iSim >= sim.instantes.length - 1) setIdx(0); setTocando(!tocando) }}>{tocando ? '❚❚ Pausar' : '▶ Tocar'}</button>
+                  <button className="btn leve" onClick={() => { setTocando(false); setIdx(null) }}>Hoje</button>
+                  <label className="acomp-andar"><span>Velocidade</span>
+                    <select className="campo-select" value={vel} onChange={(e) => setVel(Number(e.target.value))}>
+                      <option value={1}>passo a passo</option><option value={7}>7 dias</option><option value={30}>30 dias</option>
+                    </select>
+                  </label>
+                </div>
+              </>}
+            </>}
+          </section>
+        )}
+        {aba === 'execucao' && <section className="acomp-lista" aria-label="Programação das concretagens">
           <h2>Programação das concretagens</h2>
           {!c.itens.length && <p className="sub">O engenheiro ainda não programou nenhuma concretagem. Quando programar, ela aparece aqui com a data e as peças no 3D.</p>}
           {c.blocos.map((b) => (
@@ -195,11 +257,14 @@ function Painel({ data }) {
               {b.itens.map((x) => <Item key={x.id} item={x} aberto={aberto === x.id} abrir={() => abrir(x)} tocarBloco={(g) => { setAberto(x.id); setSel(c.porGuid[g]?.id ?? null) }} sel={peca?.guid} hoje={hoje} c={c} />)}
             </div>
           ))}
-        </section>
+        </section>}
       </div>
     </>
   )
 }
+
+const LEGENDA_PLANO = [[CORES_4D.concluida, 'Executada'], [CORES_4D.atrasada, 'Passou do prazo'], [COR_CONCRETO, 'Dentro do prazo']]
+const LEGENDA_REAL = [[CORES_4D.concluida, 'Pronta'], [COR_CONCRETO, 'Em construção']]
 
 // Horários de cada caminhão; na concretagem em andamento ficam à vista sem precisar abrir.
 const HORARIOS = [['usina', 'Saiu da usina'], ['chegada', 'Chegou na obra'], ['inicio', 'Início da descarga'], ['fim', 'Fim da descarga']]

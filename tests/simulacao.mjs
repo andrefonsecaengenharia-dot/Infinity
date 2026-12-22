@@ -1,5 +1,5 @@
 // Simulação 4D do canteiro: peças, material e caminhões na mesma régua de tempo.
-import { dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
+import { montarSimulacao4D, proximoInstante, dataDigitadaVale, etapaNaData, indiceDaData, janelasDosAndares, janelasReais, caminhaoNoInstante, dataDoNum, diaNum, estiloNaSimulacao, instantesDaSimulacao, situacaoNoPrazo, estiloNoPrazo, prazosDaSimulacao, rotuloDoInstante, saldoDoMaterial, situacaoNaSimulacao, validarMaterialCanteiro } from '../src/lib/simulacao.js'
 import { CORES_4D } from '../src/lib/project.js'
 import { COR_CONCRETO } from '../src/lib/concretagem.js'
 
@@ -111,6 +111,20 @@ conferir('peça sem tarefa nem andar não aparece (nada de torre fantasma no 1º
   conferir('a data põe a régua no começo do dia (pula as horas dos caminhões)', dataDoNum(inst[indiceDaData(inst, '2026-12-02')].t) + inst[indiceDaData(inst, '2026-12-02')].hora, '2026-12-02false')
   conferir('data fora do cronograma: a ponta mais perto', [indiceDaData(inst, '2020-01-01'), indiceDaData(inst, '2030-01-01')], [0, inst.length - 1])
   conferir('ano ainda sendo digitado não vale', ['0002-12-08', '0202-12-08', '', null, '2026-12-08'].map(dataDigitadaVale), [false, false, false, false, true])
+}
+{ // A simulação inteira, a mesma nas duas telas (22/12)
+  const elementos = [{ id: 'a', guid: 'A', pavimentoId: 'p1' }, { id: 'b', guid: 'B', pavimentoId: 'p1' }]
+  const base = { tarefas: [{ inicio: '2026-12-01', fim: '2026-12-10' }], pecas: { a: { inicio: '2026-12-01', fim: '2026-12-05' }, b: { inicio: '2026-12-06', fim: '2026-12-10' } }, elementos, pavimentos: [{ id: 'p1' }], hoje: '2026-12-08' }
+  const p = montarSimulacao4D({ ...base, real: false, fimReal: { a: '2026-12-04' } })
+  const em = (d) => diaNum(d)
+  conferir('planejado: régua do início ao fim do cronograma', [dataDoNum(p.instantes[0].t), dataDoNum(p.instantes.at(-1).t)], ['2026-12-01', '2026-12-11'])
+  conferir('planejado: executada verde, futura some, no prazo cor de concreto', [p.estilo('a', em('2026-12-04')).cor, p.estilo('b', em('2026-12-03')).opacidade, p.estilo('b', em('2026-12-07')).cor], [CORES_4D.concluida, 0, COR_CONCRETO])
+  conferir('planejado: o concreto todo lançado também conta como executada', montarSimulacao4D({ ...base, real: false, diaConcreto: { B: '2026-12-07' } }).estilo('b', em('2026-12-07')).cor, CORES_4D.concluida)
+  const r = montarSimulacao4D({ ...base, real: true, inicioReal: { a: '2026-12-02' }, fimReal: { a: '2026-12-04' } })
+  conferir('executado: do 1º dia marcado até hoje', [dataDoNum(r.instantes[0].t), dataDoNum(r.instantes.at(-1).t)], ['2026-12-02', '2026-12-09'])
+  conferir('executado: sem nada marcado, régua vazia', montarSimulacao4D({ ...base, real: true }).instantes.length, 0)
+  const ins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((t) => ({ t }))
+  conferir('tocar: passo a passo e de 7 em 7 dias, sem passar do fim', [proximoInstante(ins, 0, 1), proximoInstante(ins, 0, 7), proximoInstante(ins, 9, 7)], [1, 7, 10])
 }
 console.log(`${ok}/${tot} — simulação do canteiro`)
 process.exit(ok === tot ? 0 : 1)

@@ -1,5 +1,5 @@
 // Carômetro: quem está onde na obra.
-import { alfinetes, alocacoesValidas, alocar, corDoFuncionario, CORES_CAROMETRO, iniciais, pecasDoCarometro, resumoDoCarometro, tirarDoLugar, validarAlocacao } from '../src/lib/carometro.js'
+import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, alocar, concretagemAtiva, juntarAlocacoes, tirarDoCarometro, corDoFuncionario, CORES_CAROMETRO, iniciais, pecasDoCarometro, resumoDoCarometro, tirarDoLugar, validarAlocacao } from '../src/lib/carometro.js'
 
 let ok = 0, tot = 0
 function conferir(nome, veio, esperado) {
@@ -47,6 +47,37 @@ conferir('região sem nenhuma peça no modelo e sem ponto: sem alfinete', alfine
 
 const res = resumoDoCarometro(alocacoesValidas(alocar(alocar([], { funcionarioIds: ['f1'], guids: ['g1', 'g2'] }, { hoje: '', por: '' }), { funcionarioIds: ['f2'], ponto: { x: 0, y: 0, z: 0 } }, { hoje: '', por: '' }), funcs), funcs, (g) => ({ g1: 'Térreo', g2: '1º Pavimento' })[g])
 conferir('resumo: por andar, só ponto à parte e quem está sem lugar', [res.trabalhando, res.porAndar, res.semLugar.map((f) => f.id)], [2, [{ andar: 'Térreo', nomes: ['João da Silva Souza'] }, { andar: '1º Pavimento', nomes: ['João da Silva Souza'] }, { andar: 'Marcado só no ponto', nomes: ['Maria Pereira'] }], ['f3']])
+
+// Equipe da concretagem aparece no carômetro (22/12)
+const H = '2026-12-22'
+const concs = [
+  { id: 'c1', numero: 7, data: H, pecas: ['g1', 'g2'], caminhoes: [] },
+  { id: 'c2', numero: 8, data: H, pecas: ['g3'], finalizada: '2026-12-22' }, // finalizada: some
+  { id: 'c3', numero: 9, data: '2026-12-30', pecas: ['g4'] }, // ainda não é o dia
+  { id: 'e1', plano: true, data: H, pecas: ['g5'] }, // etapa do plano não é concretagem
+  { id: 'c4', numero: 5, data: '2026-12-20', pecas: ['g6'], caminhoes: [{ id: 'k' }] }, // começou e não finalizou: continua
+  { id: 'c5', numero: 4, data: '2026-12-19', pecas: ['g7'] }, // passou sem acontecer: fora
+]
+const execs = [
+  { guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f2'], concluida: false },
+  { guid: 'g2', servico: 'Concretagem', equipe: ['f1'], concluida: false },
+  { guid: 'g2', servico: 'Armação', equipe: ['f3'], concluida: true }, // serviço concluído não conta
+  { guid: 'g3', servico: 'Concretagem', equipe: ['f3'] },
+  { guid: 'g4', servico: 'Concretagem', equipe: ['f3'] },
+  { guid: 'g5', servico: 'Concretagem', equipe: ['f3'] },
+  { guid: 'g6', servico: 'Concretagem', equipe: ['f4'] },
+  { guid: 'g7', servico: 'Concretagem', equipe: ['f3'] },
+]
+const daConc = alocacoesDasConcretagens(concs, execs, H)
+conferir('concretagem: quem está na equipe aparece nas peças dela, no dia e até finalizar', daConc.map((a) => [a.funcionarioId, a.guids, a.origem, a.atividade]),
+  [['f1', ['g1', 'g2'], 'c1', 'Concretagem · concretagem nº 7'], ['f2', ['g1'], 'c1', 'Concretagem · concretagem nº 7'], ['f4', ['g6'], 'c4', 'Concretagem · concretagem nº 5']])
+const manual = alocar([], { funcionarioIds: ['f1'], ponto: { x: 0, y: 0, z: 0 } }, { hoje: H, por: '' })
+conferir('alocado à mão ganha da concretagem', juntarAlocacoes(manual, daConc).map((a) => [a.funcionarioId, a.origem ?? 'mão']), [['f1', 'mão'], ['f2', 'c1'], ['f4', 'c4']])
+const est = tirarDoCarometro({ alocacoes: manual, ocultos: [] }, ['f1', 'f2'], daConc)
+conferir('tirar do lugar: à mão sai e o da concretagem fica escondido (só dessa)', [est.alocacoes, est.ocultos, juntarAlocacoes(est.alocacoes, daConc, est.ocultos).map((a) => a.funcionarioId)],
+  [[], [{ funcionarioId: 'f1', origem: 'c1' }, { funcionarioId: 'f2', origem: 'c1' }], ['f4']])
+conferir('escondido numa concretagem volta na próxima', juntarAlocacoes([], [{ funcionarioId: 'f2', guids: ['g9'], origem: 'c9' }], est.ocultos).map((a) => a.funcionarioId), ['f2'])
+conferir('concretagem ativa', [concretagemAtiva(concs[0], H), concretagemAtiva(concs[1], H), concretagemAtiva(concs[2], H), concretagemAtiva(concs[4], H), concretagemAtiva(concs[5], H)], [true, false, false, true, false])
 
 console.log(`${ok}/${tot} — carômetro`)
 process.exit(ok === tot ? 0 : 1)

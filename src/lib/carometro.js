@@ -1,6 +1,10 @@
 // Carômetro (pedido do dono, 22/12): onde cada funcionário está trabalhando na obra, no 3D. Cada um (ou uma equipe)
 // recebe uma região (as peças, que acendem na cor dele) e um alfinete com a foto ou as iniciais num ponto do 3D.
 // Puro: sem React, sem 3D, sem banco.
+// Também entra sozinho quem foi alocado na equipe de uma concretagem (pedido do dono, 22/12): aparece nas peças dela
+// no dia, até a concretagem ser finalizada. O alocado à mão ganha da concretagem; "tirar do lugar" quem veio da
+// concretagem só o esconde do carômetro (a equipe da concretagem não muda).
+import { ehConcretagemDoDia, situacaoProgramada } from './concretagem.js'
 // Alocação: { funcionarioId, guids: [], ponto: { x, y, z } | null, atividade, desde: 'AAAA-MM-DD', por }.
 // Um lugar por funcionário: alocar de novo troca o lugar.
 
@@ -46,6 +50,45 @@ export function alocar(lista, { funcionarioIds, guids = [], ponto = null, ativid
 }
 
 export const tirarDoLugar = (lista, funcionarioIds) => (lista ?? []).filter((a) => !funcionarioIds.includes(a.funcionarioId))
+
+// Concretagem que põe gente no carômetro: a de hoje, ou a de antes que começou e ainda não foi finalizada
+// (não realizada e a que passou sem acontecer ficam de fora).
+export const concretagemAtiva = (c, hoje) => ehConcretagemDoDia(c) && !c.finalizada && Boolean(c.data) && c.data <= hoje
+  && !['nao_realizada', 'sem_justificativa'].includes(situacaoProgramada(c, hoje))
+
+// Quem está na equipe das concretagens ativas: as peças dela onde a pessoa tem registro de equipe (MDO) em aberto.
+// execucoes: registros { guid, servico, equipe, concluida }. → alocações com origem = id da concretagem.
+export function alocacoesDasConcretagens(concretagens, execucoes, hoje) {
+  const porGuid = {}
+  for (const x of execucoes ?? []) if (!x.concluida && x.equipe?.length) (porGuid[x.guid] ??= []).push(x)
+  const porPessoa = new Map()
+  for (const c of (concretagens ?? []).filter((x) => concretagemAtiva(x, hoje))) {
+    for (const g of c.pecas) for (const x of porGuid[g] ?? []) for (const id of x.equipe) {
+      if (!porPessoa.has(id)) porPessoa.set(id, { funcionarioId: id, guids: [], ponto: null, atividade: `${x.servico} · concretagem${c.numero ? ` nº ${c.numero}` : ''}`, desde: c.data, origem: c.id })
+      const a = porPessoa.get(id)
+      if (a.origem === c.id && !a.guids.includes(g)) a.guids.push(g) // a pessoa em duas concretagens fica na primeira
+    }
+  }
+  return [...porPessoa.values()]
+}
+
+// O que o carômetro mostra: as alocações à mão e, para quem não tem, a da concretagem (menos as escondidas).
+// ocultos: [{ funcionarioId, origem }].
+export function juntarAlocacoes(manuais, daConcretagem, ocultos = []) {
+  const comLugar = new Set((manuais ?? []).map((a) => a.funcionarioId))
+  const escondida = (a) => ocultos.some((o) => o.funcionarioId === a.funcionarioId && o.origem === a.origem)
+  return [...(manuais ?? []), ...daConcretagem.filter((a) => !comLugar.has(a.funcionarioId) && !escondida(a))]
+}
+
+// Tirar do lugar: a alocação à mão sai; a da concretagem fica escondida (só essa concretagem: a próxima aparece).
+// estado: { alocacoes, ocultos }; daConcretagem: alocacoesDasConcretagens(). → novo estado
+export function tirarDoCarometro(estado, funcionarioIds, daConcretagem) {
+  const ocultos = [...(estado?.ocultos ?? [])]
+  for (const a of daConcretagem) {
+    if (funcionarioIds.includes(a.funcionarioId) && !ocultos.some((o) => o.funcionarioId === a.funcionarioId && o.origem === a.origem)) ocultos.push({ funcionarioId: a.funcionarioId, origem: a.origem })
+  }
+  return { alocacoes: tirarDoLugar(estado?.alocacoes, funcionarioIds), ocultos }
+}
 
 // As alocações que valem: só de funcionário ativo (quem saiu da obra some do carômetro, a alocação fica guardada).
 export function alocacoesValidas(lista, funcionarios) {

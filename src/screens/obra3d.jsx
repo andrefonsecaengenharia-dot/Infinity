@@ -27,7 +27,7 @@ import { GrupoDeIntegracao, HistoricoDoGrupo } from '../components/grupoIntegrac
 import { grupoAberto, trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { AbaCarometro } from '../components/carometro.jsx'
-import { alfinetes, alocacoesValidas, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
+import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
@@ -763,7 +763,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
   // Carômetro (22/12): quem está onde; a região acende na cor da pessoa e o alfinete fica no ponto (ou em cima da região).
   const caro = useMemo(() => {
-    const validas = alocacoesValidas(data.carometro?.alocacoes, data.funcionarios ?? [])
+    // as alocadas à mão e, para quem não tem, a da equipe da concretagem do dia (pedido do dono, 22/12)
+    const daConc = alocacoesDasConcretagens(data.concretagens ?? [], data.execucoes ?? [], hojeISO())
+    const validas = alocacoesValidas(juntarAlocacoes(data.carometro?.alocacoes, daConc, data.carometro?.ocultos), data.funcionarios ?? [])
     return { validas, pecas: pecasDoCarometro(validas), resumo: resumoDoCarometro(validas, data.funcionarios ?? [], (g) => nomePav[porGuidEl[g]?.pavimentoId] ?? null) }
   }, [data])
   const guidsCaro = modoSel ? [...selecionados].map((id) => porId[id]?.guid).filter(Boolean) : porId[sel?.id]?.guid ? [porId[sel.id].guid] : []

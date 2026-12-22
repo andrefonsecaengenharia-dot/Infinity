@@ -8,7 +8,7 @@ import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc, VERSAO_LEITOR } from './ifc.js'
 import { ehMalhaLeve } from './malhaLeve.js'
-import { alocar, tirarDoLugar, validarAlocacao } from './carometro.js'
+import { alocacoesDasConcretagens, alocar, tirarDoCarometro, validarAlocacao } from './carometro.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { NOME_ACAO, planejarMudanca, textoDoResumo } from './grupoIntegracao.js'
@@ -1719,7 +1719,7 @@ export function obterCarometro() {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
-  return ok(copia(carometros[obraAtualId] ?? { alocacoes: [] }))
+  return ok(copia({ alocacoes: [], ocultos: [], ...carometros[obraAtualId] }))
 }
 export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, atividade = '' }) {
   if (!USAR_MOCK) return semBanco()
@@ -1730,14 +1730,16 @@ export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, at
   const doModelo = new Set(modeloComPartes()?.elementos.map((e) => e.guid).filter(Boolean) ?? [])
   if (guids.some((g) => !doModelo.has(g))) return falha('Alguma peça escolhida não está no modelo da obra.')
   const atual = carometros[obraAtualId]?.alocacoes ?? []
-  carometros[obraAtualId] = { alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) }
+  carometros[obraAtualId] = { ...carometros[obraAtualId], alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) }
   return salvo('carometro', copia(carometros[obraAtualId]))
 }
 export function tirarAlocacao(funcionarioIds) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
-  carometros[obraAtualId] = { alocacoes: tirarDoLugar(carometros[obraAtualId]?.alocacoes, funcionarioIds) }
+  // quem veio da equipe de uma concretagem fica escondido do carômetro (a equipe da concretagem não muda)
+  const daConc = alocacoesDasConcretagens(concretagens[obraAtualId] ?? [], Object.values(execucoes[obraAtualId] ?? {}), hojeISO())
+  carometros[obraAtualId] = tirarDoCarometro(carometros[obraAtualId], funcionarioIds, daConc)
   return salvo('carometro', copia(carometros[obraAtualId]))
 }
 

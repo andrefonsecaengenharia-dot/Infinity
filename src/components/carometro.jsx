@@ -36,6 +36,7 @@ export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, p
         <li><b>{resumo.semLugar.length}</b><span>sem lugar marcado</span></li>
         {resumo.porAndar.map((x) => <li key={x.andar}><b>{x.nomes.length}</b><span>{x.andar}</span></li>)}
       </ul>
+      <p className="sub" style={{ margin: '6px 0 0' }}>Quem está na equipe de uma concretagem de hoje aparece sozinho nas peças dela, até a concretagem ser finalizada. Alocar à mão ganha da concretagem; tirar do lugar esconde só daqui (a equipe da concretagem não muda).</p>
 
       {n > 0 && (
         <fieldset className="caro-alocar">

@@ -8,7 +8,7 @@ import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc, VERSAO_LEITOR } from './ifc.js'
 import { ehMalhaLeve } from './malhaLeve.js'
-import { alocacoesDasConcretagens, alocar, tirarDoCarometro, validarAlocacao } from './carometro.js'
+import { alocacoesDasConcretagens, alocar, publicoDoCarometro, tirarDoCarometro, validarAlocacao } from './carometro.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { NOME_ACAO, planejarMudanca, textoDoResumo } from './grupoIntegracao.js'
@@ -398,7 +398,7 @@ export function obterAcompanhamento() {
   const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_programacao') ? null : 'Você não tem acesso ao acompanhamento.')
   if (erro) return falha(erro)
   // cronograma e execução das peças entram para a Interação 4D (pedido do dono, 22/12): datas, sem valor em dinheiro
-  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}), cronograma: cronogramas[obraAtualId] ? semDadosInternos(cronogramas[obraAtualId]) : null, execucaoObra: semDadosInternos(Object.values(execucaoObra[obraAtualId] ?? {})) })
+  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}), carometro: carometros[obraAtualId] ? semDadosInternos(carometros[obraAtualId]) : null, cronograma: cronogramas[obraAtualId] ? semDadosInternos(cronogramas[obraAtualId]) : null, execucaoObra: semDadosInternos(Object.values(execucaoObra[obraAtualId] ?? {})) })
 }
 
 export function obterPrecos() {
@@ -1715,10 +1715,20 @@ export function salvarCanteiro({ portao = null, materiais = [] }) {
 // ── Carômetro (pedido do dono, 22/12): onde cada funcionário está trabalhando, no 3D ──
 // Regras em carometro.js. Só quem aloca a mão de obra (engenheiro); quem só acompanha não vê (foto e nome de gente).
 const carometros = {}
+// A parte que quem acompanha lê (nome, função e equipe das peças em aberto; publicoDoCarometro), refeita a cada mudança
+// de equipe, de funcionário ou do carômetro. Devolve o carômetro com ela.
+const comPublico = (obra, car) => ({ alocacoes: [], ocultos: [], ...car, publico: publicoDoCarometro(banco.funcionarios.filter((f) => f.obra_id === obra), Object.values(execucoes[obra] ?? {}), car?.alocacoes ?? []) })
+function atualizarPublicoDoCarometro(obra) {
+  const novo = comPublico(obra, carometros[obra])
+  if (JSON.stringify(novo.publico) === JSON.stringify(carometros[obra]?.publico ?? { pessoas: [], abertos: [] })) return
+  carometros[obra] = novo
+  return salvo('carometro', copia(novo), obra)
+}
 export function obterCarometro() {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
+  atualizarPublicoDoCarometro(obraAtualId) // carômetro de antes (sem a parte de quem acompanha) ganha agora
   return ok(copia({ alocacoes: [], ocultos: [], ...carometros[obraAtualId] }))
 }
 export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, atividade = '' }) {
@@ -1730,7 +1740,7 @@ export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, at
   const doModelo = new Set(modeloComPartes()?.elementos.map((e) => e.guid).filter(Boolean) ?? [])
   if (guids.some((g) => !doModelo.has(g))) return falha('Alguma peça escolhida não está no modelo da obra.')
   const atual = carometros[obraAtualId]?.alocacoes ?? []
-  carometros[obraAtualId] = { ...carometros[obraAtualId], alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) }
+  carometros[obraAtualId] = comPublico(obraAtualId, { ...carometros[obraAtualId], alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) })
   return salvo('carometro', copia(carometros[obraAtualId]))
 }
 export function tirarAlocacao(funcionarioIds) {
@@ -1739,7 +1749,7 @@ export function tirarAlocacao(funcionarioIds) {
   if (erro) return falha(erro)
   // quem veio da equipe de uma concretagem fica escondido do carômetro (a equipe da concretagem não muda)
   const daConc = alocacoesDasConcretagens(concretagens[obraAtualId] ?? [], Object.values(execucoes[obraAtualId] ?? {}), hojeISO())
-  carometros[obraAtualId] = tirarDoCarometro(carometros[obraAtualId], funcionarioIds, daConc)
+  carometros[obraAtualId] = comPublico(obraAtualId, tirarDoCarometro(carometros[obraAtualId], funcionarioIds, daConc))
   return salvo('carometro', copia(carometros[obraAtualId]))
 }
 
@@ -2096,7 +2106,7 @@ const GUARDAS = {
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
 // Quem só acompanha baixa só estes assuntos: preço, orçamento e mão de obra nem chegam ao aparelho (a RLS repete isso).
-const ASSUNTOS_DE_QUEM_ACOMPANHA = ['ifcs', 'concretagens', 'pecas_app', 'cronograma', 'execucao_obra']
+const ASSUNTOS_DE_QUEM_ACOMPANHA = ['ifcs', 'concretagens', 'pecas_app', 'cronograma', 'execucao_obra', 'carometro']
 const assuntosDoUsuario = () => (usuarioAtual?.perfil === 'cliente' ? ASSUNTOS_DE_QUEM_ACOMPANHA : ['ifcs', ...Object.keys(GUARDAS)])
 const CONFLITO = 'Outro aparelho salvou esta parte depois que você abriu a obra. Aperte F5 para ver o mais novo e faça de novo.'
 const versao = {} // "obra|assunto" → atualizado_em da linha no servidor (null = não existe)
@@ -2123,6 +2133,8 @@ export function ouvirSalvamento(fn) {
 }
 
 function salvo(chave, data, obra = obraAtualId) {
+  // mudou a equipe ou um funcionário: quem acompanha precisa ver a equipe certa no 3D (o carômetro sobe junto)
+  if (chave === 'execucoes_mdo' || chave === 'funcionarios') atualizarPublicoDoCarometro(obra)
   if (!nuvem()) return ok(data)
   const k = `${obra}|${chave}`
   const atual = chave === 'ifcs' ? semTexto(ifcsDaObra[obra]) : GUARDAS[chave].ler(obra)
@@ -2259,14 +2271,17 @@ export async function lerNovidades() {
   const agora = Object.fromEntries(data.map((x) => [x.chave, x.atualizado_em]))
   const mudou = ASSUNTOS_DE_QUEM_ACOMPANHA.filter((c) => (agora[c] ?? null) !== (versao[`${o}|${c}`] ?? null))
   if (!mudou.length) return ok('nada')
-  if (mudou.some((c) => c !== 'concretagens')) return ok('completa')
-  const r = await linhas().select('dados, atualizado_em').eq('obra_id', o).eq('chave', 'concretagens')
+  // concretagens e carômetro (a equipe andando) mudam o tempo todo: lê só eles; o resto pede abrir a obra de novo
+  if (mudou.some((c) => c !== 'concretagens' && c !== 'carometro')) return ok('completa')
+  const r = await linhas().select('chave, dados, atualizado_em').eq('obra_id', o).in('chave', mudou)
   if (r.error) return falha(r.error.message)
   if (o !== obraAtualId || gravacoes !== antes || situacao.pendentes) return falha('Há uma gravação em andamento.')
-  const linha = r.data[0]
-  versao[`${o}|concretagens`] = linha?.atualizado_em ?? null
-  noServidor[`${o}|concretagens`] = linha ? JSON.stringify(linha.dados) : null
-  GUARDAS.concretagens.por(o, linha?.dados ?? null)
+  for (const c of mudou) {
+    const linha = r.data.find((x) => x.chave === c)
+    versao[`${o}|${c}`] = linha?.atualizado_em ?? null
+    noServidor[`${o}|${c}`] = linha ? JSON.stringify(linha.dados) : null
+    GUARDAS[c].por(o, linha?.dados ?? null)
+  }
   avisarNovidade(false)
   return ok('leve')
 }

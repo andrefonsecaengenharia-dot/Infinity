@@ -70,7 +70,7 @@ export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, p
                 <input type="checkbox" checked={marcados.has(f.id)} onChange={() => marcar(f.id)} />
                 <Rosto f={f} />
                 <span className="caro-nome"><b>{f.nome}</b><small>{f.funcao}{a?.atividade ? ` · ${a.atividade}` : ''}</small>
-                  <small className={a ? 'caro-onde' : 'caro-sem'}>{a ? `${andares.join(', ') || 'ponto marcado'}${a.guids.length ? ` · ${a.guids.length} ${a.guids.length === 1 ? 'peça' : 'peças'}` : ''} · desde ${formatarData(a.desde)}` : 'sem lugar'}</small>
+                  <small className={a ? 'caro-onde' : 'caro-sem'}>{a ? `${a.bloco ? `bloco ${a.bloco.n} de ${a.bloco.de} · ` : ''}${andares.join(', ') || 'ponto marcado'}${a.guids.length ? ` · ${a.guids.length} ${a.guids.length === 1 ? 'peça' : 'peças'}` : ''} · desde ${formatarData(a.desde)}` : 'sem lugar'}</small>
                 </span>
               </label>
               {a && <button className="link" onClick={() => tirar([f.id], f.nome)}>Tirar do lugar</button>}

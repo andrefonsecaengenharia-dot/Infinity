@@ -27,7 +27,7 @@ import { GrupoDeIntegracao, HistoricoDoGrupo } from '../components/grupoIntegrac
 import { grupoAberto, trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { AbaCarometro } from '../components/carometro.jsx'
-import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
+import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, noBlocoAtual, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
@@ -765,9 +765,10 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   const caro = useMemo(() => {
     // as alocadas à mão e, para quem não tem, a da equipe da concretagem do dia (pedido do dono, 22/12)
     const daConc = alocacoesDasConcretagens(data.concretagens ?? [], data.execucoes ?? [], hojeISO())
-    const validas = alocacoesValidas(juntarAlocacoes(data.carometro?.alocacoes, daConc, data.carometro?.ocultos), data.funcionarios ?? [])
+    // a equipe da concretagem anda de bloco em bloco conforme o concreto é lançado (pedido do dono, 22/12)
+    const validas = alocacoesValidas(noBlocoAtual(juntarAlocacoes(data.carometro?.alocacoes, daConc, data.carometro?.ocultos), lancConcluido), data.funcionarios ?? [])
     return { validas, pecas: pecasDoCarometro(validas), resumo: resumoDoCarometro(validas, data.funcionarios ?? [], (g) => nomePav[porGuidEl[g]?.pavimentoId] ?? null) }
-  }, [data])
+  }, [data, lancConcluido])
   const guidsCaro = modoSel ? [...selecionados].map((id) => porId[id]?.guid).filter(Boolean) : porId[sel?.id]?.guid ? [porId[sel.id].guid] : []
   useEffect(() => {
     const v = vizBase.current

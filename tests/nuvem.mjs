@@ -213,7 +213,11 @@ conferir('quem acompanha recebe o modelo e o plano do servidor', [visita.erro, v
 conferir('quem acompanha recebe a versão leve do 3D e não a grava', [visita.data.texto[0].leve?.length, (await dados.salvarVersaoLeve(visita.data.texto[0].id, leveBytes)).erro !== null], [leveBytes.length, true])
 // as marcas da obra (início e término das peças) chegam desde 22/12, para a Interação 4D; os funcionários não
 conferir('quem acompanha baixa as marcas da obra e não os funcionários', [visita.data.execucaoObra.length > 0, (await dados.listarFuncionarios()).data?.some((x) => x.nome === 'Fulano de Teste') ?? false], [true, false])
-conferir('quem acompanha não vê o carômetro (nomes e fotos)', [(await dados.obterCarometro()).erro !== null, (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM] })).erro !== null], [true, true])
+conferir('quem acompanha não mexe no carômetro do engenheiro', [(await dados.obterCarometro()).erro !== null, (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM] })).erro !== null], [true, true])
+const carVisto = visita.data.carometro
+conferir('quem acompanha vê a equipe no 3D: nome e função, sem preço, valor, foto nem quem registrou', [carVisto.publico.pessoas.find((x) => x.id === fulano.id), /precoM3|valor|pagamentos|foto|"por"/.test(JSON.stringify(carVisto)), carVisto.alocacoes[0].guids], [{ id: fulano.id, nome: 'Fulano de Teste', funcao: 'Armador' }, false, [GM]])
+servidor.outroAparelho('o1|carometro', () => {})
+conferir('a equipe mudou: quem acompanha lê só o carômetro', (await dados.lerNovidades()).data, 'leve')
 servidor.outroAparelho('o1|precos', () => {})
 conferir('mudança fora do plano não avisa quem acompanha', await dados.temNovidadeNoServidor(), false)
 servidor.outroAparelho('o1|concretagens', () => {})

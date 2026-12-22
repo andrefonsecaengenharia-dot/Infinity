@@ -72,6 +72,27 @@ export function alocacoesDasConcretagens(concretagens, execucoes, hoje) {
   return [...porPessoa.values()]
 }
 
+// A equipe anda de bloco em bloco (pedido do dono, 22/12): quem veio da concretagem fica no 1º bloco dela (na ordem da
+// concretagem) que ainda não recebeu todo o concreto; acabou o bloco, passa para o próximo; todos prontos, fica no último.
+// prontas: Set de guids com o lançamento concluído (pecasComLancamentoConcluido). A alocada à mão não anda.
+export function noBlocoAtual(alocacoes, prontas) {
+  return alocacoes.map((a) => {
+    if (!a.origem || !a.guids.length) return a
+    const atual = a.guids.find((g) => !prontas.has(g)) ?? a.guids.at(-1)
+    return { ...a, guids: [atual], bloco: { n: a.guids.indexOf(atual) + 1, de: a.guids.length } }
+  })
+}
+
+// O que quem só acompanha recebe para ver a equipe (pedido do dono, 22/12): nome e função de quem aparece no carômetro e a
+// equipe de cada peça com serviço em aberto. Sem preço, valor, quantidade, foto nem empresa.
+// funcionarios: os da obra; execucoes: registros da MDO; alocacoes: as feitas à mão.
+export function publicoDoCarometro(funcionarios, execucoes, alocacoes = []) {
+  const abertos = (execucoes ?? []).filter((x) => !x.concluida && x.equipe?.length).map((x) => ({ guid: x.guid, servico: x.servico, equipe: [...x.equipe] }))
+  const ids = new Set([...abertos.flatMap((x) => x.equipe), ...alocacoes.map((a) => a.funcionarioId)])
+  const pessoas = funcionarios.filter((f) => f.ativo !== false && ids.has(f.id)).map((f) => ({ id: f.id, nome: f.nome, funcao: f.funcao }))
+  return { pessoas, abertos }
+}
+
 // O que o carômetro mostra: as alocações à mão e, para quem não tem, a da concretagem (menos as escondidas).
 // ocultos: [{ funcionarioId, origem }].
 export function juntarAlocacoes(manuais, daConcretagem, ocultos = []) {

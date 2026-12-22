@@ -1,5 +1,5 @@
 // Carômetro: quem está onde na obra.
-import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, alocar, concretagemAtiva, juntarAlocacoes, tirarDoCarometro, corDoFuncionario, CORES_CAROMETRO, iniciais, pecasDoCarometro, resumoDoCarometro, tirarDoLugar, validarAlocacao } from '../src/lib/carometro.js'
+import { alfinetes, noBlocoAtual, publicoDoCarometro, alocacoesDasConcretagens, alocacoesValidas, alocar, concretagemAtiva, juntarAlocacoes, tirarDoCarometro, corDoFuncionario, CORES_CAROMETRO, iniciais, pecasDoCarometro, resumoDoCarometro, tirarDoLugar, validarAlocacao } from '../src/lib/carometro.js'
 
 let ok = 0, tot = 0
 function conferir(nome, veio, esperado) {
@@ -78,6 +78,20 @@ conferir('tirar do lugar: à mão sai e o da concretagem fica escondido (só des
   [[], [{ funcionarioId: 'f1', origem: 'c1' }, { funcionarioId: 'f2', origem: 'c1' }], ['f4']])
 conferir('escondido numa concretagem volta na próxima', juntarAlocacoes([], [{ funcionarioId: 'f2', guids: ['g9'], origem: 'c9' }], est.ocultos).map((a) => a.funcionarioId), ['f2'])
 conferir('concretagem ativa', [concretagemAtiva(concs[0], H), concretagemAtiva(concs[1], H), concretagemAtiva(concs[2], H), concretagemAtiva(concs[4], H), concretagemAtiva(concs[5], H)], [true, false, false, true, false])
+
+// A equipe anda para o próximo bloco conforme o concreto é lançado
+const blocos = [{ funcionarioId: 'f1', guids: ['b1', 'b2', 'b3'], origem: 'c1' }, { funcionarioId: 'f2', guids: ['b9'], ponto: { x: 0, y: 0, z: 0 } }]
+conferir('nenhum bloco pronto: no 1º', noBlocoAtual(blocos, new Set()).map((a) => [a.guids, a.bloco ?? null]), [[['b1'], { n: 1, de: 3 }], [['b9'], null]])
+conferir('1º pronto: passa para o 2º (o alocado à mão não anda)', noBlocoAtual(blocos, new Set(['b1', 'b9'])).map((a) => a.guids), [['b2'], ['b9']])
+conferir('todos prontos: fica no último', noBlocoAtual(blocos, new Set(['b1', 'b2', 'b3']))[0].bloco, { n: 3, de: 3 })
+conferir('bloco pulado: vai para o que falta', noBlocoAtual(blocos, new Set(['b1', 'b3']))[0].guids, ['b2'])
+
+// O que quem acompanha recebe: sem preço, valor nem foto
+const pub = publicoDoCarometro(
+  [{ id: 'f1', nome: 'Ana', funcao: 'Pedreiro', precoM3: 50, foto: 'blob:x', empresa: 'X', ativo: true }, { id: 'f2', nome: 'Bia', funcao: 'Servente', ativo: true }, { id: 'f3', nome: 'Caio', funcao: 'Armador', ativo: false }, { id: 'f4', nome: 'Davi', funcao: 'Armador', ativo: true }],
+  [{ guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f3'], concluida: false, valor: 900, precoMO: 30, quantidade: 3, pagamentos: [1] }, { guid: 'g2', servico: 'Armação', equipe: ['f2'], concluida: true, valor: 10 }],
+  [{ funcionarioId: 'f4', guids: [] }])
+conferir('quem acompanha recebe só nome, função e a equipe das peças em aberto', pub, { pessoas: [{ id: 'f1', nome: 'Ana', funcao: 'Pedreiro' }, { id: 'f4', nome: 'Davi', funcao: 'Armador' }], abertos: [{ guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f3'] }] })
 
 console.log(`${ok}/${tot} — carômetro`)
 process.exit(ok === tot ? 0 : 1)

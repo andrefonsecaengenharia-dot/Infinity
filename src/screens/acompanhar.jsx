@@ -13,6 +13,7 @@ import { formatarNumero } from '../lib/formato.js'
 import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
 import { CORES_TIPO, COR_SEM_TIPO, pavimentosEmOrdem, pavimentosNaVista } from '../lib/modelo3d.js'
 import { useObra } from '../lib/ObraContext.jsx'
+import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, noBlocoAtual } from '../lib/carometro.js'
 import { TIPOS } from '../lib/orcamento4d.js'
 import { podeAbrir } from '../lib/permissoes.js'
 import { SITUACOES_PROGRAMACAO, andarDaObra, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao } from '../lib/programacaoConcretagem.js'
@@ -91,7 +92,13 @@ function Painel({ data }) {
     const volumeDe = (g) => (porGuid[g] ? volumeDeProjeto(porGuid[g], data.pecasApp[g]?.medidas) : null)
     const classeDe = (g) => (porGuid[g] ? classeDaPeca(porGuid[g], data.modelo.parametros?.[porGuid[g].id], data.pecasApp[g]?.parametros ?? data.pecasApp[guidDaPeca(g)]?.parametros) : null)
     const itens = programacaoDasConcretagens(data.concretagens, { volumeDe, classeDe, hoje })
+    // A equipe no 3D (pedido do dono, 22/12): a do carômetro e a da concretagem do dia, que anda para o próximo bloco
+    // conforme o concreto é lançado. Só nome e função chegam aqui (a parte pública do carômetro).
+    const car = data.carometro
+    const prontas = pecasComLancamentoConcluido(data.concretagens.filter(ehConcretagemDoDia), volumeDe)
+    const equipe = alocacoesValidas(noBlocoAtual(juntarAlocacoes(car?.alocacoes, alocacoesDasConcretagens(data.concretagens, car?.publico?.abertos ?? [], hoje), car?.ocultos), prontas), car?.publico?.pessoas ?? [])
     return {
+      equipe,
       porId, porGuid, volumeDe, classeDe, itens, blocos: blocosDaProgramacao(itens, hoje), resumo: resumoDaProgramacao(itens, hoje), itemDe: itemDasPecas(itens),
       nomePav: Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), soDesenho: new Set(data.modelo.soDesenho ?? []),
     }
@@ -178,6 +185,14 @@ function Painel({ data }) {
     viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId) || c.porId[id]?.tipo === 'fundacao'))
   }, [estado, vista, c, no4d])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
+  // Os alfinetes da equipe, só no acompanhamento e só nos andares mostrados
+  useEffect(() => {
+    const v = viz.current
+    if (!v?.alfinetes) return
+    const andares = no4d ? null : pavimentosNaVista(data.modelo.pavimentos, vista, 'ate')
+    const centro = (g) => { const e = c.porGuid[g]; return e && (!andares || andares.has(e.pavimentoId)) ? v.centroDe(String(e.id).split('~')[0]) : null }
+    v.alfinetes(no4d ? [] : alfinetes(c.equipe, centro))
+  }, [estado, c, vista, no4d])
   // A câmera só se ajusta quando muda o andar mostrado (ou a aba): escolher concretagem ou peça não dá zoom (pedido do dono, 21/12).
   useEffect(() => { if (!sel) viz.current?.enquadrar() }, [estado, vista, no4d])
 
@@ -331,6 +346,7 @@ function Item({ item: x, aberto, abrir, tocarBloco, sel, hoje, c }) {
       </button>
       {x.cronometro && <p className="acomp-tempo"><span>Concretagem em andamento há</span><Cronometro desde={x.cronometro} /><small>desde as {x.cronometro}</small></p>}
       {x.duracao != null && <p className="acomp-tempo"><span>Tempo de concretagem</span><b>{textoMinutos(x.duracao)}</b></p>}
+      <EquipeNaConcretagem equipe={c.equipe.filter((a) => a.origem === x.id)} nomeDe={nomeDe} />
       {detalhar && x.pecas.length > 0 && <Volumes item={x} nomeDe={nomeDe} tocarBloco={tocarBloco} sel={sel} />}
       {detalhar && x.caminhoes.length > 0 && <Caminhoes lista={x.caminhoes} nomeDe={nomeDe} />}
       {aberto && x.situacao === 'programada' && !x.caminhoes.length && <p className="acomp-aviso">Os caminhões aparecem aqui, com os horários, quando o primeiro sair da usina.</p>}
@@ -345,4 +361,14 @@ function Item({ item: x, aberto, abrir, tocarBloco, sel, hoje, c }) {
       )}
     </article>
   )
+}
+
+// Quem está trabalhando na concretagem agora e em que bloco (a equipe passa para o próximo quando o bloco recebe todo o concreto).
+function EquipeNaConcretagem({ equipe, nomeDe }) {
+  if (!equipe.length) return null
+  const porBloco = {}
+  for (const a of equipe) (porBloco[a.guids[0]] ??= { bloco: a.bloco, nomes: [] }).nomes.push(a.funcionario.nome)
+  return Object.entries(porBloco).map(([g, b]) => (
+    <p key={g} className="acomp-equipe"><b>Equipe no {nomeDe(g)}</b>{b.bloco && <small> · bloco {b.bloco.n} de {b.bloco.de}</small>}<span>{b.nomes.join(', ')}</span></p>
+  ))
 }

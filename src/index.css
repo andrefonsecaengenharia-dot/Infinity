@@ -985,3 +985,5 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-foto-campo img, .caro-sem-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--linha); }
 .caro-sem-foto { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--tinta-2); }
 .caro-alocar .gv-campo input { width: 100%; }
+.acomp-equipe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 6px 12px; font-size: 14px; }
+.acomp-equipe span { flex-basis: 100%; color: var(--tinta-2); }

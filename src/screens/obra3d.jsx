@@ -13,7 +13,7 @@ import { DE_NAVEGAR, VISTA_LIMPA, isolar, lerAtalho, novaSelecao, ocultar, vista
 import { cortarEm, cortesDoModelo, envolverDesenho, lerPartes, parteDoToque, partesIguais, regioesDoCorte, validarDivisao } from '../lib/divisaoPecas.js'
 import { classeDaPeca, htmlConcretoPorClasse, SEM_CLASSE, volumePorClasse, volumePorClasseEAndar } from '../lib/classeConcreto.js'
 import { CHECKLIST_LIBERACAO, CORES_ETAPAS, FASES, METODOS_CURA, PROGRAMACAO_PADRAO, avisosDoPlano, classeSugerida, ehEtapaDoPlano, etapaDasPecas, pendenciasDaLiberacao, prazosDaEtapa, programacaoDoDia, proximoNome, resumoDaEtapa, situacaoDaEtapa, validarEtapa } from '../lib/planoConcretagem.js'
-import { faseDoCaminhao, lerACaminho, MOTIVOS_NAO_REALIZADA, historicoNaoRealizada, podeRegistrarNaoRealizada, problemaDaNovaData, textoDaFalha, situacaoProgramada, validarNaoRealizada, faixaDoAbatimento, toleranciaAbatimento, diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
+import { pedidosDaConcretagem, validarPedidos, fckDoCaminhao, faseDoCaminhao, lerACaminho, MOTIVOS_NAO_REALIZADA, historicoNaoRealizada, podeRegistrarNaoRealizada, problemaDaNovaData, textoDaFalha, situacaoProgramada, validarNaoRealizada, faixaDoAbatimento, toleranciaAbatimento, diaDoConcretoCompleto, problemaDoTermino, terminoSugerido, alterarNoElemento, caminhaoZerou, inicioDaConcretagem, temposDoCaminhao, passouDoProjeto, caminhoesNoElemento, caminhoesParaLancar, distribuicaoDoCaminhao, saldoParaLancar, somarNoBloco, duracaoDaConcretagem, saldoDaDigitacao, fckDaClasse, caminhoesDoPedido, perdaDoCaminhao, alertasDoCaminhao, concretagensPor, htmlResumoDasConcretagens, juntarRelatorios, resumoDasConcretagens, COR_CONCRETO, COR_VARIOS_CAMINHOES, CPS_PADRAO, pecasComLancamentoConcluido, pecasComVariosCaminhoes, proximoNumeroConcretagem, lancadoPorPeca, preencherNaOrdem, validarDistribuicao, volumesPorElemento, cpsDoCaminhao, cpsVencidos, ehConcretagemDoDia, htmlRelatorioConcretagem, lerClasse, resumoDaConcretagem, situacaoDasPecasConcretadas, textoMinutos, validarCaminhaoDoDia, validarConcretagem } from '../lib/concretagem.js'
 import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
@@ -2397,12 +2397,18 @@ function tituloDasPecas(guids, porGuidEl, nomePav) {
 // (a peça entra numa etapa e a concretagem do dia é aberta); com ela, edita. Os caminhões são lançados no Acompanhamento.
 function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar, irAcompanhamento, lancado, projeto, volumeConc, titulo = 'Nova concretagem desta peça' }) {
   const num = (n) => (n == null ? '' : String(n).replace('.', ','))
-  const [c, setC] = useState({ numero: conc?.numero ?? numero, data: conc?.data ?? etapa?.data ?? hoje, horaInicio: conc?.horaInicio ?? '', classe: conc?.classe ?? classeIfc ?? '', pedido: num(conc?.pedidoM3), cargaCam: num(conc?.cargaCaminhao), fck: num(conc?.fckSolicitado) })
+  const [c, setC] = useState({ numero: conc?.numero ?? numero, data: conc?.data ?? etapa?.data ?? hoje, horaInicio: conc?.horaInicio ?? '', classe: conc?.classe ?? classeIfc ?? '', pedido: num(pedidosDaConcretagem(conc)[0]?.m3 ?? conc?.pedidoM3), cargaCam: num(conc?.cargaCaminhao), fck: num(conc?.fckSolicitado) })
   const fckSolicitado = c.fck.trim() ? lerNumero(c.fck) : null
   const fckIfc = classeIfc ? fckDaClasse(lerClasse(classeIfc)) : null // do IFC: só leitura (pedido do dono, 10/12)
   const pedidoM3 = c.pedido.trim() ? lerNumero(c.pedido) : null
   const cargaCaminhao = c.cargaCam.trim() ? lerNumero(c.cargaCam) : null
   const nCam = caminhoesDoPedido({ solicitado: pedidoM3, projeto: volumeConc, carga: cargaCaminhao })
+  // outros concretos na mesma concretagem, com outro fck (pedido do dono, 22/12)
+  const [extras, setExtras] = useState(() => pedidosDaConcretagem(conc).slice(1).map((p) => ({ fck: num(p.fck), m3: num(p.m3) })))
+  const lerExtra = (x) => ({ fck: x.fck.trim() ? lerNumero(x.fck) ?? NaN : null, m3: x.m3.trim() ? lerNumero(x.m3) ?? NaN : null })
+  const pedidos = [{ fck: fckSolicitado, m3: pedidoM3 }, ...extras.map(lerExtra)]
+  const somaPedida = pedidos.some((p) => p.m3 > 0) ? Math.round(pedidos.reduce((s, p) => s + (p.m3 > 0 ? p.m3 : 0), 0) * 1000) / 1000 : null
+  const mudarExtra = (i, k) => (e) => { setExtras(extras.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x))); setOk(null) }
   const [erro, setErro] = useState(null)
   const [ok, setOk] = useState(null)
   const campo = (k) => (e) => { setC({ ...c, [k]: e.target.value }); setOk(null) }
@@ -2410,11 +2416,12 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
   // do IFC (ou da concretagem) manda e acompanha a seleção feita depois de abrir o formulário
   const classe = conc?.classe || classeIfc || c.classe
   async function salvar() {
-    const dados = { numero: c.numero, data: c.data, horaInicio: c.horaInicio || null, pedidoM3, cargaCaminhao, fckSolicitado }
+    const dados = { numero: c.numero, data: c.data, horaInicio: c.horaInicio || null, pedidoM3: somaPedida, cargaCaminhao, fckSolicitado, pedidos }
     const e = c.fck.trim() && fckSolicitado == null ? 'fck solicitado inválido: use um número em MPa, como 30.'
+      : extras.length && fckSolicitado == null ? 'Com mais de um concreto, informe o fck solicitado do 1º.'
       : c.pedido.trim() && pedidoM3 == null ? 'Volume solicitado inválido: use um número em m³, como 42,5.'
       : c.cargaCam.trim() && cargaCaminhao == null ? 'Carga de cada caminhão inválida: use um número em m³, como 8.'
-      : validarConcretagem({ ...dados, classe, pecas: ['x'], terminoPrevisto: conc?.terminoPrevisto })
+      : validarPedidos(pedidos.map((p) => ({ fck: Number.isNaN(p.fck) ? -1 : p.fck, m3: Number.isNaN(p.m3) ? -1 : p.m3 }))) ?? validarConcretagem({ ...dados, classe, pecas: ['x'], terminoPrevisto: conc?.terminoPrevisto })
     if (e) return setErro(e)
     setErro(null)
     const r = conc ? await carga.salvarConcDia({ ...conc, ...dados }) : await criar(classe, dados)
@@ -2440,6 +2447,19 @@ function DadosDaConcretagem({ conc, etapa, numero, hoje, classeIfc, carga, criar
         <label className="gv-campo">Volume solicitado (m³)<input inputMode="decimal" value={c.pedido} onChange={campo('pedido')} placeholder={volumeConc != null ? num(volumeConc) : '42,5'} /></label>
         <label className="gv-campo">Carga de cada caminhão (m³)<input inputMode="decimal" value={c.cargaCam} onChange={campo('cargaCam')} placeholder="8" /></label>
       </div>
+      {extras.map((x, i) => {
+        const p = lerExtra(x)
+        const n = caminhoesDoPedido({ solicitado: p.m3, carga: cargaCaminhao })
+        return (
+          <div key={i} className="o3d-datas" style={{ marginTop: 6 }}>
+            <label className="gv-campo">Concreto {i + 2} · fck solicitado (MPa)<input inputMode="decimal" value={x.fck} onChange={mudarExtra(i, 'fck')} placeholder="40" /></label>
+            <label className="gv-campo">Volume solicitado (m³)<input inputMode="decimal" value={x.m3} onChange={mudarExtra(i, 'm3')} placeholder="8" />{n && <small className="sub">{n.caminhoes} {n.caminhoes === 1 ? 'caminhão' : 'caminhões'}</small>}</label>
+            <button type="button" className="link" style={{ alignSelf: 'end' }} onClick={() => { setExtras(extras.filter((_, j) => j !== i)); setOk(null) }}>Tirar</button>
+          </div>
+        )
+      })}
+      <button type="button" className="link" onClick={() => { setExtras([...extras, { fck: '', m3: '' }]); setOk(null) }}>+ Pedir outro concreto (outro fck)</button>
+      {extras.length > 0 && <p className="sub" style={{ margin: '4px 0 0' }}>Total solicitado: {m3t(somaPedida)}. No caminhão, escolha de qual concreto ele é. A conta de caminhões abaixo é do 1º concreto.</p>}
       <p className="sub" role="status" style={{ margin: '4px 0 0' }}>
         {nCam ? <><b>{nCam.caminhoes} {nCam.caminhoes === 1 ? 'caminhão' : 'caminhões'}</b> para {m3t(nCam.volume)} ({nCam.peloSolicitado ? 'solicitado' : 'projeto'}): {nCam.cheios === nCam.caminhoes ? `todos cheios com ${m3t(cargaCaminhao)}` : nCam.caminhoes === 1 ? `um caminhão com ${m3t(nCam.ultimo)}` : `${nCam.cheios ? `${nCam.cheios} ${nCam.cheios === 1 ? 'cheio' : 'cheios'} com ${m3t(cargaCaminhao)} e ` : ''}o último com ${m3t(nCam.ultimo)} (quebrado)`}<br /><small>{nCam.cargas.map((c, k) => `${k + 1}º ${String(c).replace('.', ',')} m³`).join(' · ')}</small></>
           : 'Informe a carga de cada caminhão para saber quantos caminhões vêm.'}
@@ -2939,7 +2959,7 @@ function InicioDaDescarga({ k, conc, carga }) {
 }
 
 function CaminhaoDoDia({ k, i, conc, carga, editar, nomeDe, volumeDe, guidAtual }) {
-  const alertas = alertasDoCaminhao(k, conc.classe, conc.fckSolicitado)
+  const alertas = alertasDoCaminhao(k, conc.classe, fckDoCaminhao(k, conc))
   const [aberto, setAberto] = useState(false)
   const lancado = Math.round(distribuicaoDoCaminhao(k, conc).reduce((s, d) => s + d.m3, 0) * 1000) / 1000
   const resta = k.m3 > 0 ? Math.max(0, Math.round((k.m3 - lancado) * 1000) / 1000) : 0
@@ -3168,6 +3188,8 @@ function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = nul
   const [abat, setAbat] = useState(() => [0, 1, 2].map((i) => t(inicial?.abatimentos?.[i])))
   const [nAbat, setNAbat] = useState(() => Math.max(1, inicial?.abatimentos?.length ?? 0))
   const [extra, setExtra] = useState(Boolean(inicial?.classeExtra))
+  const fcksPedidos = pedidosDaConcretagem(conc).map((p) => p.fck).filter((f) => f != null)
+  const [fckPedido, setFckPedido] = useState(() => inicial?.fckPedido ?? fcksPedidos[0] ?? null) // de qual concreto pedido é (22/12)
   const classeTravada = lerClasse(conc.classe) // a do IFC (ou a da concretagem): não se troca
   const pecasConc = conc.pecas ?? []
   const [dist, setDist] = useState(() => Object.fromEntries((inicial?.distribuicao ?? []).map((d) => [d.guid, t(d.m3)])))
@@ -3177,8 +3199,8 @@ function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = nul
   const dados = { id: salvo?.id, numero: k.numero, cps: k.cps.trim() === '' ? null : Number(k.cps), nf: k.nf, placa: k.placa, lacre: k.lacre, classe: k.classe, m3: lerNumero(k.m3), usina: k.usina, chegada: k.chegada, inicioDescarga: salvo && k.inicioDescarga === (salvo.inicioDescarga ?? '') ? undefined : k.inicioDescarga, saida: k.saida, slump: lerNumero(k.slump), slumpTol: k.slumpTol.trim() ? lerNumero(k.slumpTol) ?? NaN : null,
     distribuicao: pecasConc.length >= 1 ? pecasConc.filter((g) => String(dist[g] ?? '').trim()).map((g) => ({ guid: g, m3: lerNumero(dist[g]) ?? NaN })) : [],
     abatimentos: abat.slice(0, nAbat).map((x) => (x.trim() ? lerNumero(x) ?? NaN : null)).filter((x, i) => i === 0 || x !== null), classeExtra: extra ? k.classeExtra : null,
-    classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null }
-  const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe, conc.fckSolicitado)
+    classeNota: k.classeNota.trim() || null, fckNota: k.fckNota.trim() ? lerNumero(k.fckNota) ?? NaN : null, fckPedido: fcksPedidos.length > 1 ? fckPedido : null }
+  const alertas = alertasDoCaminhao(dados, conc.classe ?? dados.classe, fcksPedidos.length > 1 ? fckPedido : conc.fckSolicitado)
   const faixa = faixaDoAbatimento(dados)
   const inicioDescarga = <label className="gv-campo">11. Início da descarga<input type="time" value={k.inicioDescarga} min={k.chegada} onChange={campo('inicioDescarga')} /></label>
   // Ao vivo (pedido do dono, 21/12): com a hora de saída (ou de chegada), o caminhão novo já vai para quem acompanha, e cada
@@ -3264,7 +3286,8 @@ function FormCaminhaoDoDia({ conc, inicial: salvo, aCaminho = null, idNovo = nul
           : <label className="gv-campo">6. Classe do concreto (projeto)<input value={k.classe ?? ''} onChange={campo('classe')} placeholder="C30" /></label>}
         {extra && <label className="gv-campo">Classe acrescentada<input value={k.classeExtra} onChange={campo('classeExtra')} placeholder="C35" /></label>}
         <label className="gv-campo">6. Classe da nota fiscal<input value={k.classeNota} onChange={campo('classeNota')} placeholder={classeTravada ?? 'C30'} /></label>
-        <label className="gv-campo">6. fck da nota fiscal (MPa)<input inputMode="decimal" value={k.fckNota} onChange={campo('fckNota')} placeholder={String(conc.fckSolicitado ?? 30).replace('.', ',')} />{conc.fckSolicitado != null && <small className="sub">solicitado: {t(conc.fckSolicitado)} MPa</small>}</label>
+        {fcksPedidos.length > 1 && <label className="gv-campo">Concreto pedido<select value={fckPedido ?? ''} onChange={(e) => setFckPedido(Number(e.target.value))}>{fcksPedidos.map((f) => <option key={f} value={f}>fck {t(f)} MPa</option>)}</select></label>}
+        <label className="gv-campo">6. fck da nota fiscal (MPa)<input inputMode="decimal" value={k.fckNota} onChange={campo('fckNota')} placeholder={String((fcksPedidos.length > 1 ? fckPedido : conc.fckSolicitado) ?? 30).replace('.', ',')} />{(fcksPedidos.length > 1 ? fckPedido : conc.fckSolicitado) != null && <small className="sub">solicitado: {t(fcksPedidos.length > 1 ? fckPedido : conc.fckSolicitado)} MPa</small>}</label>
         <label className="gv-campo">7. Volume da nota (m³)<input inputMode="decimal" value={k.m3} onChange={campo('m3')} placeholder="8" /></label>
       </div>
       {classeTravada && <button className="link" onClick={() => { setExtra(!extra); setK({ ...k, classeExtra: '' }) }}>{extra ? 'Tirar a classe acrescentada' : '+ Acrescentar outra classe'}</button>}

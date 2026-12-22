@@ -45,7 +45,7 @@ function Navegacao({ usuario, aoSair, rota, setRota }) {
 
   const Tela = TELAS[rota.tela]
   return (
-    <Moldura usuario={usuario} telaAtual={rota.tela} goto={goto}>
+    <Moldura usuario={usuario} telaAtual={rota.tela} goto={goto} aoSair={aoSair}>
       <SeletorObra classe="obra-celular" />
       <Tela key={JSON.stringify(rota)} params={rota.params} goto={goto} usuario={usuario} aoSair={aoSair} />
     </Moldura>

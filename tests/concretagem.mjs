@@ -433,5 +433,35 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   conferir('desfaz: volta a data e some o registro', [(await dados.desfazerNaoRealizada(n.id)).erro, (await busca()).data, (await busca()).naoRealizadas.length], [null, '2020-01-10', 0])
 }
 
+{ // Vários concretos na mesma concretagem (pedido do dono, 22/12)
+  const L = await import('../src/lib/concretagem.js')
+  conferir('concretagem antiga: um pedido pelo fck e volume solicitado', L.pedidosDaConcretagem({ fckSolicitado: 30, pedidoM3: 12 }), [{ fck: 30, m3: 12 }])
+  conferir('sem pedido nenhum', L.pedidosDaConcretagem({}), [])
+  conferir('fck repetido é recusado', L.validarPedidos([{ fck: 30, m3: 8 }, { fck: 30, m3: 4 }]), 'Há dois pedidos com o mesmo fck: junte os volumes numa linha só.')
+  conferir('2º concreto sem fck é recusado', L.validarPedidos([{ fck: 30, m3: 8 }, { fck: null, m3: 4 }]), 'Concreto 2: informe o fck solicitado.')
+  const pilar = guids[0]
+  const rc = await dados.salvarConcretagemDoDia({ data: '2026-12-11', classe: 'C30', pecas: [pilar], pedidos: [{ fck: 30, m3: 16 }, { fck: 40, m3: 8 }] })
+  const conc = rc.data.filter((c) => c.pecas && !c.plano).at(-1)
+  conferir('grava os dois pedidos; o 1º é o fck solicitado e o volume é a soma', [conc.fckSolicitado, conc.pedidoM3, conc.pedidos.length], [30, 24, 2])
+  const base = { m3: 8, chegada: '08:00', slump: 10, abatimentos: [10] }
+  conferir('caminhão com fck que não foi pedido é recusado', (await dados.salvarCaminhaoDoDia(conc.id, { ...base, nf: 'P1', fckPedido: 35 })).erro, 'Esse fck não está entre os concretos pedidos nesta concretagem.')
+  await dados.salvarCaminhaoDoDia(conc.id, { ...base, nf: 'P1', fckPedido: 40, fckNota: 35 })
+  const r2 = await dados.salvarCaminhaoDoDia(conc.id, { ...base, nf: 'P2' })
+  const c2 = r2.data.find((c) => c.id === conc.id)
+  conferir('sem escolher, o caminhão é do 1º pedido', c2.caminhoes.map((k) => k.fckPedido), [40, 30])
+  conferir('fck da nota comparado com o do pedido do caminhão', L.alertasDoCaminhao(c2.caminhoes[0], c2.classe, L.fckDoCaminhao(c2.caminhoes[0], c2)).some((a) => a.includes('abaixo do solicitado (40 MPa)')), true)
+  conferir('solicitado × entregue por pedido', L.entreguePorPedido(c2), [{ fck: 30, solicitado: 16, entregue: 8, caminhoes: 1 }, { fck: 40, solicitado: 8, entregue: 8, caminhoes: 1 }])
+  const r3 = await dados.salvarConcretagemDoDia({ ...c2, pedidoM3: 5, fckSolicitado: 25, pedidos: undefined })
+  const c3 = r3.data.find((c) => c.id === conc.id)
+  conferir('quem não manda os pedidos não desfaz os vários concretos', [c3.pedidos.length, c3.pedidoM3, c3.fckSolicitado], [2, 24, 30])
+  const r4 = await dados.salvarConcretagemDoDia({ ...c3, pedidos: [{ fck: 30, m3: 20 }] })
+  conferir('volta a um concreto só', [r4.data.find((c) => c.id === conc.id).pedidos, r4.data.find((c) => c.id === conc.id).pedidoM3], [null, 20])
+  const c4 = r4.data.find((c) => c.id === conc.id)
+  const r5 = await dados.salvarConcretagemDoDia({ ...c4, finalizada: undefined })
+  conferir('regravar copiando a concretagem de um concreto só não apaga o fck nem o volume', [r5.data.find((c) => c.id === conc.id).fckSolicitado, r5.data.find((c) => c.id === conc.id).pedidoM3], [30, 20])
+  const q = L.quadroDaConcretagem(c2, [], L.resumoDaConcretagem(c2, () => null))
+  conferir('relatório: classes solicitadas e entregue por pedido', [q.classesSolicitadas, q.porPedido.length], [['C30', 'C40'], 2])
+}
+
 console.log(`${ok}/${tot} — concretagem do dia`)
 process.exit(ok === tot ? 0 : 1)

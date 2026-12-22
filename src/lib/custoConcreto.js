@@ -103,7 +103,7 @@ export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
   const linhas = {}
   for (const conc of concs) for (const cam of conc.caminhoes ?? []) for (const d of distribuicaoDoCaminhao(cam, conc)) {
     if (!alvo.has(d.guid)) continue
-    const classe = lerClasse(cam.classeNota) ?? lerClasse(cam.classeExtra) ?? lerClasse(cam.classe) ?? lerClasse(conc.classe)
+    const classe = lerClasse(cam.classeNota) ?? lerClasse(cam.classeExtra) ?? (cam.fckPedido ? lerClasse(`C${cam.fckPedido}`) : null) ?? lerClasse(cam.classe) ?? lerClasse(conc.classe)
     const slump = classeDoSlump(cam.slump)
     const preco = precoDoCaminhao(precos, classe, slump, d.guid)
     t.m3Lancado += d.m3

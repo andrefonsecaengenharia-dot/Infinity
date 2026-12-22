@@ -277,12 +277,14 @@ function SituacaoDoSalvamento({ soLeitura }) {
   )
 }
 
-export function Moldura({ usuario, telaAtual, goto, children }) {
+export function Moldura({ usuario, telaAtual, goto, aoSair, children }) {
   const barra = itensDaBarra(usuario.perfil)
   const naBarra = (t) => t === telaAtual || (t === 'mais' && !barra.includes(telaAtual))
   return (
     <div className="app">
       <SituacaoDoSalvamento soLeitura={usuario.perfil === 'cliente'} />
+      {/* sair no canto, em toda tela, para entrar com outro usuário (pedido do dono, 22/12) */}
+      {aoSair && <div className="sair-canto"><span>{usuario.nome}</span><button className="link" onClick={() => window.confirm('Sair da conta para entrar com outro usuário?') && aoSair()}>Sair</button></div>}
       <main className="conteudo" id="conteudo" tabIndex={-1}>{children}</main>
       <nav className="barra" aria-label="Menu principal">
         {barra.map((t) => (

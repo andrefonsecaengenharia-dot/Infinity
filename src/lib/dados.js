@@ -16,7 +16,7 @@ import { pagamentosDaEquipe, SERVICOS, validarExecucao, validarFuncionario, vali
 import { fimRealDasPecas, validarExecucaoPeca } from './acompanhamentoObra.js'
 import { pctDasTarefasPelasPecas } from './execucaoCronograma.js'
 import { validarCaminhao, validarRompimento } from './qualidadeConcreto.js'
-import { lerACaminho, problemaDoInicioDescarga, faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
+import { pedidosDaConcretagem, resumoDosPedidos, validarPedidos, lerACaminho, problemaDoInicioDescarga, faltaJustificarAntesDeRemarcar, foiNaoRealizada, validarNaoRealizada, alterarNoElemento, concluirCaminhao, desfazerConclusao, saldoParaLancar, distribuicaoDoCaminhao, ehConcretagemDoDia, lerClasse, proximoNumeroConcretagem, validarCaminhaoDoDia, validarConcretagem, validarDistribuicao, validarUsoDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano, pendenciasDaLiberacao, porNaEtapa, trocarPecasDivididas, validarChecklist, validarEtapa, validarPos, validarPrazos, validarProgramacao } from './planoConcretagem.js'
 import { semDadosInternos } from './programacaoConcretagem.js'
 import { validarMaterialCanteiro } from './simulacao.js'
@@ -1294,13 +1294,22 @@ function acharCaminhao(id) {
 // Fica na mesma lista 'concretagens' (é ela que sobe para o servidor); o que a separa dos caminhões
 // antigos é ter `pecas`: { id, data, titulo, classe, pedidoM3, concreteira, pecas: [guid], caminhoes: [...] }.
 // Cria (sem id) ou edita (com id); editar mantém os caminhões.
-export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada, semPecas = false }) {
+export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, horaFim = null, data, titulo, classe, pedidoM3 = null, concreteira = '', pecas, terminoPrevisto, cargaCaminhao, fckSolicitado, pedidos, finalizada, semPecas = false }) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
   const guids = [...new Set(pecas ?? [])]
+  // vários concretos (pedido do dono, 22/12): o 1º pedido é o fckSolicitado e o volume solicitado é a soma
+  // null = quem regravou copiando a concretagem de um concreto só: não mexe
+  if (pedidos != null) {
+    const inv = validarPedidos(pedidos)
+    if (inv) return falha(inv)
+    ;({ fckSolicitado, pedidoM3 } = resumoDosPedidos(pedidos))
+  }
   const lista = (concretagens[obraAtualId] ??= [])
   const atual = id ? lista.find((c) => c.id === id && ehConcretagemDoDia(c)) : null
+  // quem não manda os pedidos (Controle tecnológico) não desfaz os vários concretos
+  if (pedidos == null && atual?.pedidos) ({ fckSolicitado, pedidoM3 } = resumoDosPedidos(atual.pedidos))
   // o término já salvo também é conferido contra a data nova (quem edita pelo Controle tecnológico não o manda)
   const invalido = validarConcretagem({ data, classe, pedidoM3, pecas: guids, horaInicio, horaFim, terminoPrevisto: terminoPrevisto === undefined ? atual?.terminoPrevisto : terminoPrevisto, cargaCaminhao, fckSolicitado, finalizada, semPecas: semPecas || (atual && !atual.pecas.length) })
   if (invalido) return falha(invalido)
@@ -1310,6 +1319,7 @@ export function salvarConcretagemDoDia({ id, numero = '', horaInicio = null, hor
   if (terminoPrevisto !== undefined) campos.terminoPrevisto = terminoPrevisto || null
   if (cargaCaminhao !== undefined) campos.cargaCaminhao = cargaCaminhao ?? null
   if (fckSolicitado !== undefined) campos.fckSolicitado = fckSolicitado ?? null
+  if (pedidos != null) campos.pedidos = resumoDosPedidos(pedidos).pedidos
   if (finalizada !== undefined) campos.finalizada = finalizada || null // dia em que se apertou "Finalizar a concretagem" (a hora vai em horaFim)
   if (id && !atual) return falha('Concretagem não encontrada.')
   if (atual && campos.finalizada && foiNaoRealizada({ ...atual, ...campos, finalizada: null })) return falha(NAO_REALIZADA)
@@ -1367,7 +1377,7 @@ export function desfazerNaoRealizada(concretagemId) {
 
 // Caminhão da concretagem do dia: cria (sem id) ou edita (com id; mantém os rompimentos).
 // A classe do caminhão é a da concretagem (que vem do IFC): não se troca; uma classe diferente vai em classeExtra.
-export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, inicioDescarga, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null, aCaminhoId = null }, hora = null) {
+export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacre, m3, cps = null, usina, chegada, inicioDescarga, saida, slump, slumpTol = null, abatimentos = [], classeExtra = null, distribuicao = [], classeNota = null, fckNota = null, fckPedido = null, aCaminhoId = null }, hora = null) {
   if (!USAR_MOCK) return semBanco()
   const erro = erroQualidade()
   if (erro) return falha(erro)
@@ -1375,6 +1385,10 @@ export function salvarCaminhaoDoDia(concretagemId, { id, numero, nf, placa, lacr
   if (!conc) return falha('Concretagem não encontrada.')
   if (foiNaoRealizada(conc)) return falha(NAO_REALIZADA)
   const campos = { numero: String(numero ?? '').trim(), nf: String(nf ?? '').trim(), cps, placa: String(placa ?? '').trim().toUpperCase(), lacre: String(lacre ?? '').trim(), classe: lerClasse(conc.classe), m3, usina: usina || null, chegada, saida: saida || null, slump, slumpTol: slumpTol ?? null, abatimentos: (abatimentos ?? []).filter((x) => x != null), classeExtra: lerClasse(classeExtra), distribuicao: (distribuicao ?? []).filter((d) => d.m3 > 0).map((d) => ({ guid: d.guid, m3: d.m3 })), classeNota: String(classeNota ?? '').trim() ? (lerClasse(classeNota) ?? String(classeNota).trim()) : null, fckNota: fckNota ?? null }
+  // de qual pedido é (só com mais de um concreto pedido)
+  const fcks = pedidosDaConcretagem(conc).map((p) => p.fck)
+  if (fckPedido != null && !fcks.includes(fckPedido)) return falha('Esse fck não está entre os concretos pedidos nesta concretagem.')
+  campos.fckPedido = fcks.length > 1 ? (fckPedido ?? fcks[0]) : null
   const atual = id ? conc.caminhoes.find((c) => c.id === id) : null
   if (id && !atual) return falha('Caminhão não encontrado.')
   campos.inicioDescarga = (inicioDescarga === undefined ? atual?.inicioDescarga : inicioDescarga) || null

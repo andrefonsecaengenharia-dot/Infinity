@@ -945,3 +945,6 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .acomp-volumes li button > span > span { flex: none; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
 .acomp-onde { margin-top: 6px; }
 .acomp-aviso { padding: 10px 12px; border-top: 1px solid var(--linha); font-size: 14px; color: var(--tinta-2); }
+.sair-canto { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 6px 16px 0; font-size: 13px; color: var(--tinta-2); }
+.sair-canto span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sair-canto .link { min-height: 32px; }

@@ -52,6 +52,7 @@ conferir('já há preço da classe, também o salvo antes de existir o slump', [
   conferir('nota C50 em peça C35 sem preço: usa o C50; as outras classes ficam sem preço', custo([item('a', 'C50', 'S100', 600)]), [4800, 12, 4, ['C35 S100 3×null', 'C40 S100 1×null', 'C50 S100 6×600', 'C50 S160 2×600']])
   conferir('incluir outra classe mantém a anterior e soma a nova', custo([item('a', 'C50', 'S100', 600), item('b', 'C50', 'S160', 620), item('c', 'C40', 'S100', 500), item('d', 'C35', 'S100', 450)], { A: ['d'] }), [6690, 12, 0, ['C35 S100 3×450', 'C40 S100 1×500', 'C50 S100 6×600', 'C50 S160 2×620']])
   conferir('sem classe na nota, vale a classe acrescentada no caminhão', m.custoDoConcreto(['A'], [{ ...c, caminhoes: [{ ...cam(null, 14, 2), classeExtra: 'C50' }] }], { precos: m.precosDoConcreto({ itens: [item('a', 'C50', 'S100', 600)], pecas: {} }), volumeDe }).lancado, 1200)
+  conferir('sem classe na nota, vale o fck do concreto pedido do caminhão (vários concretos, 22/12)', m.custoDoConcreto(['A'], [{ ...c, caminhoes: [{ ...cam(null, 14, 2), fckPedido: 50 }] }], { precos: m.precosDoConcreto({ itens: [item('a', 'C50', 'S100', 600)], pecas: {} }), volumeDe }).lancado, 1200)
   conferir('preço geral vale para a classe sem preço próprio', custo([item('a', 'C50', null, 600), item('g', null, null, 400)], { A: ['g'] })[0], 8 * 600 + 4 * 400)
 }
 

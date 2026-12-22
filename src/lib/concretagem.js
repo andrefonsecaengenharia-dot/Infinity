@@ -53,6 +53,37 @@ export function caminhoesDoPedido({ solicitado = null, projeto = null, carga = n
   return { volume: v, peloSolicitado: solicitado > 0, caminhoes: n, ultimo, cargas, cheios: cargas.filter((c) => c === carga).length }
 }
 
+// Vários concretos na mesma concretagem (pedido do dono, 22/12): cada pedido tem o fck e o volume solicitado.
+// Concretagem antiga (um só) lê fckSolicitado e pedidoM3. O 1º pedido continua sendo o fckSolicitado.
+export function pedidosDaConcretagem(conc) {
+  if (Array.isArray(conc?.pedidos) && conc.pedidos.length) return conc.pedidos
+  return conc?.fckSolicitado != null || conc?.pedidoM3 != null ? [{ fck: conc.fckSolicitado ?? null, m3: conc.pedidoM3 ?? null }] : []
+}
+export function validarPedidos(pedidos) {
+  for (const [i, p] of pedidos.entries()) {
+    if (i > 0 && p.fck == null) return `Concreto ${i + 1}: informe o fck solicitado.`
+    if (p.fck != null && !(p.fck > 0 && p.fck <= 150)) return `Concreto ${i + 1}: fck em MPa, maior que 0 e até 150 (ex.: 30).`
+    if (p.m3 != null && !(p.m3 > 0 && p.m3 <= 5000)) return `Concreto ${i + 1}: volume solicitado inválido (ex.: 42,5).`
+  }
+  const fcks = pedidos.map((p) => p.fck).filter((f) => f != null)
+  if (new Set(fcks).size < fcks.length) return 'Há dois pedidos com o mesmo fck: junte os volumes numa linha só.'
+  return null
+}
+// O 1º pedido vira fckSolicitado; o volume solicitado é a soma (os outros códigos leem esses dois).
+export function resumoDosPedidos(pedidos) {
+  const m3s = pedidos.map((p) => p.m3).filter((v) => v != null)
+  return { fckSolicitado: pedidos[0]?.fck ?? null, pedidoM3: m3s.length ? r3x(m3s.reduce((s, v) => s + v, 0)) : null, pedidos: pedidos.length > 1 ? pedidos : null }
+}
+// De qual pedido o caminhão é: o escolhido no caminhão; sem escolha, o 1º.
+export const fckDoCaminhao = (c, conc) => c?.fckPedido ?? conc?.fckSolicitado ?? null
+// Solicitado × entregue de cada pedido.
+export function entreguePorPedido(conc) {
+  return pedidosDaConcretagem(conc).map((p) => {
+    const cams = (conc.caminhoes ?? []).filter((c) => fckDoCaminhao(c, conc) === p.fck)
+    return { fck: p.fck, solicitado: p.m3, entregue: r3x(cams.reduce((s, c) => s + (c.m3 ?? 0), 0)), caminhoes: cams.length }
+  })
+}
+
 // Nº da próxima concretagem da obra: o maior nº já usado + 1 (nº com texto, como "12A", conta pelo número).
 export function proximoNumeroConcretagem(lista) {
   const ns = (lista ?? []).map((c) => parseInt(String(c.numero ?? ''), 10)).filter(Number.isFinite)
@@ -566,7 +597,7 @@ export function resumoDaConcretagem(conc, volumeDe) {
   const entregue = r3(caminhoes.reduce((s, c) => s + (c.m3 ?? 0), 0))
   const vols = conc.pecas.map(volumeDe)
   const projeto = vols.some((v) => v != null) ? r3(vols.reduce((s, v) => s + (v ?? 0), 0)) : null
-  const aceites = caminhoes.map((c) => aceiteDoCaminhao(c, fck))
+  const aceites = caminhoes.map((c) => aceiteDoCaminhao(c, c.fckPedido ?? fck)) // com vários pedidos, cada caminhão pelo fck do seu
   const situacao = !caminhoes.length ? 'sem_caminhao'
     : aceites.some((x) => x.situacao === 'reprovado') ? 'reprovado'
     : aceites.every((x) => x.situacao === 'aprovado') ? 'aprovado' : 'aguardando'
@@ -574,7 +605,7 @@ export function resumoDaConcretagem(conc, volumeDe) {
     fck, entregue, pedido: conc.pedidoM3 ?? null, projeto, semVolume: vols.filter((v) => v == null).length,
     sobraDoPedido: conc.pedidoM3 != null ? r3(conc.pedidoM3 - entregue) : null,
     difProjeto: projeto != null && caminhoes.length ? r3(entregue - projeto) : null,
-    caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe, conc.fckSolicitado).length, 0),
+    caminhoes: caminhoes.length, cps: caminhoes.reduce((s, c) => s + cpsDoCaminhao(c), 0), alertas: caminhoes.reduce((s, c) => s + alertasDoCaminhao(c, conc.classe, fckDoCaminhao(c, conc)).length, 0),
     situacao,
   }
 }
@@ -688,7 +719,8 @@ export function quadroDaConcretagem(conc, pecas, resumo) {
   const perda = Math.max(0, r3(resumo.entregue - lancado))
   return {
     classesIfc: unicas(pecas.map((p) => lerClasse(p.classeIfc))), semClasseIfc: pecas.filter((p) => !lerClasse(p.classeIfc)).length,
-    classesSolicitadas: conc.fckSolicitado ? [`C${String(conc.fckSolicitado).replace('.', ',')}`] : notas, pelaNota: !conc.fckSolicitado && notas.length > 0,
+    classesSolicitadas: conc.fckSolicitado ? pedidosDaConcretagem(conc).filter((p) => p.fck != null).map((p) => `C${String(p.fck).replace('.', ',')}`) : notas, pelaNota: !conc.fckSolicitado && notas.length > 0,
+    porPedido: pedidosDaConcretagem(conc).length > 1 ? entreguePorPedido(conc) : null,
     volumeIfc: resumo.projeto, semVolume: resumo.semVolume, solicitado: resumo.pedido, entregue: resumo.entregue,
     lancado, difIfc: resumo.projeto > 0 && lancado ? r3(lancado - resumo.projeto) : null,
     perda: resumo.entregue > 0 ? { total: perda, pct: Math.round((perda / resumo.entregue) * 1000) / 10, abertos: (conc.caminhoes ?? []).filter((c) => !c.descarregado && saldoParaLancar(c, conc) > 0).length } : null,
@@ -735,8 +767,8 @@ ${graficoLinhaDoTempo(est)}
 <p><small>Verde: melhor tempo; vermelho: pior tempo ou acima de 2h30 da usina.</small></p>`
   const lista = [...(conc.caminhoes ?? [])].sort((a, b) => (a.chegada ?? '').localeCompare(b.chegada ?? ''))
   const linhaCam = (c, i) => {
-    const ac = aceiteDoCaminhao(c, resumo.fck)
-    const al = alertasDoCaminhao(c, conc.classe, conc.fckSolicitado)
+    const ac = aceiteDoCaminhao(c, c.fckPedido ?? resumo.fck)
+    const al = alertasDoCaminhao(c, conc.classe, fckDoCaminhao(c, conc))
     return `<tr><td>${i + 1}</td><td>${esc(c.numero || '—')}</td><td>${esc(c.nf)}</td><td>${esc(c.placa || '—')}</td><td>${esc(lerClasse(c.classeNota ?? c.classe) ?? lerClasse(conc.classe) ?? '—')}${lerClasse(c.classeExtra) ? ` + ${esc(lerClasse(c.classeExtra))}` : ''}${c.fckNota != null ? `<br><small>fck NF ${num(c.fckNota, 1)} MPa</small>` : ''}</td>
 <td class="n">${num(c.m3)}</td><td class="n">${cpsDoCaminhao(c)}</td><td>${esc(c.usina || '—')}</td><td>${esc(c.chegada)}</td><td>${esc(c.saida || '—')}</td><td>${esc(textoMinutos(minutosDesdeUsina(c)))}</td><td class="n">${faixaDoAbatimento(c)?.texto ?? '—'}</td><td class="n${abatimentosForaDaTolerancia(c).length ? ' reprovado' : ''}">${(c.abatimentos ?? []).map(cm).join(' / ') || '—'}</td>
 <td class="${ac.situacao}">${NOME_ACEITE[ac.situacao]}${ac.mpa != null ? ` (${num(ac.mpa, 1)} MPa aos ${ac.idade} d)` : ''}</td></tr>${al.length ? `<tr><td></td><td colspan="13" class="alerta">⚠ ${al.map(esc).join(' · ')}</td></tr>` : ''}`
@@ -767,7 +799,7 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Classe do concreto (IFC)<b>${esc(q.classesIfc.join(' e ') || '—')}</b><small>${!q.classesIfc.length ? 'não consta no IFC' : q.semClasseIfc ? `${q.semClasseIfc} elemento(s) sem classe no IFC` : `de ${pecas.length} elemento(s)`}</small></div>
 <div>Classe solicitada<b${classeDifere ? ' class="reprovado"' : ''}>${esc(q.classesSolicitadas.join(' e ') || '—')}</b><small>${!q.classesSolicitadas.length ? 'não informada' : classeDifere ? 'diferente da classe do IFC' : q.pelaNota ? 'pela nota fiscal' : q.classesIfc.length ? 'igual à do IFC' : 'pelo fck solicitado'}</small></div>
 <div>Volume total dos elementos (IFC)<b>${num(q.volumeIfc)} m³</b><small>${pecas.length} elemento(s)${q.semVolume ? ` · ${q.semVolume} sem volume` : ''}</small></div>
-<div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
+<div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${q.porPedido ? `<small>${q.porPedido.map((p) => `fck ${String(p.fck).replace('.', ',')}: ${num(p.solicitado)} m³ pedidos, ${num(p.entregue)} entregues`).join(' · ')}</small>` : conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
 <div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
 <div>Volume lançado<b>${num(q.lancado)} m³</b><small>${q.difIfc != null ? `${num(Math.abs(q.difIfc))} a ${q.difIfc < 0 ? 'menos' : 'mais'} que o IFC` : 'nos elementos'}</small></div>
 <div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − lançado${q.perda.abertos ? ` · ${q.perda.abertos} ${q.perda.abertos === 1 ? 'caminhão ainda aberto' : 'caminhões ainda abertos'}: falta lançar` : ''}` : 'sem caminhão'}</small></div>

@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
+import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
 import { anguloDe } from '../lib/navegacao3d.js'
 import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
 import { criarCaixaDeCorte } from './caixaDeCorte.js'
@@ -21,13 +22,18 @@ const SOLIDO_A_PARTIR = 0.9 // opacidade pedida igual ou acima disto é desenhad
 // Cor de cada parte de uma peça cortada (trim), quando a aba não pinta: uma diferente da outra.
 const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#E8E8E8', '#2EE668', '#A0522D'] // nada perto do azul da seleção
 
-// arquivos: [{ prefixo, texto }] — os IFCs da obra juntos (arquitetura + estrutura…). O id de
-// cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa.
+// arquivos: [{ prefixo, texto, leve }] — os IFCs da obra juntos (arquitetura + estrutura…). O id de
+// cada peça é prefixo + '#' + número do IFC, o mesmo que a camada de dados usa. Com `leve` (malhaLeve.js, gravada
+// pelo computador) o 3D desenha dela sem ler o IFC: é o que deixa abrir no celular (22/12).
 // conteudoDaTela (opcional): liga a rodinha na tela toda (ver navegacaoRevit.js) e diz, por seletor, quais
 // partes continuam rolando com ela (os painéis).
 export async function criarVisualizador(pai, { arquivos, corDe, transparente, aoSelecionar, aoDuplo, aoMenu, corSelecao, conteudoDaTela }) {
-  const api = new IfcAPI()
-  await api.Init(() => wasmUrl, true)
+  const leves = new Map(arquivos.map((a) => [a.prefixo, a.leve ? decodificarMalha(a.leve) : null]))
+  // o leitor de IFC (wasm) só é carregado se algum arquivo não tem a versão leve
+  const api = [...leves.values()].some((l) => !l) ? new IfcAPI() : null
+  if (api) await api.Init(() => wasmUrl, true)
+  // Tudo pela versão leve: sem normais na memória (um terço a menos); o material calcula a luz de cada face na hora.
+  const semNormais = !api
 
   const cena = new THREE.Scene()
   cena.background = new THREE.Color('#08120C')
@@ -43,7 +49,31 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const formas = [] // { g: BufferGeometry }
   const formaDe = new Map() // 'prefixo:geometryExpressID' → índice em formas
   const pecas = new Map() // id → { partes: [{ forma, matriz, cor, vidro, iS, iV }], classe, nome, caixa, visivel, estilo, pintura }
+  const novaForma = (prefixo, pos, nor, indices) => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    if (nor) g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+    g.setIndex(new THREE.BufferAttribute(indices, 1))
+    if (!nor && !semNormais) g.computeVertexNormals()
+    g.computeBoundingBox()
+    formas.push({ g, prefixo })
+    return formas.length - 1
+  }
   for (const { prefixo, texto } of arquivos) {
+    const leve = leves.get(prefixo)
+    if (leve) {
+      const primeira = formas.length
+      for (const f of leve.formas) novaForma(prefixo, f.pos, null, f.idx)
+      for (const p of leve.pecas) {
+        const cor = corDe(p.id)
+        const partes = p.partes.map((x) => ({
+          forma: primeira + x.forma, matriz: new THREE.Matrix4().fromArray(x.matriz), corIfc: x.cor, vidroIfc: x.vidro,
+          cor: cor != null ? corDoTexto(cor) : new THREE.Color(...x.cor), vidro: transparente(p.id) || x.vidro,
+        }))
+        if (partes.length) pecas.set(p.id, { partes, classe: p.classe, nome: p.nome, visivel: true, estilo: null })
+      }
+      continue
+    }
     const modeloId = api.OpenModel(new TextEncoder().encode(texto))
     api.StreamAllMeshes(modeloId, (malha) => {
       const tipo = api.GetLineType(modeloId, malha.expressID)
@@ -67,13 +97,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
             pos[j] = v[k]; pos[j + 1] = v[k + 1]; pos[j + 2] = v[k + 2]
             nor[j] = v[k + 3]; nor[j + 1] = v[k + 4]; nor[j + 2] = v[k + 5]
           }
-          const g = new THREE.BufferGeometry()
-          g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-          g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
-          g.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1))
-          g.computeBoundingBox()
-          forma = formas.length
-          formas.push({ g })
+          forma = novaForma(prefixo, pos, nor, new Uint32Array(indices))
           formaDe.set(chave, forma)
         }
         partes.push({
@@ -81,6 +105,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           matriz: new THREE.Matrix4().fromArray(colocada.flatTransformation),
           cor: cor != null ? corDoTexto(cor) : new THREE.Color(colocada.color.x, colocada.color.y, colocada.color.z), // corDe devolve texto ("#3BDC6C")
           vidro: transparente(id) || colocada.color.w < 1,
+          corIfc: [colocada.color.x, colocada.color.y, colocada.color.z], vidroIfc: colocada.color.w < 1, // para a versão leve
         })
       }
       if (partes.length) pecas.set(id, { partes, classe: api.GetNameFromTypeCode(tipo), nome: api.GetLine(modeloId, malha.expressID)?.Name?.value ?? '', visivel: true, estilo: null })
@@ -92,8 +117,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   let vertices = 0, indicesTot = 0, instancias = 0
   for (const f of formas) { vertices += f.g.attributes.position.count; indicesTot += f.g.index.count }
   for (const p of pecas.values()) instancias += p.partes.length
-  const matSolido = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
-  const matVidro = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: OPACIDADE_VIDRO, depthWrite: false })
+  const matSolido = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: semNormais })
+  const matVidro = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: OPACIDADE_VIDRO, depthWrite: false, flatShading: semNormais })
   const solido = new THREE.BatchedMesh(Math.max(1, instancias), Math.max(3, vertices), Math.max(3, indicesTot), matSolido)
   const vidro = new THREE.BatchedMesh(Math.max(1, instancias), Math.max(3, vertices), Math.max(3, indicesTot), matVidro)
   solido.frustumCulled = false; vidro.frustumCulled = false // o recorte é feito por instância (perObjectFrustumCulled)
@@ -660,7 +685,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           ...(g[k][0] > 1e-6 ? [new THREE.Plane(vetorDo(k, 1), -real(k, g[k][0]))] : []),
           ...(g[k][1] < 1 - 1e-6 ? [new THREE.Plane(vetorDo(k, -1), real(k, g[k][1]))] : []),
         ])
-        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: Boolean(emLinhaDe(idParte)) })
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: Boolean(emLinhaDe(idParte)), flatShading: semNormais })
         const malhas = inteira.partes.map((pedaco) => {
           const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
           m.matrixAutoUpdate = false
@@ -909,7 +934,23 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   ajustarTamanho()
   enquadrar(null, undefined, { duracao: 0, guardarAntes: false })
 
+  // A versão leve de um dos arquivos (para o computador gravar e o celular abrir): só as formas e os pedaços dele.
+  function versaoLeve(prefixo) {
+    const local = new Map()
+    const formasL = []
+    const pecasL = []
+    for (const [id, p] of pecas) {
+      if (!id.startsWith(`${prefixo}#`)) continue
+      pecasL.push({ id, classe: p.classe, nome: p.nome, partes: p.partes.map((x) => {
+        if (!local.has(x.forma)) { const g = formas[x.forma].g; local.set(x.forma, formasL.length); formasL.push({ pos: g.attributes.position.array, idx: g.index.array }) }
+        return { forma: local.get(x.forma), matriz: x.matriz.elements, cor: x.corIfc, vidro: x.vidroIfc }
+      }) })
+    }
+    return pecasL.length ? codificarMalha({ formas: formasL, pecas: pecasL }) : null
+  }
+
   return {
+    versaoLeve,
     fotoDoConjunto,
     selecionar,
     definirVisiveis,

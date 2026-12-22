@@ -74,6 +74,7 @@ function Painel({ data }) {
   const area = useRef(null)
   const viz = useRef(null)
   const [estado, setEstado] = useState('montando') // montando | pronto | erro
+  const [motivo, setMotivo] = useState('') // o erro técnico, para o engenheiro saber o que contar
   const [aberto, setAberto] = useState(null) // id da concretagem escolhida
   const [sel, setSel] = useState(null) // id da peça tocada
   const [andar, setAndar] = useState(null) // null = até o andar em que a obra está (o normal); '' = prédio inteiro; id = até o que a pessoa escolheu
@@ -157,7 +158,7 @@ function Painel({ data }) {
         viz.current = envolverDesenho(v, data.modelo.elementos)
         setEstado('pronto')
       })
-      .catch(() => { if (vivo) setEstado('erro') })
+      .catch((e) => { if (vivo) { setMotivo(String(e?.message ?? e ?? '').slice(0, 160)); setEstado('erro') } })
     return () => { vivo = false; viz.current?.destruir(); viz.current = null }
   }, [])
 
@@ -208,7 +209,7 @@ function Painel({ data }) {
           {no4d && <p className="acomp-data4d" role="status">{rotuloDoInstante(tSim, sim.instantes[iSim]?.hora)}</p>}
           <div className="visor-3d" ref={area}>
             {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
-            {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.</p>}
+            {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.{!data.texto?.every((a) => a.leve) && ' Abra o Infinity 4D-5D no computador uma vez: ele prepara uma versão leve do 3D para o celular.'}{motivo && <small className="sub"> Detalhe: {motivo}</small>}</p>}
             {peca && (
               <div className="acomp-peca" role="status">
                 <b>{TIPOS[peca.tipo]?.nome ?? 'Elemento'} · {peca.nome || 'sem nome'}</b>

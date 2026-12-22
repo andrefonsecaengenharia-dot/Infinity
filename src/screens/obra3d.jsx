@@ -4,7 +4,7 @@ import {
   mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, salvarACaminho, apagarACaminho, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
-  apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
+  salvarVersaoLeve, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
 import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
@@ -81,6 +81,8 @@ export function Obra3D({ goto }) {
   const aoLerProject = (c) => avisar(`Cronograma lido${c.projeto.fonte === 'pdf' ? ' do PDF' : c.projeto.fonte === 'csv' ? ' do CSV' : ''}: ${c.projeto.tarefas.length} tarefas${data?.modelo ? ' · abrindo o 4D/5D' : ''}`)
   const carga = {
     lendo,
+    // versão leve do 3D para o celular (22/12): gravada em silêncio; só avisa quando deu certo
+    versaoLeve: async (id, bytes) => { const r = await salvarVersaoLeve(id, bytes); if (r.data === true) avisar('✓ Versão leve do 3D guardada: o celular já consegue abrir o modelo') },
     escolherIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name)), aoLerIfc)),
     exemploIfc: () => ler(carregarIfcExemplo(), aoLerIfc),
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
@@ -535,7 +537,13 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         aoDuplo: (id, info) => aoDuplo.current?.(id, info),
         aoMenu: (id, info, onde) => aoMenu.current?.(id, info, onde),
       }))
-      .then((v) => { if (!vivo) return v.destruir(); vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto') })
+      .then((v) => {
+        if (!vivo) return v.destruir()
+        vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto')
+        // IFC aberto sem a versão leve: o computador a prepara e guarda, para o celular abrir o 3D sem ler o IFC
+        const faltam = (data.texto ?? []).filter((a) => !a.leve)
+        if (faltam.length) setTimeout(() => { for (const a of faltam) { const b = vivo && vizBase.current === v ? v.versaoLeve(a.prefixo) : null; if (b) carga.versaoLeve(a.id, b) } }, 1500)
+      })
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; vizBase.current?.destruir(); vizBase.current = null; viz.current = null }
   }, [])

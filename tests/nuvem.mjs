@@ -107,6 +107,14 @@ servidor.falhar = true
 const r5 = await dados.importarIfc(ifc, 'outro.ifc', { acrescentar: true })
 servidor.falhar = false
 conferir('IFC que não salvou: avisa, apaga o arquivo e a obra continua com um', [Boolean(r5.erro), servidor.arquivos.size, (await dados.obterArquivoIfc()).data.length], [true, 1, 1])
+// Versão leve do 3D (22/12): o computador grava ao lado do IFC e o celular recebe ao abrir a obra
+const leveBytes = new Uint8Array([73, 78, 70, 76, 69, 86, 69, 49, 1, 2, 3])
+const idIfc = (await dados.obterArquivoIfc()).data[0].id
+const rl = await dados.salvarVersaoLeve(idIfc, leveBytes)
+conferir('versão leve: guardada ao lado do IFC, na pasta da obra', [rl.erro, rl.data, [...servidor.arquivos.keys()].some((c) => c.startsWith('o1/m1-') && c.endsWith('.leve.gz'))], [null, true, true])
+conferir('versão leve: gravar de novo não sobe outra vez', (await dados.salvarVersaoLeve(idIfc, leveBytes)).data, false)
+await dados.carregarDadosDaObra()
+conferir('versão leve: volta ao abrir a obra', Array.from((await dados.obterArquivoIfc()).data[0].leve ?? []), Array.from(leveBytes))
 await dados.carregarDadosDaObra()
 conferir('IFC volta ao abrir a obra', (await dados.obterModeloIfc()).data.elementos.length > 0, true)
 
@@ -179,6 +187,7 @@ dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
 await dados.carregarDadosDaObra()
 const visita = await dados.obterAcompanhamento()
 conferir('quem acompanha recebe o modelo e o plano do servidor', [visita.erro, visita.data.modelo?.elementos.length > 0, visita.data.concretagens.length > 0], [null, true, true])
+conferir('quem acompanha recebe a versão leve do 3D e não a grava', [visita.data.texto[0].leve?.length, (await dados.salvarVersaoLeve(visita.data.texto[0].id, leveBytes)).erro !== null], [leveBytes.length, true])
 // as marcas da obra (início e término das peças) chegam desde 22/12, para a Interação 4D; os funcionários não
 conferir('quem acompanha baixa as marcas da obra e não os funcionários', [visita.data.execucaoObra.length > 0, (await dados.listarFuncionarios()).data?.some((x) => x.nome === 'Fulano de Teste') ?? false], [true, false])
 servidor.outroAparelho('o1|precos', () => {})
@@ -200,7 +209,7 @@ await dados.carregarDadosDaObra()
 // Começar a obra do zero: o 4D-5D sai do servidor (e o IFC da pasta); diário e funcionários ficam.
 const rz = await dados.zerarObra4D()
 const chavesFicam = [...servidor.linhas.keys()].filter((k) => k.startsWith('o1|')).sort()
-conferir('zerar: IFC, cronograma, marcas, concreto, preços e canteiro saem; diário e funcionários ficam', [rz.erro, chavesFicam, [...servidor.arquivos.keys()].filter((c) => c.includes('.ifc')).length], [null, ['o1|diarios', 'o1|funcionarios'], 0])
+conferir('zerar: IFC, cronograma, marcas, concreto, preços e canteiro saem; diário e funcionários ficam', [rz.erro, chavesFicam, [...servidor.arquivos.keys()].filter((c) => c.includes('.ifc') || c.includes('.leve')).length], [null, ['o1|diarios', 'o1|funcionarios'], 0])
 await dados.carregarDadosDaObra()
 conferir('zerar: ao abrir de novo, a obra está vazia no 4D-5D', [(await dados.obterArquivoIfc()).data, (await dados.listarExecucaoObra()).data.length, (await dados.listarDiarios()).data.length > 0], [null, 0, true])
 

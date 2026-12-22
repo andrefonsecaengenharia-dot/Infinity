@@ -4,7 +4,7 @@ import {
   mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, salvarACaminho, apagarACaminho, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
-  salvarVersaoLeve, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
+  salvarVersaoLeve, obterCarometro, salvarAlocacao, tirarAlocacao, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
 import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
@@ -26,6 +26,8 @@ import { MedicaoDaPeca, MedicaoDeVarias, RelatorioDaMedicao } from '../component
 import { GrupoDeIntegracao, HistoricoDoGrupo } from '../components/grupoIntegracao.jsx'
 import { grupoAberto, trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
+import { AbaCarometro } from '../components/carometro.jsx'
+import { alfinetes, alocacoesValidas, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
@@ -54,7 +56,7 @@ export function Obra3D({ goto }) {
   const avisar = useAviso()
   const { carregando, erro, data, recarregar } = useCarregar(() => buscarVarios({
     modelo: obterModeloIfc, texto: obterArquivoIfc, precos: obterPrecos, pavimentos: listarPavimentos, frentes: listarFrentes, cronograma: obterProject, orcamentoModelo: obterOrcamentoModelo,
-    pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes, execucaoObra: listarExecucaoObra, concretagens: listarConcretagens, canteiro: obterCanteiro,
+    pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes, execucaoObra: listarExecucaoObra, concretagens: listarConcretagens, canteiro: obterCanteiro, carometro: obterCarometro,
   }))
   const [lendo, setLendo] = useState(false)
   const [versao, setVersao] = useState(0) // modelo novo remonta o 3D do zero
@@ -130,6 +132,8 @@ export function Obra3D({ goto }) {
     dividir: async (guid, pcts) => { const r = await dividirPeca(guid, pcts); if (r.erro) avisar(r.erro); else { avisar(pcts ? `✓ Peça dividida em ${pcts.length} partes` : 'A peça voltou a ser inteira'); recarregar() } return r },
     salvarParametro: async (guid, p) => { const r = await salvarParametroPeca(guid, p); if (r.erro) avisar(r.erro); else { avisar(p.valor == null ? 'Parâmetro voltou ao do IFC' : 'Parâmetro salvo'); recarregar() } return r },
     mdoSalva: (msg) => { avisar(msg); recarregar() },
+    alocar: async (campos) => { const r = await salvarAlocacao(campos); if (r.erro) { avisar(r.erro); return false } avisar(`✓ ${campos.funcionarioIds.length === 1 ? 'Funcionário alocado' : `${campos.funcionarioIds.length} funcionários alocados`} no 3D`); recarregar(); return true },
+    tirarDoLugar: async (ids, nome) => { const r = await tirarAlocacao(ids); avisar(r.erro ?? `${nome} saiu do carômetro`); if (!r.erro) recarregar() },
     // Enquanto se digita, não relê a tela (o formulário está aberto); quem chama relê ao fechar.
     aCaminho: (concId, k) => salvarACaminho(concId, k),
     reler: () => recarregar(),
@@ -243,7 +247,7 @@ async function lerCronogramaPdf(arquivo) {
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
 // Ordem pedida pelo dono (08/12): Integração, IFC, Execução %, Cronograma, Plano de concretagem, Acompanhamento e o resto.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', carometro: 'Carômetro', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -275,6 +279,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [acrescentar, setAcrescentar] = useState(null) // concretagem que recebe elementos de última hora no Acompanhamento (pedido do dono, 22/12)
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
+  const [pontoCaro, setPontoCaro] = useState(null) // carômetro: o ponto marcado no 3D, antes de alocar
+  const [pegandoPonto, setPegandoPonto] = useState(false) // carômetro: esperando o toque no 3D
   const [livre, setLivre] = useState(false) // arrastar no 3D contorna as peças à mão (pedido do dono, 10/12)
   const letra = useRef('') // primeira letra de um atalho (ZF, HH…)
   const comando3d = useRef(null)
@@ -755,9 +761,25 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   // Integração: tocar numa peça integrada acende as outras da mesma etapa (pedido do dono, 14/12).
   const juntas = useMemo(() => new Set(aba === 'integracao' && projeto && sel && !modoSel ? companheirasDaPeca(ligacoes, sel.id) : []), [aba, projeto, sel, modoSel, ligacoes])
   const pecasDaFixa = new Set(ligacoes.find((l) => l.uid === tarefaFixa)?.pecas ?? [])
+  // Carômetro (22/12): quem está onde; a região acende na cor da pessoa e o alfinete fica no ponto (ou em cima da região).
+  const caro = useMemo(() => {
+    const validas = alocacoesValidas(data.carometro?.alocacoes, data.funcionarios ?? [])
+    return { validas, pecas: pecasDoCarometro(validas), resumo: resumoDoCarometro(validas, data.funcionarios ?? [], (g) => nomePav[porGuidEl[g]?.pavimentoId] ?? null) }
+  }, [data])
+  const guidsCaro = modoSel ? [...selecionados].map((id) => porId[id]?.guid).filter(Boolean) : porId[sel?.id]?.guid ? [porId[sel.id].guid] : []
+  useEffect(() => {
+    const v = vizBase.current
+    if (!v) return
+    if (aba !== 'carometro') { v.alfinetes([]); return }
+    const centro = (g) => (porGuidEl[g] ? v.centroDe(String(porGuidEl[g].id).split('~')[0]) : null) // parte de peça: o desenho é da peça inteira
+    const lista = alfinetes(caro.validas, centro)
+    if (pontoCaro) lista.push({ id: 'novo', ...pontoCaro, cor: '#FFFFFF', texto: '+', nome: 'aqui' })
+    v.alfinetes(lista)
+  }, [estado, aba, caro, pontoCaro])
   const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
-    const estiloBase = (id) => (itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
+    const estiloBase = (id) => (aba === 'carometro' ? (caro.pecas[porId[id]?.guid] ? { cor: caro.pecas[porId[id].guid].cor, opacidade: 1 } : { cor: '#55625B', opacidade: 0.25 })
+      : itemFixo ? (guidsDoFixo.has(porId[id]?.guid) ? { cor: COR_DESTAQUE, opacidade: 1 } : { cor: '#55625B', opacidade: 0.35 })
       // Integração (pedido do dono, 13/12): integrada ao cronograma sempre em laranja, não integrada em vermelho;
       // ligando a uma tarefa, as dela em branco (as escolhidas) e as de outra tarefa em laranja.
       : tarefaFixa ? (pecasDaFixa.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : ligadas.has(id) ? COR_INTEGRADA : etapaVista && !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
@@ -803,7 +825,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas])
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas, caro])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(sim.ids)
@@ -831,13 +853,14 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   }, [estado, aba, tSim, data, sim, marcando])
   // Marcar o portão ou o lugar de um material: o próximo toque no chão grava o ponto.
   useEffect(() => {
+    if (pegandoPonto) return viz.current?.escolherNoChao((p) => { setPegandoPonto(false); setPontoCaro(p) }, { noModelo: true })
     viz.current?.escolherNoChao(marcando ? (p) => {
       setMarcando(null)
       const c = data.canteiro ?? { portao: null, materiais: [] }
       const novo = marcando === 'portao' ? { ...c, portao: p } : { ...c, materiais: c.materiais.map((m) => (m.id === marcando ? { ...m, posicao: p } : m)) }
       carga.salvarCanteiro(novo, marcando === 'portao' ? 'Portão marcado no canteiro' : 'Lugar do material marcado')
     } : null)
-  }, [estado, marcando, data])
+  }, [estado, marcando, data, pegandoPonto])
   function entrarNaSelecao(ids = []) {
     setTarefaFixa(null); setItemFixo(null); setSel(null)
     setSelecionados(new Set(ids))
@@ -1110,6 +1133,14 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           </>
         )}
         {aba === 'pessoal' && <AbaPessoal funcionarios={data.funcionarios ?? []} aoSalvar={carga.mdoSalva} />}
+        {aba === 'carometro' && (
+          <AbaCarometro funcionarios={data.funcionarios ?? []} validas={caro.validas} resumo={caro.resumo} guidsSel={guidsCaro}
+            ponto={pontoCaro} pegandoPonto={pegandoPonto} pegarPonto={() => setPegandoPonto(true)} tirarPonto={() => { setPegandoPonto(false); setPontoCaro(null) }}
+            selecionarNo3D={() => entrarNaSelecao([...selecionados])} limparSelecao={() => { setSelecionados(new Set()); setSel(null) }}
+            andarDe={(g) => nomePav[porGuidEl[g]?.pavimentoId] ?? null} irPessoal={() => setAba('pessoal')}
+            alocar={async (campos) => { const ok = await carga.alocar(campos); if (ok) { setPontoCaro(null); setSelecionados(new Set()); setModoSel(false); setSel(null) } return ok }}
+            tirar={carga.tirarDoLugar} />
+        )}
         {aba === 'medicao' && (
           <>
             {modoSel && <MedicaoDeVarias elementos={[...selecionados].map((id) => porId[id]).filter(Boolean)} funcionarios={data.funcionarios ?? []}

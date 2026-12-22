@@ -557,7 +557,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     }
     mirar(e)
     if (aoTocarChao) {
-      const ponto = raio.ray.intersectPlane(planoChao, new THREE.Vector3())
+      // no modelo (carômetro): o ponto da peça tocada; senão, ou no canteiro, o chão
+      const acerto = tocarNoModelo ? comFacesDasGrades(() => raio.intersectObjects([solido], false))[0] : null
+      const ponto = acerto?.point ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
       if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z })
       return
     }
@@ -793,8 +795,73 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     desenhar()
   }
   // Com uma função, o próximo toque no 3D vira um ponto no chão (em vez de escolher peça).
-  function escolherNoChao(fn) { aoTocarChao = fn }
-  const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z } }
+  let tocarNoModelo = false
+  // fn(ponto) no próximo toque; noModelo: o ponto em cima da peça tocada (não no chão)
+  function escolherNoChao(fn, { noModelo = false } = {}) { aoTocarChao = fn; tocarNoModelo = noModelo }
+
+  // Alfinetes do carômetro (22/12): foto ou iniciais num círculo da cor da pessoa, com o nome embaixo; sempre à vista
+  // (por cima das peças) e do mesmo tamanho na tela. lista: [{ id, x, y, z, cor, texto, nome, foto }].
+  const grupoAlfinetes = new THREE.Group()
+  grupoAlfinetes.renderOrder = 10
+  cena.add(grupoAlfinetes)
+  const alfinetesVistos = new Map() // id → { chave, sprite }
+  const ALFINETE = 0.085 // altura do alfinete em fração da tela (não muda com o zoom)
+  function desenharAlfinete(a, aoCarregar) {
+    const tela = document.createElement('canvas')
+    tela.width = 128; tela.height = 168
+    const c = tela.getContext('2d')
+    const circulo = () => { c.beginPath(); c.arc(64, 60, 54, 0, Math.PI * 2) }
+    const fundo = () => {
+      c.clearRect(0, 0, 128, 168)
+      c.beginPath(); c.moveTo(48, 108); c.lineTo(64, 132); c.lineTo(80, 108); c.fillStyle = a.cor; c.fill() // a ponta aponta o lugar
+      circulo(); c.fillStyle = a.cor; c.fill()
+      c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'
+      c.lineWidth = 5; c.strokeStyle = '#08120C'; c.strokeText(a.nome, 64, 152); c.fillStyle = '#FFFFFF'; c.fillText(a.nome, 64, 152)
+    }
+    fundo()
+    c.font = 'bold 44px system-ui, sans-serif'; c.fillStyle = '#08120C'; c.fillText(a.texto, 64, 62)
+    const textura = new THREE.CanvasTexture(tela)
+    textura.colorSpace = THREE.SRGBColorSpace
+    if (a.foto) { // a foto entra quando carregar; sem foto (ou se não carregar), ficam as iniciais
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        if (destruido) return
+        fundo(); c.save(); c.beginPath(); c.arc(64, 60, 48, 0, Math.PI * 2); c.clip()
+        const lado = Math.min(img.width, img.height)
+        c.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 16, 12, 96, 96)
+        c.restore(); textura.needsUpdate = true; aoCarregar()
+      }
+      img.src = a.foto
+    }
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, depthTest: false, transparent: true, sizeAttenuation: false }))
+    sprite.scale.set(ALFINETE, ALFINETE * 168 / 128, 1)
+    sprite.renderOrder = 10
+    return sprite
+  }
+  function alfinetes(lista) {
+    const vistos = new Set()
+    for (const a of lista) {
+      vistos.add(a.id)
+      const chave = `${a.cor}|${a.texto}|${a.nome}|${a.foto ?? ''}`
+      let atual = alfinetesVistos.get(a.id)
+      if (!atual || atual.chave !== chave) {
+        if (atual) { grupoAlfinetes.remove(atual.sprite); atual.sprite.material.map.dispose(); atual.sprite.material.dispose() }
+        atual = { chave, sprite: desenharAlfinete(a, desenhar) }
+        alfinetesVistos.set(a.id, atual)
+        grupoAlfinetes.add(atual.sprite)
+      }
+      atual.sprite.position.set(a.x, a.y, a.z)
+    }
+    // A ponta do alfinete (36 px acima da borda de baixo) fica no ponto; quem está no mesmo ponto fica lado a lado na
+    // tela (desloca o desenho, não a posição), em qualquer zoom.
+    const noPonto = new Map()
+    for (const a of lista) { const k = `${Math.round(a.x * 10)}|${Math.round(a.y * 10)}|${Math.round(a.z * 10)}`; noPonto.set(k, [...(noPonto.get(k) ?? []), a.id]) }
+    for (const ids of noPonto.values()) ids.forEach((id, i) => alfinetesVistos.get(id).sprite.center.set(0.5 - (i - (ids.length - 1) / 2), 36 / 168))
+    for (const [id, o] of alfinetesVistos) if (!vistos.has(id)) { grupoAlfinetes.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose(); alfinetesVistos.delete(id) }
+    desenhar()
+  }
+  const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z, topo: c.max.y } }
 
   const grupoCanteiro = new THREE.Group()
   cena.add(grupoCanteiro)
@@ -951,6 +1018,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   return {
     versaoLeve,
+    alfinetes,
     fotoDoConjunto,
     selecionar,
     definirVisiveis,

@@ -8,6 +8,7 @@ import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc, VERSAO_LEITOR } from './ifc.js'
 import { ehMalhaLeve } from './malhaLeve.js'
+import { alocar, tirarDoLugar, validarAlocacao } from './carometro.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { NOME_ACAO, planejarMudanca, textoDoResumo } from './grupoIntegracao.js'
@@ -310,7 +311,7 @@ export async function removerIfc(id) {
 // execução, medições da MDO, concreto, orçamento pelo modelo, preços, parâmetros das peças e o canteiro.
 // Diário, pendências, FVS, plantas e funcionários ficam. Um assunto por vez; o que falhar volta ao do
 // servidor e o erro é devolvido (os que já foram ficam apagados: é só apertar de novo).
-const ASSUNTOS_DO_4D = ['cronograma', 'execucao_obra', 'execucoes_mdo', 'concretagens', 'orcamento_modelo', 'precos', 'pecas_app', 'canteiro']
+const ASSUNTOS_DO_4D = ['cronograma', 'execucao_obra', 'execucoes_mdo', 'concretagens', 'orcamento_modelo', 'precos', 'pecas_app', 'canteiro', 'carometro']
 export async function zerarObra4D() {
   const erro = exigirValores()
   if (erro) return falha(erro)
@@ -1035,13 +1036,16 @@ export function listarFuncionarios() {
 // Cadastra (sem id) ou edita (com id) um funcionário da obra. ativo: false tira das listas sem
 // apagar (os registros antigos continuam com o nome dele).
 // precoM3 (opcional): quanto ele recebe por m³; vazio = sem preço (fora da conta do pagamento).
-export function salvarFuncionario({ id, nome, funcao, empresa, precoM3 = null, ativo = true }) {
+export function salvarFuncionario({ id, nome, funcao, empresa, precoM3 = null, ativo = true, foto }) {
   const erro = exigirMdo()
   if (erro) return falha(erro)
   const invalido = validarFuncionario({ nome, funcao, precoM3 })
   if (invalido) return falha(invalido)
   const preco = String(precoM3 ?? '').trim() === '' ? null : typeof precoM3 === 'number' ? precoM3 : lerPreco(precoM3)
-  const campos = { nome: nome.trim(), funcao: funcao.trim(), empresa: String(empresa ?? '').trim(), precoM3: preco, ativo: Boolean(ativo) }
+  // foto do carômetro (22/12): a que vem de lerFotosLocais (sobe com a gravação), a que já estava, ou null para tirar
+  // aceita foto nova (data:/blob:) ou o link de uma foto que veio do servidor (caminhoDaFoto o leva de volta ao caminho); nada de endereço de fora
+  if (foto !== undefined && foto !== null && (typeof foto !== 'string' || !(/^(data:image\/|blob:)/.test(foto) || caminhoDaFoto.has(foto)))) return falha('Foto inválida.')
+  const campos = { nome: nome.trim(), funcao: funcao.trim(), empresa: String(empresa ?? '').trim(), precoM3: preco, ativo: Boolean(ativo), ...(foto !== undefined && { foto }) }
   const daObraAtual = daObra(banco.funcionarios)
   const repetido = daObraAtual.find((x) => x.id !== id && x.ativo && x.nome.toLowerCase() === campos.nome.toLowerCase())
   if (repetido) return falha(`${repetido.nome} já está cadastrado nesta obra.`)
@@ -1708,6 +1712,35 @@ export function salvarCanteiro({ portao = null, materiais = [] }) {
   return salvo('canteiro', copia(canteiros[obraAtualId]))
 }
 
+// ── Carômetro (pedido do dono, 22/12): onde cada funcionário está trabalhando, no 3D ──
+// Regras em carometro.js. Só quem aloca a mão de obra (engenheiro); quem só acompanha não vê (foto e nome de gente).
+const carometros = {}
+export function obterCarometro() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  return ok(copia(carometros[obraAtualId] ?? { alocacoes: [] }))
+}
+export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, atividade = '' }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  const invalido = validarAlocacao({ funcionarioIds, guids, ponto: p }, daObra(banco.funcionarios))
+  if (invalido) return falha(invalido)
+  const doModelo = new Set(modeloComPartes()?.elementos.map((e) => e.guid).filter(Boolean) ?? [])
+  if (guids.some((g) => !doModelo.has(g))) return falha('Alguma peça escolhida não está no modelo da obra.')
+  const atual = carometros[obraAtualId]?.alocacoes ?? []
+  carometros[obraAtualId] = { alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) }
+  return salvo('carometro', copia(carometros[obraAtualId]))
+}
+export function tirarAlocacao(funcionarioIds) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  carometros[obraAtualId] = { alocacoes: tirarDoLugar(carometros[obraAtualId]?.alocacoes, funcionarioIds) }
+  return salvo('carometro', copia(carometros[obraAtualId]))
+}
+
 // ── Orçamento construído pelo modelo ──
 // Itens (serviço, unidade, preço) ligados às peças (GlobalId). Só o engenheiro (tem valores).
 // No mock fica na memória, por obra, até recarregar a página.
@@ -2057,7 +2090,7 @@ const deListas = (nomes) => ({
 const GUARDAS = {
   precos: porObra(precos), cronograma: porObra(cronogramas), execucao_obra: porObra(execucaoObra), concretagens: porObra(concretagens),
   execucoes_mdo: porObra(execucoes), orcamento_modelo: porObra(orcamentosModelo), pecas_app: porObra(pecasDoApp),
-  canteiro: porObra(canteiros), funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
+  canteiro: porObra(canteiros), carometro: porObra(carometros), funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
 // Quem só acompanha baixa só estes assuntos: preço, orçamento e mão de obra nem chegam ao aparelho (a RLS repete isso).

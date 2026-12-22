@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
+import { lerFotosLocais } from './index.jsx'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
 import { FUNCOES, htmlMedicaoDaPeca, htmlRelatorioMedicao, linhasDoRelatorio, medicaoDeVarias, pagamentoPorFuncionario, totaisDoRelatorio, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, servicosDasPecas, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
@@ -153,16 +154,17 @@ export function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null 
   const [funcao, setFuncao] = useState(funcionario?.funcao ?? FUNCOES[0])
   const [empresa, setEmpresa] = useState(funcionario?.empresa ?? '')
   const [precoM3, setPrecoM3] = useState(paraCampo(funcionario?.precoM3 ?? null))
+  const [foto, setFoto] = useState(funcionario?.foto ?? null) // a do carômetro (22/12)
   const [erro, setErro] = useState(null)
   const [salvando, setSalvando] = useState(false)
   if (!aberto) return <button className="link" style={{ margin: '4px 0 8px' }} onClick={() => setAberto(true)}>+ Cadastrar funcionário</button>
   async function salvar() {
     if (salvando) return
     setSalvando(true)
-    const r = await salvarFuncionario({ id: funcionario?.id, nome, funcao, empresa, precoM3 })
+    const r = await salvarFuncionario({ id: funcionario?.id, nome, funcao, empresa, precoM3, foto })
     setSalvando(false)
     if (r.erro) return setErro(r.erro)
-    setNome(''); setEmpresa(''); setPrecoM3(''); setErro(null); setAberto(false)
+    setNome(''); setEmpresa(''); setPrecoM3(''); setFoto(null); setErro(null); setAberto(false)
     aoFechar?.()
     aoSalvar(funcionario ? `${nome.trim()} atualizado` : `${nome.trim()} cadastrado na obra`)
   }
@@ -174,6 +176,11 @@ export function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null 
       <label className="gv-campo">Função<select value={funcao} onChange={(e) => setFuncao(e.target.value)}>{funcoes.map((x) => <option key={x}>{x}</option>)}</select></label>
       <label className="gv-campo">Valor pago por m³ (R$)<input type="text" inputMode="decimal" value={precoM3} onChange={(e) => setPrecoM3(e.target.value)} placeholder="0,00" /></label>
       <label className="gv-campo">Empresa (opcional)<input value={empresa} onChange={(e) => setEmpresa(e.target.value)} /></label>
+      <div className="caro-foto-campo">
+        {foto ? <img src={foto} alt={`Foto de ${nome || 'funcionário'}`} /> : <span className="caro-sem-foto">sem foto</span>}
+        <label className="btn leve arquivo">{foto ? 'Trocar a foto' : 'Foto (carômetro)'}<input type="file" accept="image/*" capture="user" onChange={(e) => lerFotosLocais(e).then((f) => { if (f[0]) setFoto(f[0].url) })} /></label>
+        {foto && <button className="link" onClick={() => setFoto(null)}>Tirar a foto</button>}
+      </div>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}
       <button className="btn largo" onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : funcionario ? 'Salvar' : 'Cadastrar'}</button>
       <button className="link" onClick={() => { setAberto(false); aoFechar?.() }}>Cancelar</button>

@@ -194,6 +194,16 @@ conferir('canteiro no servidor (portão só x e z, material com id)', [r9.erro, 
 await dados.carregarDadosDaObra()
 conferir('canteiro volta ao abrir a obra', (await dados.obterCanteiro()).data.materiais[0].nome, 'Aço')
 
+// Carômetro (22/12): quem está onde fica no servidor e volta ao abrir a obra; peça fora do modelo é recusada.
+const fulano = (await dados.listarFuncionarios()).data.find((x) => x.nome === 'Fulano de Teste')
+conferir('foto do funcionário de endereço de fora é recusada', (await dados.salvarFuncionario({ ...fulano, foto: 'https://exemplo.invalid/x.jpg' })).erro, 'Foto inválida.')
+const GM = (await dados.obterModeloIfc()).data.elementos.find((e) => e.guid).guid // uma peça do modelo
+conferir('carômetro: peça que não está no modelo é recusada', (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: ['naoexiste'] })).erro, 'Alguma peça escolhida não está no modelo da obra.')
+const rc = await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM], ponto: { x: 1, y: 2, z: 3 }, atividade: 'Armação' })
+conferir('carômetro no servidor', [rc.erro, servidor.linhas.get('o1|carometro')?.dados.alocacoes.map((a) => [a.funcionarioId, a.guids, a.ponto, a.atividade])], [null, [[fulano.id, [GM], { x: 1, y: 2, z: 3 }, 'Armação']]])
+await dados.carregarDadosDaObra()
+conferir('carômetro volta ao abrir a obra', (await dados.obterCarometro()).data.alocacoes[0]?.funcionarioId, fulano.id)
+
 // Quem só acompanha: preço, mão de obra e marcas nem chegam ao aparelho; e só é avisado do que lhe interessa.
 const engenheiro = (await dados.entrarComoDemo('engenheiro')).data
 dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
@@ -203,6 +213,7 @@ conferir('quem acompanha recebe o modelo e o plano do servidor', [visita.erro, v
 conferir('quem acompanha recebe a versão leve do 3D e não a grava', [visita.data.texto[0].leve?.length, (await dados.salvarVersaoLeve(visita.data.texto[0].id, leveBytes)).erro !== null], [leveBytes.length, true])
 // as marcas da obra (início e término das peças) chegam desde 22/12, para a Interação 4D; os funcionários não
 conferir('quem acompanha baixa as marcas da obra e não os funcionários', [visita.data.execucaoObra.length > 0, (await dados.listarFuncionarios()).data?.some((x) => x.nome === 'Fulano de Teste') ?? false], [true, false])
+conferir('quem acompanha não vê o carômetro (nomes e fotos)', [(await dados.obterCarometro()).erro !== null, (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM] })).erro !== null], [true, true])
 servidor.outroAparelho('o1|precos', () => {})
 conferir('mudança fora do plano não avisa quem acompanha', await dados.temNovidadeNoServidor(), false)
 servidor.outroAparelho('o1|concretagens', () => {})

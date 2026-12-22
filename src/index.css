@@ -964,3 +964,24 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .acomp-data4d.grande { font-size: 22px; color: var(--escuro); }
 .acomp-regua { width: 100%; margin: 10px 0; accent-color: var(--destaque); }
 .acomp-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Carômetro (22/12): quem está onde na obra */
+.caro-resumo { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.caro-resumo li { display: flex; flex-direction: column; min-width: 96px; padding: 8px 12px; border: 1px solid var(--linha); border-radius: 8px; }
+.caro-resumo b { font-size: 22px; color: var(--destaque); font-variant-numeric: tabular-nums; }
+.caro-resumo span { font-size: 13px; color: var(--tinta-2); }
+.caro-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.caro-lista li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--linha); border-radius: 8px; }
+.caro-lista li.marcado { border-color: var(--destaque); }
+.caro-lista label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-height: 44px; cursor: pointer; }
+.caro-rosto { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #08120C; }
+.caro-nome { display: flex; flex-direction: column; min-width: 0; }
+.caro-nome small { color: var(--tinta-2); }
+.caro-onde { color: var(--destaque) !important; }
+.caro-sem { font-style: italic; }
+.caro-alocar { margin-top: 12px; border: 1px solid var(--destaque); border-radius: 8px; padding: 10px 12px; }
+.caro-alocar p { margin: 6px 0 2px; }
+.caro-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.caro-foto-campo { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.caro-foto-campo img, .caro-sem-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--linha); }
+.caro-sem-foto { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--tinta-2); }
+.caro-alocar .gv-campo input { width: 100%; }

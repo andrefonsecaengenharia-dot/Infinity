@@ -125,6 +125,11 @@ export function escolherQuantidade(itens, medida) {
 const PREFIXO = { KILO: 1e3, HECTO: 1e2, DECA: 1e1, DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6 }
 const EXPOENTE = { METRE: 1, SQUARE_METRE: 2, CUBIC_METRE: 3 }
 
+// Versão do que o lerIfc devolve. O computador guarda o modelo já lido ao lado do IFC (22/12, para o celular abrir
+// rápido); quem mudar o formato da saída do lerIfc sobe este número, e o modelo guardado antigo deixa de valer (o
+// aparelho volta a ler o IFC e o computador grava de novo).
+export const VERSAO_LEITOR = 1
+
 export function lerIfc(conteudo) {
   if (!/ISO-10303-21/.test(conteudo.slice(0, 200))) throw new Error('Este arquivo não parece um IFC (o texto não começa com ISO-10303-21).')
   const inicio = conteudo.indexOf('DATA;')

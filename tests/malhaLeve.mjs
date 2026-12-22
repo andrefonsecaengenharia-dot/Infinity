@@ -1,5 +1,5 @@
 // Versão leve do 3D: o que o computador grava o celular lê igual (com a posição a menos de 1 mm).
-import { codificarMalha, decodificarMalha } from '../src/lib/malhaLeve.js'
+import { codificarMalha, decodificarMalha, ehMalhaLeve } from '../src/lib/malhaLeve.js'
 
 let ok = 0, tot = 0
 function conferir(nome, veio, esperado) {
@@ -32,5 +32,6 @@ const torto = new Uint8Array(bytes.length + 1); torto.set(bytes, 1)
 conferir('lê também fora do alinhamento', decodificarMalha(torto.subarray(1)).pecas[0].nome, 'Laje L1 ção')
 conferir('leve é menor que as formas cruas', bytes.length < (laje.pos.length + grande.pos.length) * 8, true)
 
+conferir('confere o formato pelo começo', [ehMalhaLeve(bytes), ehMalhaLeve(new Uint8Array([1, 2, 3])), ehMalhaLeve(null)], [true, false, false])
 console.log(`${ok}/${tot} — versão leve do 3D`)
 process.exit(ok === tot ? 0 : 1)

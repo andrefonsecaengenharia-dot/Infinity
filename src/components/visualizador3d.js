@@ -354,7 +354,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     nav.enquadrar(caixaAVista(ids?.filter((id) => pecas.has(id))), direcao === 'atual' ? nav.estado : anguloDe(direcao ?? VISTA_3D), opcoes)
   }
   // Home: a vista que a pessoa guardou (fica neste aparelho, por modelo) ou a vista 3D inicial.
-  const chaveCasa = `infinity:home3d:${arquivos.map((a) => a.texto.length).join('-')}`
+  const chaveCasa = `infinity:home3d:${arquivos.map((a) => a.texto?.length ?? a.leve?.length ?? 0).join('-')}`
   function lerCasa() {
     try {
       const c = JSON.parse(localStorage.getItem(chaveCasa))

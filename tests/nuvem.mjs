@@ -108,13 +108,26 @@ const r5 = await dados.importarIfc(ifc, 'outro.ifc', { acrescentar: true })
 servidor.falhar = false
 conferir('IFC que não salvou: avisa, apaga o arquivo e a obra continua com um', [Boolean(r5.erro), servidor.arquivos.size, (await dados.obterArquivoIfc()).data.length], [true, 1, 1])
 // Versão leve do 3D (22/12): o computador grava ao lado do IFC e o celular recebe ao abrir a obra
-const leveBytes = new Uint8Array([73, 78, 70, 76, 69, 86, 69, 49, 1, 2, 3])
+const leveBytes = new Uint8Array([73, 78, 70, 76, 69, 86, 69, 49, 1, 2, 3, 4, 5])
 const idIfc = (await dados.obterArquivoIfc()).data[0].id
 const rl = await dados.salvarVersaoLeve(idIfc, leveBytes)
 conferir('versão leve: guardada ao lado do IFC, na pasta da obra', [rl.erro, rl.data, [...servidor.arquivos.keys()].some((c) => c.startsWith('o1/m1-') && c.endsWith('.leve.gz'))], [null, true, true])
 conferir('versão leve: gravar de novo não sobe outra vez', (await dados.salvarVersaoLeve(idIfc, leveBytes)).data, false)
 await dados.carregarDadosDaObra()
 conferir('versão leve: volta ao abrir a obra', Array.from((await dados.obterArquivoIfc()).data[0].leve ?? []), Array.from(leveBytes))
+// Abrir rápido: com a versão leve e o modelo já lido, o IFC nem é baixado
+const abertoRapido = (await dados.obterArquivoIfc()).data[0]
+const elementosAntes = (await dados.obterModeloIfc()).data.elementos.length
+conferir('modelo lido: guardado ao lado do IFC e a obra abre sem o IFC', [[...servidor.arquivos.keys()].some((c) => c.startsWith('o1/m1-') && c.endsWith('.modelo.gz')), abertoRapido.texto, abertoRapido.modeloGuardado, elementosAntes > 0], [true, null, true, true])
+// modelo guardado por um leitor antigo: não vale, o aparelho volta a ler o IFC
+const chaveModelo = [...servidor.arquivos.keys()].find((c) => c.endsWith('.modelo.gz'))
+const guardadoBom = servidor.arquivos.get(chaveModelo)
+servidor.arquivos.set(chaveModelo, await new Response(new Blob([JSON.stringify({ versao: 0, modelo: { elementos: [] } })]).stream().pipeThrough(new CompressionStream('gzip'))).blob())
+await dados.carregarDadosDaObra()
+const lidoDeNovo = (await dados.obterArquivoIfc()).data[0]
+conferir('modelo lido de versão antiga: lê o IFC de novo, com os mesmos elementos', [typeof lidoDeNovo.texto, lidoDeNovo.modeloGuardado, (await dados.obterModeloIfc()).data.elementos.length], ['string', false, elementosAntes])
+servidor.arquivos.set(chaveModelo, guardadoBom)
+await dados.carregarDadosDaObra()
 await dados.carregarDadosDaObra()
 conferir('IFC volta ao abrir a obra', (await dados.obterModeloIfc()).data.elementos.length > 0, true)
 
@@ -209,7 +222,7 @@ await dados.carregarDadosDaObra()
 // Começar a obra do zero: o 4D-5D sai do servidor (e o IFC da pasta); diário e funcionários ficam.
 const rz = await dados.zerarObra4D()
 const chavesFicam = [...servidor.linhas.keys()].filter((k) => k.startsWith('o1|')).sort()
-conferir('zerar: IFC, cronograma, marcas, concreto, preços e canteiro saem; diário e funcionários ficam', [rz.erro, chavesFicam, [...servidor.arquivos.keys()].filter((c) => c.includes('.ifc') || c.includes('.leve')).length], [null, ['o1|diarios', 'o1|funcionarios'], 0])
+conferir('zerar: IFC, cronograma, marcas, concreto, preços e canteiro saem; diário e funcionários ficam', [rz.erro, chavesFicam, [...servidor.arquivos.keys()].filter((c) => c.includes('.ifc') || c.includes('.leve') || c.includes('.modelo')).length], [null, ['o1|diarios', 'o1|funcionarios'], 0])
 await dados.carregarDadosDaObra()
 conferir('zerar: ao abrir de novo, a obra está vazia no 4D-5D', [(await dados.obterArquivoIfc()).data, (await dados.listarExecucaoObra()).data.length, (await dados.listarDiarios()).data.length > 0], [null, 0, true])
 

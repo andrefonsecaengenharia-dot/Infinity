@@ -6,7 +6,8 @@ import { criarMock } from './mockData.js'
 import { ouvir, sinalizar } from './aoVivo.js'
 import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
-import { lerIfc } from './ifc.js'
+import { lerIfc, VERSAO_LEITOR } from './ifc.js'
+import { ehMalhaLeve } from './malhaLeve.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
 import { NOME_ACAO, planejarMudanca, textoDoResumo } from './grupoIntegracao.js'
@@ -266,9 +267,13 @@ const comprimir = (texto) => new Response(new Blob([texto]).stream().pipeThrough
 const descomprimir = (blob) => new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
 // A versão leve do 3D (malhaLeve.js) mora ao lado do IFC, na mesma pasta da obra: as mesmas travas de quem lê e grava.
 const caminhoLeve = (caminho) => `${caminho.replace(/\.ifc(\.gz)?$/i, '')}.leve.gz`
+// O modelo já lido (lerIfc) também: com ele e a versão leve, o aparelho abre a obra sem baixar nem ler o IFC.
+const caminhoModelo = (caminho) => `${caminho.replace(/\.ifc(\.gz)?$/i, '')}.modelo.gz`
+const comprimirBytes = (dados) => new Response(new Blob([dados]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
+const descomprimirBytes = async (blob) => new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
 
 async function apagarArquivos(ifcs) {
-  const caminhos = ifcs.map((m) => m.caminho).filter(Boolean).flatMap((c) => [c, caminhoLeve(c)])
+  const caminhos = ifcs.map((m) => m.caminho).filter(Boolean).flatMap((c) => [c, caminhoLeve(c), caminhoModelo(c)])
   for (const c of caminhos) await apagarDoAparelho(c)
   if (caminhos.length) await servidor.storage.from('ifc').remove(caminhos)
 }
@@ -351,31 +356,38 @@ export function obterArquivoIfc() {
 }
 function textosDosIfcs() {
   const lista = ifcsDaObra[obraAtualId] ?? []
-  return lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto, leve: m.leve ?? null })) : null
+  return lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto, leve: m.leve ?? null, modeloGuardado: Boolean(m.modeloGuardado) })) : null
 }
 
 // O computador grava a versão leve do 3D de um IFC que ainda não tem (pedido do dono, 22/12: o celular não abria o 3D
-// de um IFC grande). Só quem edita o modelo; o arquivo é o mesmo desenho do IFC, então gravar de novo não muda nada.
+// de um IFC grande) e o modelo já lido (o celular demorava lendo o IFC). Só quem edita o modelo; os arquivos são o
+// mesmo IFC de outro jeito, então gravar de novo não muda nada. bytes: a versão leve, ou null quando ela já existe.
 export async function salvarVersaoLeve(id, bytes) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'editar_modelo') ? null : 'Só o engenheiro grava a versão leve do 3D.')
   if (erro) return falha(erro)
   const m = (ifcsDaObra[obraAtualId] ?? []).find((x) => x.id === id)
   if (!m) return falha('Esse IFC não está mais na obra.')
-  if (m.leve) return ok(false)
-  if (!(bytes instanceof Uint8Array) || !bytes.length) return falha('A versão leve veio vazia.')
+  const faltaLeve = !m.leve
+  if (!faltaLeve && m.modeloGuardado) return ok(false)
+  if (faltaLeve && (!(bytes instanceof Uint8Array) || !bytes.length)) return falha('A versão leve veio vazia.')
   if (nuvem() && m.caminho) {
+    const subir = async (caminho, dados, oQue) => {
+      const corpo = await comprimirBytes(dados)
+      if (corpo.size > LIMITE_ARQUIVO) throw new Error(`${oQue} passa de 50 MB, o limite do servidor.`)
+      const { error } = await servidor.storage.from('ifc').upload(caminho, corpo, { cacheControl: '31536000', contentType: 'application/gzip', upsert: true })
+      if (error) throw new Error(error.message)
+      await guardarNoAparelho(caminho, dados)
+    }
     try {
-      const corpo = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
-      if (corpo.size > LIMITE_ARQUIVO) return falha('A versão leve do 3D passa de 50 MB, o limite do servidor.')
-      const { error } = await servidor.storage.from('ifc').upload(caminhoLeve(m.caminho), corpo, { cacheControl: '31536000', contentType: 'application/gzip', upsert: true })
-      if (error) return falha(`Não deu para guardar a versão leve do 3D: ${error.message}`)
-      await guardarNoAparelho(caminhoLeve(m.caminho), bytes)
+      if (faltaLeve) await subir(caminhoLeve(m.caminho), bytes, 'A versão leve do 3D')
+      if (!m.modeloGuardado) await subir(caminhoModelo(m.caminho), JSON.stringify({ versao: VERSAO_LEITOR, modelo: m.modelo }), 'O modelo lido')
     } catch (e) {
       return falha(`Não deu para guardar a versão leve do 3D: ${e.message}`)
     }
   }
-  m.leve = bytes
+  if (faltaLeve) m.leve = bytes
+  m.modeloGuardado = true
   return ok(true)
 }
 
@@ -2242,17 +2254,32 @@ export function marcarAtualizadoDeFora() {
 
 // Ao abrir a obra: traz do servidor o que foi guardado (e os IFCs da pasta da obra). Só troca
 // a memória quando tudo chegou: com falha no meio, nada muda.
-// A versão leve do 3D, se o computador já gravou: do aparelho, senão do servidor. Sem ela (ou com falha), null: o 3D lê o IFC.
-async function baixarLeve(caminho) {
-  if (!caminho) return null
+// Um dos arquivos que o computador grava ao lado do IFC: do aparelho, senão do servidor (e guarda no aparelho).
+// Sem ele (ou com falha), null: o aparelho lê o IFC como antes.
+async function baixarAoLado(caminho, comoGuardar) {
   try {
-    const guardada = await lerDoAparelho(caminhoLeve(caminho))
-    if (guardada) return new Uint8Array(guardada)
-    const { data: arquivo, error } = await servidor.storage.from('ifc').download(caminhoLeve(caminho))
+    const guardado = await lerDoAparelho(caminho)
+    if (guardado != null) return guardado
+    const { data: arquivo, error } = await servidor.storage.from('ifc').download(caminho)
     if (error || !arquivo) return null
-    const bytes = new Uint8Array(await new Response(arquivo.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
-    await guardarNoAparelho(caminhoLeve(caminho), bytes)
-    return bytes
+    const valor = comoGuardar(await descomprimirBytes(arquivo))
+    await guardarNoAparelho(caminho, valor)
+    return valor
+  } catch {
+    return null
+  }
+}
+const baixarLeve = async (caminho) => {
+  const b = caminho ? await baixarAoLado(caminhoLeve(caminho), (bytes) => bytes) : null
+  const bytes = b ? new Uint8Array(b) : null
+  return ehMalhaLeve(bytes) ? bytes : null // arquivo estragado: o aparelho lê o IFC
+}
+// O modelo lido por uma versão antiga do leitor não vale: o aparelho lê o IFC e o computador grava de novo.
+async function baixarModeloLido(caminho) {
+  const texto = await baixarAoLado(caminhoModelo(caminho), (bytes) => new TextDecoder().decode(bytes))
+  try {
+    const g = typeof texto === 'string' ? JSON.parse(texto) : null
+    return g?.versao === VERSAO_LEITOR && g.modelo?.elementos ? g.modelo : null
   } catch {
     return null
   }
@@ -2270,6 +2297,10 @@ export async function carregarDadosDaObra() {
     await abrirFotos(data)
     const lista = []
     for (const m of linhas.ifcs?.dados ?? []) {
+      // Abrir rápido (22/12): com a versão leve do 3D e o modelo já lido, o IFC nem é baixado nem lido.
+      const leve = await baixarLeve(m.caminho)
+      const lido = leve && await baixarModeloLido(m.caminho)
+      if (lido) { lista.push({ ...m, texto: null, modelo: lido, leve, modeloGuardado: true }); continue }
       let texto = await lerDoAparelho(m.caminho)
       if (texto == null) {
         const { data: arquivo, error: e } = await servidor.storage.from('ifc').download(m.caminho)
@@ -2277,7 +2308,7 @@ export async function carregarDadosDaObra() {
         texto = m.caminho.endsWith('.gz') ? await descomprimir(arquivo) : await arquivo.text() // os antigos subiram sem compressão
         await guardarNoAparelho(m.caminho, texto)
       }
-      lista.push({ ...m, texto, modelo: lerIfc(texto), leve: await baixarLeve(m.caminho) })
+      lista.push({ ...m, texto, modelo: lerIfc(texto), leve, modeloGuardado: false })
     }
     if (gravacoes !== gravacoesAntes || situacao.pendentes) return falha('Há uma gravação em andamento: atualize de novo em seguida.')
     for (const chave of ['ifcs', ...Object.keys(GUARDAS)]) {

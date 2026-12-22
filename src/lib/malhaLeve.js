@@ -46,6 +46,9 @@ export function codificarMalha({ formas, pecas }) {
   return bytes
 }
 
+// Confere só o começo (sem ler tudo): é deste formato?
+export const ehMalhaLeve = (bytes) => bytes instanceof Uint8Array && bytes.length > MAGICO.length + 4 && new TextDecoder().decode(bytes.subarray(0, MAGICO.length)) === MAGICO
+
 // bytes (Uint8Array ou ArrayBuffer) → { formas: [{ pos: Float32Array, idx }], pecas: [...] } como foi codificado.
 // Arquivo que não é deste formato: null (o 3D volta a ler o IFC).
 export function decodificarMalha(dados) {

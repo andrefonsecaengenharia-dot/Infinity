@@ -541,8 +541,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         if (!vivo) return v.destruir()
         vizBase.current = v; viz.current = envolverDesenho(v, data.modelo.elementos); setEstado('pronto')
         // IFC aberto sem a versão leve: o computador a prepara e guarda, para o celular abrir o 3D sem ler o IFC
-        const faltam = (data.texto ?? []).filter((a) => !a.leve)
-        if (faltam.length) setTimeout(() => { for (const a of faltam) { const b = vivo && vizBase.current === v ? v.versaoLeve(a.prefixo) : null; if (b) carga.versaoLeve(a.id, b) } }, 1500)
+        const faltam = (data.texto ?? []).filter((a) => !a.leve || !a.modeloGuardado)
+        if (faltam.length) setTimeout(() => { for (const a of faltam) { if (!vivo || vizBase.current !== v) return; const b = a.leve ? null : v.versaoLeve(a.prefixo); if (b || a.leve) carga.versaoLeve(a.id, b) } }, 1500)
       })
       .catch(() => { if (vivo) setEstado('erro') })
     return () => { vivo = false; vizBase.current?.destruir(); vizBase.current = null; viz.current = null }

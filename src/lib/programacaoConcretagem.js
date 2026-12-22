@@ -1,6 +1,6 @@
 // Tela de quem acompanha (pedido do dono, 21/12): a programação do plano de concretagem, só para ver, sem valores.
 // Junta a etapa do plano e a concretagem do dia ligada a ela num item só. Puras: sem React, sem banco.
-import { distribuicaoDoCaminhao, ehConcretagemDoDia, faseDoCaminhao, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
+import { distribuicaoDoCaminhao, duracaoDaConcretagem, ehConcretagemDoDia, faseDoCaminhao, foiNaoRealizada, lancadoPorPeca, pecasComLancamentoConcluido, situacaoProgramada, temposDoCaminhao } from './concretagem.js'
 import { ehEtapaDoPlano } from './planoConcretagem.js'
 import { CORES_4D } from './project.js'
 import { diasEntre } from './datas.js'
@@ -49,9 +49,21 @@ export function programacaoDasConcretagens(lista, { volumeDe, classeDe = () => n
       classes: [...new Set(pecas.map(classeDe).filter(Boolean))].sort(),
       motivo: conc && foiNaoRealizada(conc) ? conc.naoRealizadas.at(-1).motivo : null,
       remarcadaDe: conc && situacao !== 'nao_realizada' ? conc.naoRealizadas?.at(-1)?.data ?? null : null,
+      ...tempoDaConcretagem(conc, situacao, data === hoje),
       caminhoes: [...(conc?.caminhoes ?? []), ...aCaminho].sort((a, b) => ordemNaObra(a).localeCompare(ordemNaObra(b))).map((c) => horariosDoCaminhao(c, conc, data === hoje && !pronta)),
     }
   })
+}
+
+// Cronômetro da concretagem (pedido do dono, 22/12): em andamento no dia, conta da hora de início da equipe (a mesma do
+// relatório); sem ela, da 1ª saída da usina (ou chegada). Concluída: quanto durou, se início e término foram informados.
+const HORA_OK = /^\d{2}:\d{2}$/
+function tempoDaConcretagem(conc, situacao, ehHoje) {
+  if (!conc) return { cronometro: null, duracao: null }
+  if (situacao === 'concluida') return { cronometro: null, duracao: duracaoDaConcretagem(conc) }
+  if (situacao !== 'andamento' || !ehHoje) return { cronometro: null, duracao: null }
+  const horas = [...(conc.caminhoes ?? []), ...(conc.aCaminho ?? [])].map((c) => c.usina || c.chegada).filter((h) => HORA_OK.test(h ?? '')).sort()
+  return { cronometro: HORA_OK.test(conc.horaInicio ?? '') ? conc.horaInicio : horas[0] ?? null, duracao: null }
 }
 
 // Os horários de cada caminhão (pedido do dono, 21/12): saída da usina, chegada, início e fim da descarga.
@@ -63,6 +75,8 @@ function horariosDoCaminhao(c, conc, aoVivo) {
   const { fase, desde } = faseDoCaminhao(c)
   return {
     id: c.id, numero: c.numero || null, m3: c.m3 ?? null, lancado: r3(onde.reduce((s, d) => s + d.m3, 0)), onde: onde.map((d) => d.guid), usina: t.usina, chegada: t.chegada, inicio: t.inicio, fim: t.fim, situacao: fase, desde: aoVivo ? desde : null,
+    // tempo corrido desde a saída da usina até o fim da descarga (pedido do dono, 22/12); terminou: vale o total
+    desdeUsina: aoVivo && !t.fim && !c.descarregado ? t.usina || t.chegada : null,
     min: { chegada: t.trajeto, inicio: t.espera, fim: t.descarga }, total: t.total,
   }
 }

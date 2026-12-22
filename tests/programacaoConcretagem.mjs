@@ -58,6 +58,14 @@ conferir('volumes: IFC, solicitado e lançado, no total e bloco a bloco', [vol.v
 conferir('caminhão: quanto lançou, onde e o tempo total; a caminho ainda não lançou', vol.caminhoes.map((k) => [k.lancado, k.onde, k.min, k.total]), [[7, ['p', 'q'], { chegada: 40, inicio: 10, fim: 30 }, 80], [0, [], { chegada: null, inicio: null, fim: null }, null]])
 conferir('sem pedido informado', programacaoDasConcretagens([conc('v', hoje, ['p'])], { volumeDe: () => null, hoje })[0].solicitado, null)
 
+const tempo = (extra, data = hoje) => { const x = programacaoDasConcretagens([conc('t', data, ['p'], extra)], { volumeDe: () => 100, hoje })[0]; return [x.situacao, x.cronometro, x.duracao] }
+conferir('cronômetro: em andamento conta da hora de início da equipe', tempo({ horaInicio: '07:00', caminhoes: [{ id: 'k', m3: 8, usina: '07:20', chegada: '08:00' }] }), ['andamento', '07:00', null])
+conferir('cronômetro: sem hora de início, da 1ª saída da usina (também a caminho)', tempo({ aCaminho: [{ id: 'a', usina: '06:50' }], caminhoes: [{ id: 'k', m3: 8, usina: '07:20', chegada: '08:00' }] }), ['andamento', '06:50', null])
+conferir('cronômetro: programada não conta', tempo({ horaInicio: '07:00' }), ['programada', null, null])
+conferir('concluída: quanto durou', tempo({ horaInicio: '07:00', finalizada: hoje, horaFim: '11:30', caminhoes: [{ id: 'k', m3: 8, chegada: '08:00' }] }), ['concluida', null, 270])
+const kVivo = programacaoDasConcretagens([conc('t', hoje, ['p'], { caminhoes: [{ id: 'k', m3: 8, usina: '07:20', chegada: '08:00', distribuicao: [{ guid: 'p', m3: 3 }] }, { id: 'j', m3: 8, usina: '07:00', chegada: '07:40', saida: '08:10' }] })], { volumeDe: () => 100, hoje })[0].caminhoes
+conferir('caminhão: tempo desde a usina enquanto não terminou a descarga', kVivo.map((k) => [k.desdeUsina, k.lancado]), [[null, 8], ['07:20', 3]])
+
 const pavs = [{ id: 'f', nome: 'Fundação', elevacao: -1 }, { id: 't', nome: 'PAVIMENTO TÉRREO', elevacao: 0 }, { id: '1', nome: '1º', elevacao: 3 }, { id: '2', nome: '2º', elevacao: 6 }]
 const it = (situacao, p, extra) => ({ situacao, pecas: [p], lancado: 0, data: hoje, ...extra })
 const andarCom = (itens, aberto, lista = pavs) => andarDaObra(itens, lista, (g) => g, aberto)

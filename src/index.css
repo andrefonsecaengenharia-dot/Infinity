@@ -948,3 +948,9 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .sair-canto { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 6px 16px 0; font-size: 13px; color: var(--tinta-2); }
 .sair-canto span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sair-canto .link { min-height: 32px; }
+.acomp-tempo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border-top: 1px solid var(--linha); font-size: 14px; color: var(--tinta-2); }
+.acomp-tempo .cronometro { font-size: 26px; }
+.acomp-tempo b { font-size: 20px; color: var(--escuro); }
+.acomp-despejo { margin-top: 8px; font-size: 14px; }
+.acomp-despejo p { display: flex; justify-content: space-between; gap: 10px; }
+.acomp-despejo b { font-size: 17px; font-variant-numeric: tabular-nums; }

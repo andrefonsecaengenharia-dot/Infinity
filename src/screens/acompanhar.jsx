@@ -211,7 +211,13 @@ function Caminhoes({ lista, nomeDe }) {
         <li key={k.id}>
           <p><b>{i + 1}º caminhão{k.numero ? ` · nº ${k.numero}` : ''}</b><span>{[k.m3 != null && `${m3(k.m3)} no caminhão`, k.situacao].filter(Boolean).join(' · ')}{k.desde && <> há <Cronometro desde={k.desde} /></>}</span></p>
           <dl>{HORARIOS.map(([c, nome]) => <div key={c}><dt>{nome}</dt><dd>{k[c] ?? '—'}{k[c] && k.min[c] != null && <small>{textoMinutos(k.min[c])} {DURACAO[c]}</small>}</dd></div>)}</dl>
-          {(k.lancado > 0 || k.total != null) && <p className="acomp-onde"><span>{[k.lancado > 0 && `Lançou ${m3(k.lancado)} em ${k.onde.map(nomeDe).join(', ')}`, k.total != null && `${textoMinutos(k.total)} no total`].filter(Boolean).join(' · ')}</span></p>}
+          {k.desdeUsina && <p className="acomp-onde"><span>Desde a saída da usina</span><Cronometro desde={k.desdeUsina} /></p>}
+          {/* o volume que vai saindo do caminhão para os elementos, atualizado a cada lançamento (pedido do dono, 22/12) */}
+          {k.m3 > 0 && (k.lancado > 0 || k.situacao === 'descarregando') && <div className="acomp-despejo">
+            <p><span>Lançado <b>{m3(k.lancado)}</b> de {m3(k.m3)}</span><span>resta {m3(Math.max(0, Math.round((k.m3 - k.lancado) * 1000) / 1000))}</span></p>
+            <i className="acomp-progresso"><i style={{ width: `${Math.min(100, Math.round((k.lancado / k.m3) * 100))}%` }} /></i>
+          </div>}
+          {(k.lancado > 0 || k.total != null) && <p className="acomp-onde"><span>{[k.lancado > 0 && `em ${k.onde.map(nomeDe).join(', ')}`, k.total != null && `${textoMinutos(k.total)} da usina ao fim da descarga`].filter(Boolean).join(' · ')}</span></p>}
         </li>
       ))}
     </ul>
@@ -257,6 +263,8 @@ function Item({ item: x, aberto, abrir, tocarBloco, sel, hoje, c }) {
         </span>
         <span className="acomp-selo">{s.nome}</span>
       </button>
+      {x.cronometro && <p className="acomp-tempo"><span>Concretagem em andamento há</span><Cronometro desde={x.cronometro} /><small>desde as {x.cronometro}</small></p>}
+      {x.duracao != null && <p className="acomp-tempo"><span>Tempo de concretagem</span><b>{textoMinutos(x.duracao)}</b></p>}
       {detalhar && x.pecas.length > 0 && <Volumes item={x} nomeDe={nomeDe} tocarBloco={tocarBloco} sel={sel} />}
       {detalhar && x.caminhoes.length > 0 && <Caminhoes lista={x.caminhoes} nomeDe={nomeDe} />}
       {aberto && x.situacao === 'programada' && !x.caminhoes.length && <p className="acomp-aviso">Os caminhões aparecem aqui, com os horários, quando o primeiro sair da usina.</p>}

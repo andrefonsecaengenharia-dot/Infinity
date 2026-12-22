@@ -270,6 +270,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [modoSel, setModoSel] = useState(false) // várias peças: true = pelo botão (cada toque põe ou tira); 'mouse' = por Ctrl ou janela, como no Revit (o próximo clique troca a seleção)
   const [concAcomp, setConcAcomp] = useState(null) // concretagem escolhida pela etapa no Acompanhamento (pedido do dono, 10/12)
   const fecharAcomp = useCallback(() => setConcAcomp(null), [])
+  const [acrescentar, setAcrescentar] = useState(null) // concretagem que recebe elementos de última hora no Acompanhamento (pedido do dono, 22/12)
   const [concVista, setConcVista] = useState(null) // concretagem do dia aberta: o 3D acende as peças dela
   const [selecionados, setSelecionados] = useState(() => new Set()) // ids das peças selecionadas
   const [livre, setLivre] = useState(false) // arrastar no 3D contorna as peças à mão (pedido do dono, 10/12)
@@ -1063,8 +1064,26 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
                 <div className="o3d-caminhao" style={{ marginTop: 8 }}>
                   {/* tocar abre uma janela com os dados para preencher (caminhões, CPs, volume lançado) */}
                   {vista && <Folha titulo={`Acompanhamento · concretagem nº ${vista.numero || '—'}`} aoFechar={fecharAcomp}>
+                    {/* a janela sai da frente do 3D para escolher os elementos */}
+                    <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginBottom: 8 }}><button className="btn leve" onClick={() => { setAcrescentar(vista.id); setConcAcomp(null); setSelecionados(new Set()); setModoSel(true) }}>+ Acrescentar elementos</button></div>
                     <ConcretagemAberta key={`acomp-${vista.id}`} conc={vista} guidsSel={[]} selecionar={() => setModoSel(true)} porGuidEl={porGuidEl} nomePav={nomePav} volumeDe={volumeDoGuid} custoDe={custoDe} hoje={hoje} carga={carga} relatorio={relatorioConcretagem} guidAtual={elemento?.guid} />
                   </Folha>}
+                  {(() => {
+                    const c = concDia.find((x) => x.id === acrescentar)
+                    if (!c) return null
+                    const novos = [...selecionados].map((id) => porId[id]?.guid).filter((g) => g && aceitaConcreto(porGuidEl[g]) && !c.pecas.includes(g))
+                    const sair = (reabrir) => { setSelecionados(new Set()); setModoSel(false); setAcrescentar(null); if (reabrir) setConcAcomp(c.id) }
+                    return (
+                      <div className="o3d-caminhao" style={{ marginBottom: 8 }}>
+                        <b>Acrescentar elementos à concretagem nº {c.numero || '—'}</b>
+                        <small className="sub" style={{ margin: 0 }} role="status">{novos.length ? `${novos.length} ${novos.length === 1 ? 'elemento novo marcado' : 'elementos novos marcados'}.` : 'Toque nas peças de concreto no 3D (Ctrl + clique ou retângulo juntam várias).'}</small>
+                        <div className="o3d-carregar" style={{ justifyContent: 'flex-start', marginTop: 6 }}>
+                          <button className="btn" disabled={!novos.length} onClick={async () => { const r = await carga.pecasConc(c.id, { por: novos }, `✓ ${novos.length} ${novos.length === 1 ? 'elemento acrescentado' : 'elementos acrescentados'} à concretagem nº ${c.numero || '—'}`); if (r?.erro) carga.avisar(r.erro); else sair(true) }}>Confirmar {novos.length || ''} {novos.length === 1 ? 'elemento' : 'elementos'}</button>
+                          <button className="link" onClick={() => sair(true)}>Cancelar</button>
+                        </div>
+                      </div>
+                    )
+                  })()}
                   <b>Etapas de concretagem · {comConc.length}</b>
                   {comConc.length
                     ? <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, display: 'grid', gap: 6 }}>
@@ -2040,7 +2059,8 @@ function PlanoDeConcretagem({ custoDe, relatorio, irAcompanhamento, nVarios = 0,
       {janelaEtapa && (
         <Folha titulo={`${janelaEtapa.etapa.nome}${janelaEtapa.etapa.data ? ` · ${formatarData(janelaEtapa.etapa.data)}` : ''}`} aoFechar={fecharJanela}>
           {janelaEtapa.conc && <ConcretagemEmMontagem key={`janela-${janelaEtapa.conc.id}`} conc={janelaEtapa.conc} etapa={janelaEtapa.etapa} hoje={hoje} carga={carga}
-            porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} selecionar={selecionar} limparSel={limparSel}
+            porGuidEl={porGuidEl} volumeDe={volumeDe} classeDe={classeDe} nomePav={nomePav} guidsSel={guidsSel} modoSel={modoSel} limparSel={limparSel}
+            selecionar={() => { const id = janelaEtapa.conc.id; setJanela(null); setAbertaId(id); selecionar() }} /* a janela tapava o 3D: a concretagem passa para a montagem, ao lado do 3D, onde se confirma */
             custoDe={custoDe} planejamento={planejamento} irAcompanhamento={irAcompanhamento} registrosDe={registrosDe} aoFinalizar={() => carga.avisar(`✓ ${janelaEtapa.etapa.nome} finalizada.`)} />}
           <div style={{ marginTop: 8 }}>
             <EtapaDoPlano etapa={janelaEtapa.etapa} cor={cores[janelaEtapa.etapa.id]} guidsSel={guidsSel} volumeDe={volumeDe} classeDe={classeDe} hoje={hoje} carga={carga}

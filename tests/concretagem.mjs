@@ -450,7 +450,16 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const c2 = r2.data.find((c) => c.id === conc.id)
   conferir('sem escolher, o caminhão é do 1º pedido', c2.caminhoes.map((k) => k.fckPedido), [40, 30])
   conferir('fck da nota comparado com o do pedido do caminhão', L.alertasDoCaminhao(c2.caminhoes[0], c2.classe, L.fckDoCaminhao(c2.caminhoes[0], c2)).some((a) => a.includes('abaixo do solicitado (40 MPa)')), true)
-  conferir('solicitado × entregue por pedido', L.entreguePorPedido(c2), [{ fck: 30, solicitado: 16, entregue: 8, caminhoes: 1 }, { fck: 40, solicitado: 8, entregue: 8, caminhoes: 1 }])
+  conferir('volume por fck: o entregue vai pelo fck da nota; o pedido sem entrega aparece com zero', L.volumePorFck(c2).map((l) => [l.fck, l.solicitado, l.entregue, l.notas, l.semFckNaNota]), [[30, 16, 8, ['P2'], ['P2']], [35, null, 8, ['P1'], []], [40, 8, 0, [], []]])
+  {
+    const cam = (nf, m3, outros) => ({ nf, m3, chegada: '08:00', ...outros })
+    const cf = { data: '2026-12-11', classe: 'C35', fckSolicitado: 40, pedidoM3: 26, pedidos: [{ fck: 40, m3: 8 }, { fck: 50, m3: 18 }], pecas: ['A', 'B'], caminhoes: [
+      cam('1', 8, { fckPedido: 40, fckNota: 40, distribuicao: [{ guid: 'A', m3: 7.5 }] }), cam('2', 9, { fckPedido: 40, classeNota: 'C50', distribuicao: [{ guid: 'A', m3: 5 }, { guid: 'B', m3: 4 }] }), cam('3', 8.5, { fckPedido: 50, fckNota: 50 })] }
+    conferir('nota de um fck marcada no pedido de outro: conta no da nota e avisa', L.volumePorFck(cf).map((l) => [l.fck, l.solicitado, l.entregue, l.lancado, l.outroPedido]), [[40, 8, 8, 7.5, []], [50, 18, 17.5, 9, [{ nf: '2', marcado: 40 }]]])
+    const html = L.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: cf, pecas: [], resumo: L.resumoDaConcretagem(cf, () => null), hoje: '2026-12-11', geradoEm: '' })
+    conferir('o relatório mostra o entregue de cada fck, no quadro e na tabela, e o aviso', ['25,500 m³</b><small>fck 40: 8,000 m³<br>fck 50: 17,500 m³', 'Volume entregue na obra por fck', '-0,500 m³', 'NF 2: a nota é fck 50, mas o caminhão está marcado no pedido de fck 40'].map((x) => html.includes(x)), [true, true, true, true])
+    conferir('um concreto só, sem fck em lugar nenhum: vale a classe da concretagem', L.volumePorFck({ classe: 'C30', pedidoM3: 10, pecas: ['A'], caminhoes: [cam('9', 8)] }).map((l) => [l.fck, l.solicitado, l.entregue, l.lancado, l.outroPedido.length]), [[30, 10, 8, 8, 0]])
+  }
   const r3 = await dados.salvarConcretagemDoDia({ ...c2, pedidoM3: 5, fckSolicitado: 25, pedidos: undefined })
   const c3 = r3.data.find((c) => c.id === conc.id)
   conferir('quem não manda os pedidos não desfaz os vários concretos', [c3.pedidos.length, c3.pedidoM3, c3.fckSolicitado], [2, 24, 30])
@@ -460,7 +469,7 @@ conferir('apagar a concretagem inteira', (await dados.listarConcretagens()).data
   const r5 = await dados.salvarConcretagemDoDia({ ...c4, finalizada: undefined })
   conferir('regravar copiando a concretagem de um concreto só não apaga o fck nem o volume', [r5.data.find((c) => c.id === conc.id).fckSolicitado, r5.data.find((c) => c.id === conc.id).pedidoM3], [30, 20])
   const q = L.quadroDaConcretagem(c2, [], L.resumoDaConcretagem(c2, () => null))
-  conferir('relatório: classes solicitadas e entregue por pedido', [q.classesSolicitadas, q.porPedido.length], [['C30', 'C40'], 2])
+  conferir('relatório: classes solicitadas e volume por fck', [q.classesSolicitadas, q.porFck.length], [['C30', 'C40'], 3])
 }
 
 console.log(`${ok}/${tot} — concretagem do dia`)

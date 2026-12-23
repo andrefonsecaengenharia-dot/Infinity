@@ -76,12 +76,29 @@ export function resumoDosPedidos(pedidos) {
 }
 // De qual pedido o caminhão é: o escolhido no caminhão; sem escolha, o 1º.
 export const fckDoCaminhao = (c, conc) => c?.fckPedido ?? conc?.fckSolicitado ?? null
-// Solicitado × entregue de cada pedido.
-export function entreguePorPedido(conc) {
-  return pedidosDaConcretagem(conc).map((p) => {
-    const cams = (conc.caminhoes ?? []).filter((c) => fckDoCaminhao(c, conc) === p.fck)
-    return { fck: p.fck, solicitado: p.m3, entregue: r3x(cams.reduce((s, c) => s + (c.m3 ?? 0), 0)), caminhoes: cams.length }
-  })
+// O fck que chegou na obra: o da nota fiscal (fck, senão classe); sem ele na nota, o do pedido, senão o da concretagem.
+export function fckEntregue(c, conc) {
+  const nota = c.fckNota ?? fckDaClasse(lerClasse(c.classeNota))
+  return { fck: nota ?? fckDoCaminhao(c, conc) ?? fckDaClasse(lerClasse(conc.classe)), daNota: nota != null }
+}
+// Volume de cada fck (pedido do dono, 23/12): solicitado × entregue × lançado. O entregue vai pelo fck que chegou, não
+// pelo pedido marcado no caminhão; `outroPedido` são as notas cujo fck é o de outro pedido (marcação a conferir).
+export function volumePorFck(conc) {
+  const linhas = new Map()
+  const linha = (fck) => linhas.get(fck) ?? linhas.set(fck, { fck, solicitado: null, entregue: 0, lancado: 0, notas: [], semFckNaNota: [], outroPedido: [] }).get(fck)
+  const pedidos = pedidosDaConcretagem(conc)
+  for (const p of pedidos) if (p.m3 != null || p.fck != null) linha(p.fck ?? fckDaClasse(lerClasse(conc.classe))).solicitado = p.m3
+  for (const c of conc.caminhoes ?? []) {
+    const { fck, daNota } = fckEntregue(c, conc)
+    const l = linha(fck)
+    l.entregue = r3x(l.entregue + (c.m3 ?? 0))
+    l.lancado = r3x(l.lancado + distribuicaoDoCaminhao(c, conc).reduce((s, d) => s + d.m3, 0))
+    l.notas.push(c.nf)
+    if (!daNota) l.semFckNaNota.push(c.nf)
+    const marcado = fckDoCaminhao(c, conc)
+    if (marcado !== fck && pedidos.some((p) => p.fck === fck)) l.outroPedido.push({ nf: c.nf, marcado })
+  }
+  return [...linhas.values()].sort((a, b) => (a.fck ?? 0) - (b.fck ?? 0))
 }
 
 // Nº da próxima concretagem da obra: o maior nº já usado + 1 (nº com texto, como "12A", conta pelo número).
@@ -720,7 +737,7 @@ export function quadroDaConcretagem(conc, pecas, resumo) {
   return {
     classesIfc: unicas(pecas.map((p) => lerClasse(p.classeIfc))), semClasseIfc: pecas.filter((p) => !lerClasse(p.classeIfc)).length,
     classesSolicitadas: conc.fckSolicitado ? pedidosDaConcretagem(conc).filter((p) => p.fck != null).map((p) => `C${String(p.fck).replace('.', ',')}`) : notas, pelaNota: !conc.fckSolicitado && notas.length > 0,
-    porPedido: pedidosDaConcretagem(conc).length > 1 ? entreguePorPedido(conc) : null,
+    porFck: volumePorFck(conc),
     volumeIfc: resumo.projeto, semVolume: resumo.semVolume, solicitado: resumo.pedido, entregue: resumo.entregue,
     lancado, difIfc: resumo.projeto > 0 && lancado ? r3(lancado - resumo.projeto) : null,
     perda: resumo.entregue > 0 ? { total: perda, pct: Math.round((perda / resumo.entregue) * 1000) / 10, abertos: (conc.caminhoes ?? []).filter((c) => !c.descarregado && saldoParaLancar(c, conc) > 0).length } : null,
@@ -735,6 +752,16 @@ export function htmlRelatorioConcretagem({ obra, conc, pecas, resumo, foto = nul
   const volPeca = Object.fromEntries(pecas.map((p) => [p.guid, p.volume]))
   const est = estatisticasDaConcretagem(conc, (g) => volPeca[g] ?? null)
   const q = quadroDaConcretagem(conc, pecas, resumo)
+  const nomeFck = (fck) => (fck == null ? 'fck não informado' : `fck ${String(fck).replace('.', ',')}`)
+  const entregues = q.porFck.filter((l) => l.notas.length)
+  const semNaNota = entregues.flatMap((l) => l.semFckNaNota)
+  const difFck = (l) => { const d = l.solicitado == null ? null : r3(l.entregue - l.solicitado); return d == null ? '—' : `${d > 0 ? '+' : ''}${num(d)} m³` }
+  const tabelaFck = !entregues.length ? '' : `<h2>Volume entregue na obra por fck</h2>
+<table><thead><tr><th>Concreto</th><th class="n">Solicitado</th><th class="n">Entregue</th><th class="n">Entregue − solicitado</th><th class="n">Lançado</th><th class="n">Caminhões</th><th>Notas fiscais</th></tr></thead>
+<tbody>${q.porFck.map((l) => `<tr><td><b>${nomeFck(l.fck)}${l.fck == null ? '' : ' MPa'}</b></td><td class="n">${l.solicitado == null ? '—' : `${num(l.solicitado)} m³`}</td><td class="n"><b>${num(l.entregue)} m³</b></td><td class="n">${difFck(l)}</td><td class="n">${num(l.lancado)} m³</td><td class="n">${l.notas.length}</td><td>${esc(l.notas.join(', ') || '—')}</td></tr>`).join('')}
+<tr><td><b>Total</b></td><td class="n">${q.solicitado == null ? '—' : `${num(q.solicitado)} m³`}</td><td class="n"><b>${num(q.entregue)} m³</b></td><td class="n">${difFck(q)}</td><td class="n">${num(q.lancado)} m³</td><td class="n">${resumo.caminhoes}</td><td></td></tr></tbody></table>
+<p><small>O fck é o da nota fiscal de cada caminhão.${semNaNota.length ? ` Sem fck na nota (vale o do pedido): NF ${esc(semNaNota.join(', '))}.` : ''}</small></p>
+${q.porFck.flatMap((l) => l.outroPedido.map((o) => `<p class="alerta">⚠ NF ${esc(o.nf)}: a nota é ${nomeFck(l.fck)}, mas o caminhão está marcado no pedido de ${nomeFck(o.marcado)}. Confira no cartão do caminhão (✎ Corrigir).</p>`)).join('')}`
   const classeDifere = q.classesIfc.length > 0 && q.classesSolicitadas.some((c) => !q.classesIfc.includes(c))
   const tm = textoMinutos
   const quem = (c, campo) => (c ? `${tm(c[campo])} <small>NF ${esc(c.nf)}${c.numero ? ` (nº ${esc(c.numero)})` : ''} · chegou ${esc(c.chegada)}</small>` : '—')
@@ -799,11 +826,12 @@ footer { margin-top: 14px; font-size: 9px; color: #555; } .assin { display: flex
 <div>Classe do concreto (IFC)<b>${esc(q.classesIfc.join(' e ') || '—')}</b><small>${!q.classesIfc.length ? 'não consta no IFC' : q.semClasseIfc ? `${q.semClasseIfc} elemento(s) sem classe no IFC` : `de ${pecas.length} elemento(s)`}</small></div>
 <div>Classe solicitada<b${classeDifere ? ' class="reprovado"' : ''}>${esc(q.classesSolicitadas.join(' e ') || '—')}</b><small>${!q.classesSolicitadas.length ? 'não informada' : classeDifere ? 'diferente da classe do IFC' : q.pelaNota ? 'pela nota fiscal' : q.classesIfc.length ? 'igual à do IFC' : 'pelo fck solicitado'}</small></div>
 <div>Volume total dos elementos (IFC)<b>${num(q.volumeIfc)} m³</b><small>${pecas.length} elemento(s)${q.semVolume ? ` · ${q.semVolume} sem volume` : ''}</small></div>
-<div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${q.porPedido ? `<small>${q.porPedido.map((p) => `fck ${String(p.fck).replace('.', ',')}: ${num(p.solicitado)} m³ pedidos, ${num(p.entregue)} entregues`).join(' · ')}</small>` : conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
-<div>Volume entregue<b>${num(q.entregue)} m³</b><small>${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
+<div>Volume de concreto solicitado<b>${num(q.solicitado)} m³</b>${pedidosDaConcretagem(conc).length > 1 ? `<small>${q.porFck.filter((l) => l.solicitado != null).map((l) => `${nomeFck(l.fck)}: ${num(l.solicitado)} m³`).join('<br>')}</small>` : conc.concreteira ? `<small>${esc(conc.concreteira)}</small>` : ''}</div>
+<div>Volume entregue<b>${num(q.entregue)} m³</b><small>${entregues.map((l) => `${nomeFck(l.fck)}: ${num(l.entregue)} m³<br>`).join('')}${resumo.caminhoes} caminhões · ${resumo.cps} CPs</small></div>
 <div>Volume lançado<b>${num(q.lancado)} m³</b><small>${q.difIfc != null ? `${num(Math.abs(q.difIfc))} a ${q.difIfc < 0 ? 'menos' : 'mais'} que o IFC` : 'nos elementos'}</small></div>
 <div>Perda total<b${q.perda?.total > 0 ? ' class="reprovado"' : ''}>${q.perda ? `${num(q.perda.total)} m³ (${num(q.perda.pct, 1)}%)` : '—'}</b><small>${q.perda ? `entregue − lançado${q.perda.abertos ? ` · ${q.perda.abertos} ${q.perda.abertos === 1 ? 'caminhão ainda aberto' : 'caminhões ainda abertos'}: falta lançar` : ''}` : 'sem caminhão'}</small></div>
 </div></div>
+${tabelaFck}
 ${tabelaNaoRealizadas(historicoNaoRealizada(conc).map((x) => ({ ...x, numero: conc.numero, titulo: conc.titulo || `${pecas.length} peças` })))}
 ${indicadores}
 <h2>Caminhões</h2>

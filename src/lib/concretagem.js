@@ -76,9 +76,10 @@ export function resumoDosPedidos(pedidos) {
 }
 // De qual pedido o caminhão é: o escolhido no caminhão; sem escolha, o 1º.
 export const fckDoCaminhao = (c, conc) => c?.fckPedido ?? conc?.fckSolicitado ?? null
-// O fck que chegou na obra: o da nota fiscal (fck, senão classe); sem ele na nota, o do pedido, senão o da concretagem.
+// O fck que chegou na obra: o da nota fiscal (fck, senão classe, senão a classe acrescentada no caminhão); sem ele na
+// nota, o do pedido, senão o da concretagem. O relatório e o custo do concreto usam o mesmo.
 export function fckEntregue(c, conc) {
-  const nota = c.fckNota ?? fckDaClasse(lerClasse(c.classeNota))
+  const nota = c.fckNota ?? fckDaClasse(lerClasse(c.classeNota) ?? lerClasse(c.classeExtra))
   return { fck: nota ?? fckDoCaminhao(c, conc) ?? fckDaClasse(lerClasse(conc.classe)), daNota: nota != null }
 }
 // Volume de cada fck (pedido do dono, 23/12): solicitado × entregue × lançado. O entregue vai pelo fck que chegou, não

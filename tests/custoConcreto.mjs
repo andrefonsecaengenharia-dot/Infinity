@@ -56,6 +56,21 @@ conferir('já há preço da classe, também o salvo antes de existir o slump', [
   conferir('preço geral vale para a classe sem preço próprio', custo([item('a', 'C50', null, 600), item('g', null, null, 400)], { A: ['g'] })[0], 8 * 600 + 4 * 400)
 }
 
+// quanto se gastou, pelo plano: solicitado × preço e nota × preço (com a sobra do caminhão)
+{
+  const item = (id, classe, material, slump = null) => ({ id, unidade: 'm³', material, maoDeObra: 0, concreto: { classe, slump } })
+  const c = { id: 'k', numero: '4', data: '2026-12-11', classe: 'C35', fckSolicitado: 40, pedidoM3: 26, pedidos: [{ fck: 40, m3: 8 }, { fck: 50, m3: 18 }], pecas: ['A', 'B'], caminhoes: [
+    { nf: '1', m3: 8, slump: 14, fckPedido: 40, fckNota: 40, distribuicao: [{ guid: 'A', m3: 7.5 }] }, { nf: '2', m3: 9, slump: 14, fckPedido: 40, fckNota: 50, distribuicao: [{ guid: 'B', m3: 9 }] }, { nf: '3', m3: 8.5, slump: 14, fckPedido: 50 }] }
+  const g = (itens, concs = [c]) => m.gastoDoPlano(concs, { precos: m.precosDoConcreto({ itens, pecas: {} }), volumeDe })
+  const r = g([item('a', 'C40', 500), item('b', 'C50', 600)])
+  conferir('gasto por classe: previsto pelo solicitado, gasto pela nota (fck da nota), sobra dentro do gasto', r.porClasse.map((l) => [l.classe, l.preco, l.solicitado, l.previsto, l.entregue, l.gasto, l.sobraM3, l.sobra]), [['C40', 500, 8, 4000, 8, 4000, 0.5, 250], ['C50', 600, 18, 10800, 17.5, 10500, 8.5, 5100]])
+  conferir('o total e a concretagem fecham com as classes', [r.total.previsto, r.total.gasto, r.porConcretagem.map((l) => [l.numero, l.previsto, l.gasto])], [14800, 14500, [['4', 14800, 14500]]])
+  const s = g([item('a', 'C40', 500)])
+  conferir('classe sem preço fica fora do custo e é apontada', s.porClasse.map((l) => [l.classe, l.preco, l.gasto, l.semPrecoPrevisto, l.semPrecoEntregue]), [['C40', 500, 4000, 0, 0], ['C50', null, 0, 18, 17.5]])
+  conferir('sem volume solicitado vale o de projeto; o fck solicitado manda no preço, não a classe do IFC', g([item('a', 'C35', 450), item('b', 'C40', 500)], [{ classe: 'C35', fckSolicitado: 40, pecas: ['A', 'B'], caminhoes: [{ nf: '1', m3: 2, distribuicao: [{ guid: 'A', m3: 2 }] }] }]).porClasse.map((l) => [l.classe, l.solicitado, l.previsto, l.gasto]), [['C40', 12.5, 6250, 1000]])
+  conferir('nenhuma concretagem: tudo zero', [g([item('a', 'C40', 500)], []).total.gasto, g([item('a', 'C40', 500)], []).porClasse], [0, []])
+}
+
 // tabelas: por classe e por etapa do cronograma
 {
   const ps = [{ guid: 'A', classe: 'C50', volume: 10 }, { guid: 'B', classe: 'C30', volume: 2.5 }, { guid: 'C', classe: null, volume: 3 }, { guid: 'E', classe: 'C50', volume: 1 }]
@@ -94,6 +109,7 @@ conferir('editar pelo item mantém a marca', m.precosDoConcreto((await dados.sal
 {
   const r = (await dados.salvarConcreto({ classe: 'C50', slump: 'S160', preco: '720' })).data
   conferir('slump novo sem peça entra como tabela e não mexe no outro', [r.itens.map((x) => x.descricao), r.pecas[guids[0]].length], [['Concreto', 'Concreto C50', 'Concreto C50 S160'], 1])
+  conferir('classe só do plano, sem peça no IFC, entra como tabela', (await dados.salvarConcreto({ classe: 'C40', preco: '510' })).data?.itens.at(-1).descricao, 'Concreto C40')
   conferir('slump fora da lista é recusado', Boolean((await dados.salvarConcreto({ slump: 'S999', preco: '1', guids })).erro), true)
 }
 dados.definirUsuarioAtual((await dados.entrarComoDemo('campo')).data); dados.definirObraAtual('o1')

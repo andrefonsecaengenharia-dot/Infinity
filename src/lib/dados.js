@@ -1821,7 +1821,7 @@ export function salvarConcreto({ classe = null, slump = null, preco, guids = [] 
   if (classe && lerClasse(classe) !== classe) return falha('Classe do concreto inválida (ex.: C30).')
   if (slump && !CLASSES_SLUMP.some((c) => c.id === slump)) return falha('Escolha o slump da lista (ex.: S100).')
   if (!Array.isArray(guids) || guids.some((g) => !guidValido(g))) return falha('Peça inválida.')
-  if (!guids.length && !slump && !itemDoConcreto(orcamentosModelo[obraAtualId]?.itens, classe, slump)) return falha('Nenhuma peça de concreto para este item.')
+  if (!guids.length && !slump && !classe && !itemDoConcreto(orcamentosModelo[obraAtualId]?.itens, classe, slump)) return falha('Nenhuma peça de concreto para este item.')
   orcamentosModelo[obraAtualId] = incluirConcreto(orcamentosModelo[obraAtualId], { classe, slump, preco, guids }, `it-${crypto.randomUUID()}`)
   return salvo('orcamento_modelo', copia(orcamentosModelo[obraAtualId]))
 }

@@ -148,6 +148,13 @@ function GastoDoPlano({ plano }) {
       <td>{m3t(l.entregue)}</td><td><b>{reais(l.gasto, l.entregue, l.semPrecoEntregue)}</b></td><td>{l.sobraM3 > 0 ? <>{m3t(l.sobraM3)}{l.sobra > 0 ? ` · ${formatarPreco(l.sobra)}` : ''}</> : '—'}</td>
     </>
   )
+  // A linha da classe e, com mais de um slump, a de cada um. antes: as células antes da classe.
+  const linhasDaClasse = (l, antes = null) => (
+    <Fragment key={l.classe}>
+      <tr>{antes}<td><b>{l.classe ?? 'Sem classe'}</b></td><td>{l.slumps.length === 1 ? l.slumps[0].slump ?? 'sem slump' : l.slumps.length ? 'todos' : '—'}</td><td>{l.preco == null ? 'sem preço' : <>{formatarPreco(l.preco)}{l.slumps.length > 1 && <small> · média</small>}</>}</td>{colunas(l)}</tr>
+      {l.slumps.length > 1 && l.slumps.map((s) => <tr key={s.slump}>{antes && <td colSpan={2} />}<td /><td>{s.slump ?? 'sem slump'}</td><td>{s.preco == null ? 'sem preço' : formatarPreco(s.preco)}</td><td>—</td><td>—</td>{doEntregue(s)}</tr>)}
+    </Fragment>
+  )
   const titulos = <><th>Solicitado</th><th>Custo previsto</th><th>Entregue</th><th>Gasto</th><th>Não lançado</th></>
   return (
     <>
@@ -160,12 +167,7 @@ function GastoDoPlano({ plano }) {
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
           <thead><tr><th>Classe</th><th>Slump</th><th>R$ por m³</th>{titulos}</tr></thead>
-          <tbody>{porClasse.map((l) => (
-            <Fragment key={l.classe}>
-              <tr><td><b>{l.classe ?? 'Sem classe'}</b></td><td>{l.slumps.length === 1 ? l.slumps[0].slump ?? 'sem slump' : l.slumps.length ? 'todos' : '—'}</td><td>{l.preco == null ? 'sem preço' : <>{formatarPreco(l.preco)}{l.slumps.length > 1 && <small> · média</small>}</>}</td>{colunas(l)}</tr>
-              {l.slumps.length > 1 && l.slumps.map((s) => <tr key={s.slump}><td /><td>{s.slump ?? 'sem slump'}</td><td>{s.preco == null ? 'sem preço' : formatarPreco(s.preco)}</td><td>—</td><td>—</td>{doEntregue(s)}</tr>)}
-            </Fragment>
-          ))}</tbody>
+          <tbody>{porClasse.map((l) => linhasDaClasse(l))}</tbody>
           <tfoot><tr><td colSpan={3}><b>Total</b></td>{colunas(total)}</tr></tfoot>
         </table>
       </div>
@@ -173,8 +175,17 @@ function GastoDoPlano({ plano }) {
       <p className="rotulo" style={{ margin: '14px 0 0' }}>Por concretagem</p>
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
-          <thead><tr><th>Concretagem</th><th>Data</th>{titulos}</tr></thead>
-          <tbody>{porConcretagem.map((l) => <tr key={l.id}><td>{l.numero ? `nº ${l.numero}` : l.titulo || 'sem número'}</td><td>{formatarData(l.data)}</td>{colunas(l)}</tr>)}</tbody>
+          <thead><tr><th>Concretagem</th><th>Data</th><th>Classe</th><th>Slump</th><th>R$ por m³</th>{titulos}</tr></thead>
+          <tbody>{porConcretagem.map((l) => {
+            const nome = l.numero ? `nº ${l.numero}` : l.titulo || 'sem número'
+            return (
+              <Fragment key={l.id}>
+                {l.tipos.map((t, i) => linhasDaClasse(t, i === 0 ? <><td><b>{nome}</b></td><td>{formatarData(l.data)}</td></> : <td colSpan={2} />))}
+                {l.tipos.length > 1 && <tr><td colSpan={2} /><td colSpan={3}><b>Total da {nome}</b></td>{colunas(l)}</tr>}
+              </Fragment>
+            )
+          })}</tbody>
+          <tfoot><tr><td colSpan={5}><b>Total de todas</b></td>{colunas(total)}</tr></tfoot>
         </table>
       </div>
     </>

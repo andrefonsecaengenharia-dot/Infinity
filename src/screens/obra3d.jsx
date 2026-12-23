@@ -18,7 +18,7 @@ import { guidDaPeca, idNoDesenho } from '../lib/divisaoPecas.js'
 import { aceitaConcreto, dataDoRompimento, IDADES_CP, lerNumero, resultadoDaIdade, situacaoDoCP, situacaoQualidade, tempoNaObra, validarCaminhao, validarRompimento } from '../lib/qualidadeConcreto.js'
 import { diasEntre, formatarData, formatarDataCompleta, formatarMes, hojeISO, somarDias } from '../lib/datas.js'
 import { formatarPreco, formatarReais, formatarReaisCurto } from '../lib/formato.js'
-import { custoDoConcreto, nomeDoConcreto, precosDoConcreto } from '../lib/custoConcreto.js'
+import { custoDoConcreto, gastoDoPlano, nomeDoConcreto, precosDoConcreto } from '../lib/custoConcreto.js'
 import { CustoDoConcreto, ItemConcreto } from '../components/custoConcreto.jsx'
 import { useObra } from '../lib/ObraContext.jsx'
 import { CONJUNTO_APP, CORES_TIPO, COR_SEM_TIPO, fichaDoElemento, pavimentosEmOrdem, pavimentosNaVista, parametrosComEdicoes, parametrosDoElemento, validarParametro } from '../lib/modelo3d.js'
@@ -398,6 +398,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Custo do concreto (pedido do dono, 18/12): programado pelo volume do IFC e lançado pelos caminhões; null sem preço no orçamento.
   const precosConcreto = useMemo(() => precosDoConcreto(data.orcamentoModelo), [data])
   const custoDe = (guids, concs) => (precosConcreto ? custoDoConcreto(guids, concs, { precos: precosConcreto, volumeDe: volumeDoGuid }) : null)
+  const gastoDe = (concs) => (precosConcreto ? gastoDoPlano(concs, { precos: precosConcreto, volumeDe: volumeDoGuid }) : null)
   const guidsDaConc = new Set(concAberta?.pecas ?? [])
   const mesAtual = hoje.slice(0, 7)
   const [mes, setMes] = useState(() => meses.filter((m) => m <= mesAtual).at(-1) ?? meses[0] ?? mesAtual)
@@ -461,8 +462,8 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     if (!resumo.linhas.length) return carga.avisar('Nenhuma concretagem nesse período.')
     const janela = window.open('', '_blank')
     if (!janela) return carga.avisar('O navegador bloqueou a janela do relatório. Libere as janelas deste site e tente de novo.')
-    const capa = htmlResumoDasConcretagens({ obra: nomeObra, resumo, ordem, de, ate, geradoEm: new Date().toLocaleString('pt-BR') })
     const ids = resumo.linhas.map((l) => l.id)
+    const capa = htmlResumoDasConcretagens({ obra: nomeObra, resumo, ordem, de, ate, gasto: gastoDe(concDia.filter((c) => ids.includes(c.id))), geradoEm: new Date().toLocaleString('pt-BR') })
     janela.document.write(completo ? juntarRelatorios([capa, ...ids.map((id) => htmlDaConcretagem(concDia.find((c) => c.id === id)))]) : capa)
     janela.document.close()
     setTimeout(() => { janela.focus(); janela.print() }, 600)
@@ -475,7 +476,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const pecasRel = conc.pecas.map((g) => porGuidEl[g]).filter(Boolean).map((e) => ({ guid: e.guid, tipo: TIPOS[e.tipo]?.nome ?? e.tipo, nome: e.nome || 'sem nome', andar: nomePav[e.pavimentoId] ?? '—', volume: volumeDoGuid(e.guid),
       volumeIfc: e.volume ?? null, volumeDigitado: e.volume == null ? medidasApp[e.guid]?.volume ?? null : null,
       classeIfc: classeDaPeca(e, data.modelo.parametros?.[e.id], null), classeDigitada: (() => { const man = data.pecasApp?.[e.guid]?.parametros ?? data.pecasApp?.[guidDaPeca(e.guid)]?.parametros; return man ? classeDaPeca({}, null, man) : null })() }))
-    return htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, geradoEm: new Date().toLocaleString('pt-BR') })
+    return htmlRelatorioConcretagem({ obra: nomeObra, conc, pecas: pecasRel, resumo: resumoDaConcretagem(conc, volumeDoGuid), foto, hoje, gasto: gastoDe([conc]), geradoEm: new Date().toLocaleString('pt-BR') })
   }
   // Medição de produção: o m³ da peça (IFC ou digitado) e a mão de obra por m³ do item em m³ do orçamento.
   const producaoDa = (e) => {

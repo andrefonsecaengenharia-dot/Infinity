@@ -91,7 +91,7 @@ const classeDoFck = (fck) => (fck == null ? null : lerClasse(`C${fck}`))
 const r3 = (n) => Math.round(n * 1000) / 1000
 
 // Quanto se gastou de concreto pelo plano de concretagem (pedido do dono, 23/12), por classe (aberta pelo slump
-// de cada nota: `slumps`) e por concretagem.
+// de cada nota: `slumps`) e por concretagem (`tipos`: as classes usadas nela, do mesmo jeito; `variosTipos`: mais de uma classe ou slump).
 // previsto = volume solicitado × preço (um pedido só sem volume: o de projeto dos elementos); gasto = o m³ da nota de cada
 // caminhão × o preço da classe e do slump dela: o que se paga à concreteira, também o que sobrou no caminhão (`sobra`).
 // m³ sem preço no orçamento fica fora do custo e somado em semPrecoPrevisto / semPrecoEntregue.
@@ -101,10 +101,11 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
   const classes = {}
   const porConcretagem = concs.map((conc) => {
     const daConc = nova()
+    const tipos = {}
     const somar = (classe, x, slump) => {
-      const daClasse = (classes[classe] ??= { classe, slumps: {}, ...nova() })
-      const doSlump = slump === undefined ? [] : [(daClasse.slumps[slump] ??= { slump, ...nova() })]
-      for (const l of [daClasse, ...doSlump, daConc, total]) for (const [k, v] of Object.entries(x)) l[k] += v
+      const daClasse = [classes, tipos].map((mapa) => (mapa[classe] ??= { classe, slumps: {}, ...nova() }))
+      const doSlump = slump === undefined ? [] : daClasse.map((l) => (l.slumps[slump] ??= { slump, ...nova() }))
+      for (const l of [...daClasse, ...doSlump, daConc, total]) for (const [k, v] of Object.entries(x)) l[k] += v
     }
     const pedidos = pedidosDaConcretagem(conc)
     for (const p of pedidos.length ? pedidos : [{ fck: null, m3: null }]) {
@@ -129,14 +130,18 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
         somar(classe, { entregue: resto, ...c, sobraM3: resto, sobra: c.gasto }, slump)
       }
     }
-    return { id: conc.id, numero: conc.numero, titulo: conc.titulo, data: conc.data, ...daConc }
+    return { id: conc.id, numero: conc.numero, titulo: conc.titulo, data: conc.data, tipos, ...daConc }
   })
   const fechada = (l) => ({ ...l, ...Object.fromEntries(Object.keys(nova()).map((k) => [k, ['previsto', 'gasto', 'sobra'].includes(k) ? centavos(l[k]) : r3(l[k])])) })
   const comPreco = (l) => { const m3 = l.entregue - l.semPrecoEntregue; const plan = l.solicitado - l.semPrecoPrevisto; return m3 > 0 ? centavos(l.gasto / m3) : plan > 0 ? centavos(l.previsto / plan) : null }
+  const fecharClasses = (mapa) => Object.values(mapa).map((l) => ({ ...fechada(l), preco: comPreco(l), slumps: Object.values(l.slumps).map((s) => ({ ...fechada(s), preco: comPreco(s) })).sort((a, b) => ordemDoSlump(a.slump) - ordemDoSlump(b.slump)) })).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe))
   return {
     total: fechada(total),
-    porClasse: Object.values(classes).map((l) => ({ ...fechada(l), preco: comPreco(l), slumps: Object.values(l.slumps).map((s) => ({ ...fechada(s), preco: comPreco(s) })).sort((a, b) => ordemDoSlump(a.slump) - ordemDoSlump(b.slump)) })).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe)),
-    porConcretagem: porConcretagem.filter((l) => l.solicitado || l.entregue).map(fechada),
+    porClasse: fecharClasses(classes),
+    porConcretagem: porConcretagem.filter((l) => l.solicitado || l.entregue).map((l) => {
+      const tipos = fecharClasses(l.tipos)
+      return { ...fechada(l), tipos, variosTipos: tipos.length > 1 || tipos.some((x) => x.slumps.length > 1) }
+    }),
   }
 }
 

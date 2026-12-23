@@ -71,6 +71,17 @@ conferir('já há preço da classe, também o salvo antes de existir o slump', [
     const pj = m.custoPorClasse([{ guid: 'A', classe: 'C50', volume: 10 }, { guid: 'B', classe: 'C35', volume: 2 }], m.precosDoConcreto({ itens: [item('b', 'C50', 600, 'S100'), item('d', 'C50', 620, 'S160'), item('e', 'C40', 500)], pecas: { A: ['d'] } }))
     conferir('projeto: os dois slumps aparecem; só o das peças tem custo no total', pj.map((l) => [l.classe, l.slump, l.preco, l.pecas, l.custo, l.classeToda]), [['C35', null, null, 1, null, null], ['C50', 'S100', 600, 0, null, 6000], ['C50', 'S160', 620, 1, 6200, 6200]])
   }
+  {
+    const L = await import('../src/lib/concretagem.js')
+    const limpo = (h) => h.replace(/\u00a0/g, ' ')
+    const rel = (gasto) => limpo(L.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: c, pecas: [], resumo: L.resumoDaConcretagem(c, () => null), hoje: '2026-12-11', geradoEm: '', gasto }))
+    const todas = (gasto) => limpo(L.htmlResumoDasConcretagens({ obra: 'Obra (fictícia)', resumo: L.resumoDasConcretagens([c]), geradoEm: '', gasto }))
+    conferir('relatório da concretagem com o gasto no quadro e na tabela', ['Gasto com concreto<b>R$ 14.500,00</b><small>previsto R$ 14.800,00', '<h2>Gasto com concreto</h2>', '<b>R$ 10.500,00</b>'].map((x) => rel(r).includes(x)), [true, true, true])
+    conferir('relatório de todas com o gasto de cada uma e o total', todas(r).split('<td class="n">R$ 14.500,00').length - 1, 2)
+    conferir('com mais de um concreto, o custo de cada um embaixo', todas(r).includes('<small>C40 S100: 8,000 m³ · R$ 4.000,00</small><br><small>C50 S100: 17,500 m³ · R$ 10.500,00</small>'), true)
+    conferir('cada concretagem com os tipos usados; um concreto só não abre', [r.porConcretagem[0].tipos.map((t) => [t.classe, t.gasto]), r.porConcretagem[0].variosTipos, g([item('a', 'C50', 600)], [{ ...c, pedidos: null, fckSolicitado: 50, caminhoes: [c.caminhoes[1]] }]).porConcretagem[0].variosTipos], [[['C40', 4000], ['C50', 10500]], true, false])
+    conferir('classe sem preço é avisada; sem preço nenhum o relatório sai sem valores', [rel(g([item('a', 'C40', 500)])).includes('Falta o preço por m³ de C50'), rel(null).includes('Gasto'), todas(null).includes('Gasto')], [true, false, false])
+  }
   conferir('o total e a concretagem fecham com as classes', [r.total.previsto, r.total.gasto, r.porConcretagem.map((l) => [l.numero, l.previsto, l.gasto])], [14800, 14500, [['4', 14800, 14500]]])
   const s = g([item('a', 'C40', 500)])
   conferir('classe sem preço fica fora do custo e é apontada', s.porClasse.map((l) => [l.classe, l.preco, l.gasto, l.semPrecoPrevisto, l.semPrecoEntregue]), [['C40', 500, 4000, 0, 0], ['C50', null, 0, 18, 17.5]])

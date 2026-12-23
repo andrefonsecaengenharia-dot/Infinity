@@ -86,10 +86,12 @@ function precoDoCaminhao({ tabela, porPeca }, classe, slump, guid) {
   return null
 }
 
+const ordemDoSlump = (id) => { const i = CLASSES_SLUMP.findIndex((c) => c.id === id); return i < 0 ? 99 : i }
 const classeDoFck = (fck) => (fck == null ? null : lerClasse(`C${fck}`))
 const r3 = (n) => Math.round(n * 1000) / 1000
 
-// Quanto se gastou de concreto pelo plano de concretagem (pedido do dono, 23/12), por classe e por concretagem.
+// Quanto se gastou de concreto pelo plano de concretagem (pedido do dono, 23/12), por classe (aberta pelo slump
+// de cada nota: `slumps`) e por concretagem.
 // previsto = volume solicitado × preço (um pedido só sem volume: o de projeto dos elementos); gasto = o m³ da nota de cada
 // caminhão × o preço da classe e do slump dela: o que se paga à concreteira, também o que sobrou no caminhão (`sobra`).
 // m³ sem preço no orçamento fica fora do custo e somado em semPrecoPrevisto / semPrecoEntregue.
@@ -99,8 +101,10 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
   const classes = {}
   const porConcretagem = concs.map((conc) => {
     const daConc = nova()
-    const somar = (classe, x) => {
-      for (const l of [(classes[classe] ??= { classe, ...nova() }), daConc, total]) for (const [k, v] of Object.entries(x)) l[k] += v
+    const somar = (classe, x, slump) => {
+      const daClasse = (classes[classe] ??= { classe, slumps: {}, ...nova() })
+      const doSlump = slump === undefined ? [] : [(daClasse.slumps[slump] ??= { slump, ...nova() })]
+      for (const l of [daClasse, ...doSlump, daConc, total]) for (const [k, v] of Object.entries(x)) l[k] += v
     }
     const pedidos = pedidosDaConcretagem(conc)
     for (const p of pedidos.length ? pedidos : [{ fck: null, m3: null }]) {
@@ -118,11 +122,11 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
         const preco = precoDoCaminhao(precos, classe, slump, guid)
         return { gasto: m3 * (preco ?? 0), semPrecoEntregue: preco == null ? m3 : 0 }
       }
-      for (const d of dist) somar(classe, { entregue: d.m3, ...custo(d.m3, d.guid) })
+      for (const d of dist) somar(classe, { entregue: d.m3, ...custo(d.m3, d.guid) }, slump)
       const resto = r3((cam.m3 ?? 0) - dist.reduce((s, d) => s + d.m3, 0))
       if (resto > 0) {
         const c = custo(resto, dist[0]?.guid ?? conc.pecas[0])
-        somar(classe, { entregue: resto, ...c, sobraM3: resto, sobra: c.gasto })
+        somar(classe, { entregue: resto, ...c, sobraM3: resto, sobra: c.gasto }, slump)
       }
     }
     return { id: conc.id, numero: conc.numero, titulo: conc.titulo, data: conc.data, ...daConc }
@@ -131,7 +135,7 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
   const comPreco = (l) => { const m3 = l.entregue - l.semPrecoEntregue; const plan = l.solicitado - l.semPrecoPrevisto; return m3 > 0 ? centavos(l.gasto / m3) : plan > 0 ? centavos(l.previsto / plan) : null }
   return {
     total: fechada(total),
-    porClasse: Object.values(classes).map((l) => ({ ...fechada(l), preco: comPreco(l) })).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe)),
+    porClasse: Object.values(classes).map((l) => ({ ...fechada(l), preco: comPreco(l), slumps: Object.values(l.slumps).map((s) => ({ ...fechada(s), preco: comPreco(s) })).sort((a, b) => ordemDoSlump(a.slump) - ordemDoSlump(b.slump)) })).sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe)),
     porConcretagem: porConcretagem.filter((l) => l.solicitado || l.entregue).map(fechada),
   }
 }
@@ -180,7 +184,9 @@ export function totalDoConcreto(pecas, precos) {
 const ehConcretagem = (nome) => /concretagem/i.test(nome ?? '') || /concret/i.test((nome ?? '').split(' › ').at(-1))
 const numeroDaClasse = (c) => (c ? Number(c.slice(1)) : 999)
 const porClasseEPreco = (a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe) || (a.preco ?? 1e9) - (b.preco ?? 1e9)
-// m³ e custo de cada classe do IFC, aberta por slump e preço.
+// m³ e custo de cada classe do IFC, aberta por slump e preço. O preço de outro slump da mesma classe também tem linha
+// (pedido do dono, 23/12: ver S100 e S160 juntos), com pecas 0 e custo null: não entra no total, senão dobraria.
+// classeToda: quanto custaria o volume inteiro da classe naquele preço.
 export function custoPorClasse(pecas, precos) {
   const linhas = {}
   for (const x of pecas) {
@@ -190,7 +196,14 @@ export function custoPorClasse(pecas, precos) {
     l.m3 += x.volume ?? 0
     if (p) l.custo += (x.volume ?? 0) * p.preco
   }
-  return fechar(Object.values(linhas)).sort(porClasseEPreco)
+  const volume = {}
+  for (const l of Object.values(linhas)) volume[l.classe] = (volume[l.classe] ?? 0) + l.m3
+  for (const [k, preco] of Object.entries(precos.tabela)) {
+    const [classe, slump] = k.split('|').map((x) => x || null)
+    if (classe && classe in volume) linhas[`${classe}|${slump}|${preco}`] ??= { classe, slump, preco, pecas: 0, m3: 0, custo: null }
+  }
+  return fechar(Object.values(linhas)).map((l) => ({ ...l, classeToda: l.preco == null ? null : centavos(volume[l.classe] * l.preco) }))
+    .sort((a, b) => numeroDaClasse(a.classe) - numeroDaClasse(b.classe) || (a.preco == null) - (b.preco == null) || ordemDoSlump(a.slump) - ordemDoSlump(b.slump) || a.preco - b.preco)
 }
 // m³ e custo de cada tarefa do cronograma com peça de concreto. etapas: [{ uid, nome, inicio, fim, guids }].
 // Peça em várias tarefas: conta na de concretagem, se houver; senão é dividida entre elas (o total não dobra).

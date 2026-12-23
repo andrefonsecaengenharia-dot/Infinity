@@ -1,6 +1,6 @@
 // Custo do concreto (pedido do dono, 18/12): o formulário do item "concreto" na aba Orçamento e o quadro
 // programado × lançado do Plano de concretagem e do Acompanhamento. As contas são de src/lib/custoConcreto.js.
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { SEM_CLASSE } from '../lib/classeConcreto.js'
 import { CLASSES_SLUMP, concretoEmDobro, custoDoConcreto, custoPorClasse, custoPorEtapa, gastoDoPlano, incluirConcreto, precosDoConcreto, totalDoConcreto, itemDoConcreto, temPrecoDaClasse, validarPrecoConcreto } from '../lib/custoConcreto.js'
 import { lerPreco } from '../lib/orcamentoModelo.js'
@@ -104,13 +104,14 @@ function TabelasDoConcreto({ pecas, precos, etapas, concs, previa }) {
       <p className="rotulo" style={{ margin: '12px 0 0' }}>Custo programado por classe (projeto)</p>
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
-          <thead><tr><th>Classe</th><th>Slump</th><th>Volume</th><th>R$ por m³</th><th>Custo</th></tr></thead>
+          <thead><tr><th>Classe</th><th>Slump</th><th>R$ por m³</th><th>Volume no projeto</th><th>Custo no projeto</th><th>Se a classe toda for neste slump</th></tr></thead>
           <tbody>{classes.map((l) => (
-            <tr key={`${l.classe}-${l.slump}-${l.preco}`}><td>{l.classe ?? SEM_CLASSE}</td><td>{l.slump ?? '—'}</td><td>{m3t(l.m3)}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td><td><b>{formatarPreco(l.custo)}</b></td></tr>
+            <tr key={`${l.classe}-${l.slump}-${l.preco}`}><td>{l.classe ?? SEM_CLASSE}</td><td>{l.slump ?? (l.preco == null ? '—' : 'qualquer')}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td><td>{l.pecas ? m3t(l.m3) : '—'}</td><td><b>{l.pecas ? formatarPreco(l.custo) : '—'}</b></td><td>{l.classeToda == null ? '—' : formatarPreco(l.classeToda)}</td></tr>
           ))}</tbody>
-          <tfoot><tr><td colSpan={2}><b>Total</b></td><td><b>{m3t(total.m3)}</b></td><td /><td><b>{formatarPreco(total.custo)}</b></td></tr></tfoot>
+          <tfoot><tr><td colSpan={3}><b>Total</b></td><td><b>{m3t(total.m3)}</b></td><td><b>{formatarPreco(total.custo)}</b></td><td /></tr></tfoot>
         </table>
       </div>
+      {classes.some((l) => !l.pecas) && <small className="sub" style={{ margin: 0 }}>O total usa o slump marcado nas peças do projeto. Os outros slumps aparecem para comparar e não somam.</small>}
       <p className="rotulo" style={{ margin: '14px 0 0' }}>Custo programado por etapa do cronograma</p>
       {!porEtapa.length
         ? <p className="sub" style={{ margin: '4px 0 0' }}>Nenhuma etapa integrada ainda: ligue as peças às tarefas na aba Integração.</p>
@@ -141,9 +142,9 @@ function GastoDoPlano({ plano }) {
   const faltam = porClasse.filter((l) => l.semPrecoPrevisto > 0 || l.semPrecoEntregue > 0).map((l) => l.classe ?? 'sem classe')
   // Sem preço nenhum mostra "sem preço", não R$ 0,00.
   const reais = (v, m3, semPreco) => (m3 > 0 && semPreco >= m3 ? 'sem preço' : <>{formatarPreco(v)}{semPreco > 0 && <small> · {m3t(semPreco)} sem preço</small>}</>)
-  const colunas = (l) => (
+  const colunas = (l) => <><td>{m3t(l.solicitado)}</td><td>{reais(l.previsto, l.solicitado, l.semPrecoPrevisto)}</td>{doEntregue(l)}</>
+  const doEntregue = (l) => (
     <>
-      <td>{m3t(l.solicitado)}</td><td>{reais(l.previsto, l.solicitado, l.semPrecoPrevisto)}</td>
       <td>{m3t(l.entregue)}</td><td><b>{reais(l.gasto, l.entregue, l.semPrecoEntregue)}</b></td><td>{l.sobraM3 > 0 ? <>{m3t(l.sobraM3)}{l.sobra > 0 ? ` · ${formatarPreco(l.sobra)}` : ''}</> : '—'}</td>
     </>
   )
@@ -158,9 +159,14 @@ function GastoDoPlano({ plano }) {
       {faltam.length > 0 && <p className="erro-campo" role="status" style={{ margin: '4px 0 0' }}>⚠ Falta o preço por m³ de {faltam.join(', ')}: esse concreto está fora do custo. Inclua o preço acima.</p>}
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
-          <thead><tr><th>Classe</th><th>R$ por m³</th>{titulos}</tr></thead>
-          <tbody>{porClasse.map((l) => <tr key={l.classe}><td>{l.classe ?? 'Sem classe'}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td>{colunas(l)}</tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}><b>Total</b></td>{colunas(total)}</tr></tfoot>
+          <thead><tr><th>Classe</th><th>Slump</th><th>R$ por m³</th>{titulos}</tr></thead>
+          <tbody>{porClasse.map((l) => (
+            <Fragment key={l.classe}>
+              <tr><td><b>{l.classe ?? 'Sem classe'}</b></td><td>{l.slumps.length === 1 ? l.slumps[0].slump ?? 'sem slump' : l.slumps.length ? 'todos' : '—'}</td><td>{l.preco == null ? 'sem preço' : <>{formatarPreco(l.preco)}{l.slumps.length > 1 && <small> · média</small>}</>}</td>{colunas(l)}</tr>
+              {l.slumps.length > 1 && l.slumps.map((s) => <tr key={s.slump}><td /><td>{s.slump ?? 'sem slump'}</td><td>{s.preco == null ? 'sem preço' : formatarPreco(s.preco)}</td><td>—</td><td>—</td>{doEntregue(s)}</tr>)}
+            </Fragment>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={3}><b>Total</b></td>{colunas(total)}</tr></tfoot>
         </table>
       </div>
       <small className="sub" style={{ margin: 0 }}>Gasto = volume da nota de cada caminhão × o preço da classe e do slump dela. "Não lançado" já está dentro do gasto: é o que chegou e não foi para nenhuma peça.</small>

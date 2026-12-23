@@ -64,6 +64,13 @@ conferir('já há preço da classe, também o salvo antes de existir o slump', [
   const g = (itens, concs = [c]) => m.gastoDoPlano(concs, { precos: m.precosDoConcreto({ itens, pecas: {} }), volumeDe })
   const r = g([item('a', 'C40', 500), item('b', 'C50', 600)])
   conferir('gasto por classe: previsto pelo solicitado, gasto pela nota (fck da nota), sobra dentro do gasto', r.porClasse.map((l) => [l.classe, l.preco, l.solicitado, l.previsto, l.entregue, l.gasto, l.sobraM3, l.sobra]), [['C40', 500, 8, 4000, 8, 4000, 0.5, 250], ['C50', 600, 18, 10800, 17.5, 10500, 8.5, 5100]])
+  {
+    const doisSlumps = { ...c, caminhoes: [c.caminhoes[1], { ...c.caminhoes[2], slump: 18 }] }
+    const q = g([item('b', 'C50', 600, 'S100'), item('d', 'C50', 620, 'S160')], [doisSlumps]).porClasse.at(-1)
+    conferir('cada slump da classe com o preço e o gasto dele; a soma é a da classe', [q.slumps.map((x) => [x.slump, x.preco, x.entregue, x.gasto]), q.entregue, q.gasto], [[['S100', 600, 9, 5400], ['S160', 620, 8.5, 5270]], 17.5, 10670])
+    const pj = m.custoPorClasse([{ guid: 'A', classe: 'C50', volume: 10 }, { guid: 'B', classe: 'C35', volume: 2 }], m.precosDoConcreto({ itens: [item('b', 'C50', 600, 'S100'), item('d', 'C50', 620, 'S160'), item('e', 'C40', 500)], pecas: { A: ['d'] } }))
+    conferir('projeto: os dois slumps aparecem; só o das peças tem custo no total', pj.map((l) => [l.classe, l.slump, l.preco, l.pecas, l.custo, l.classeToda]), [['C35', null, null, 1, null, null], ['C50', 'S100', 600, 0, null, 6000], ['C50', 'S160', 620, 1, 6200, 6200]])
+  }
   conferir('o total e a concretagem fecham com as classes', [r.total.previsto, r.total.gasto, r.porConcretagem.map((l) => [l.numero, l.previsto, l.gasto])], [14800, 14500, [['4', 14800, 14500]]])
   const s = g([item('a', 'C40', 500)])
   conferir('classe sem preço fica fora do custo e é apontada', s.porClasse.map((l) => [l.classe, l.preco, l.gasto, l.semPrecoPrevisto, l.semPrecoEntregue]), [['C40', 500, 4000, 0, 0], ['C50', null, 0, 18, 17.5]])

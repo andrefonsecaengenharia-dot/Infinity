@@ -9,6 +9,7 @@ import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 import { ROSTO_COM_NOME, afastarRostos, tamanhoDoRosto } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
+import { procurar } from '../lib/incompatibilidades.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
 import { anguloDe, forcaDoContorno, pontoSolto } from '../lib/navegacao3d.js'
 import { quadradoDoRosto } from '../lib/fotos.js'
@@ -1162,6 +1163,29 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     return imagem
   }
 
+  // Peças de um grupo que cruzam as do outro (incompatibilidades.js), aos pedaços para a tela não travar.
+  // → { lista: [{ a, b, ponto, classeA, nomeA, classeB, nomeB }], longe }; null se o 3D foi fechado no meio.
+  async function cruzamentos(noA, noB, folga, aoAndar) {
+    const doGrupo = (vale) => [...pecas].filter(([id, p]) => p.partes && p.classe !== 'IFCSITE' && vale(id)).map(([id, p]) => ({
+      id, caixa: { min: p.caixa.min.toArray(), max: p.caixa.max.toArray() },
+      malha: () => p.partes.map((x) => ({ pos: formas[x.forma].g.attributes.position.array, idx: formas[x.forma].g.index.array, matriz: x.matriz.elements })),
+    }))
+    const busca = procurar(doGrupo(noA), doGrupo(noB), { folga })
+    for (;;) {
+      const ate = performance.now() + 30
+      let passo
+      do passo = busca.next(); while (!passo.done && performance.now() < ate)
+      if (passo.done) return { ...passo.value, lista: passo.value.lista.map((x) => ({ ...x, classeA: pecas.get(x.a).classe, nomeA: pecas.get(x.a).nome, classeB: pecas.get(x.b).classe, nomeB: pecas.get(x.b).nome })) }
+      aoAndar(passo.value)
+      await new Promise((r) => { setTimeout(r) })
+      if (destruido) return null
+    }
+  }
+  // Leva a câmera para perto de um ponto, sem mudar de onde se olha.
+  function focarEm([x, y, z], raioM = 2) {
+    if (!caminhar) nav.enquadrar(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, z), new THREE.Vector3(raioM, raioM, raioM)), nav.estado)
+  }
+
   ajustarTamanho()
   enquadrar(null, undefined, { duracao: 0, guardarAntes: false })
   montarContornos()
@@ -1183,6 +1207,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   return {
     versaoLeve,
+    cruzamentos,
+    focarEm,
     alfinetes,
     modoRostos,
     lugarEm,

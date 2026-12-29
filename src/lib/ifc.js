@@ -20,6 +20,7 @@ const CLASSES_IFC = {
   IFCROOF: 'cobertura', IFCRAILING: 'guarda_corpo', IFCCOVERING: 'revestimento',
   IFCBUILDINGELEMENTPROXY: 'outro', IFCPLATE: 'outro',
 }
+export const tipoDaClasse = (classe) => CLASSES_IFC[String(classe).toUpperCase()] ?? null
 // Coisas do IFC que não são obra (espaços, aberturas, eixos, anotações, mobília): não contam
 // como "peça sem tipo".
 const NAO_E_OBRA = /^IFC(SPACE|OPENINGELEMENT|GRID|ANNOTATION|FURNISHINGELEMENT|FURNITURE|VIRTUALELEMENT|SITE|BUILDING|BUILDINGSTOREY|DISTRIBUTIONPORT|SYSTEMFURNITUREELEMENT)$/

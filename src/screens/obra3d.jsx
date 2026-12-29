@@ -33,6 +33,8 @@ import { equipeNaData, momento, SITUACOES_COLABORADOR, situacaoDaAtividade as si
 import { alfinetes, corDoFuncionario, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, noBlocoAtual, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
+import { grupoDaClasse, mesmaPeca } from '../lib/incompatibilidades.js'
+import { AbaIncompatibilidades, COR_A, COR_B } from '../components/incompatibilidades.jsx'
 import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
 import { cronogramaParaXml, htmlCronogramaGantt } from '../lib/relatorioCronograma.js'
 import { registrosPorPeca, servicoDoRegistro, situacaoDosServicos, situacaoMdo, totalMedido } from '../lib/mdo.js'
@@ -90,7 +92,7 @@ export function Obra3D({ goto }) {
     escolherIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name)), aoLerIfc)),
     exemploIfc: () => ler(carregarIfcExemplo(), aoLerIfc),
     // Outra disciplina (pedido do dono, 29/12): abre por cima, só para ver no 3D, sem mexer no cronograma nem no orçamento.
-    abrirDisciplina: (e, disciplina) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name, { soVer: true, disciplina })), () => avisar(`✓ ${DISCIPLINAS[disciplina]} aberta no 3D`))),
+    abrirDisciplina: (e, disciplina) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name, { soVer: true, disciplina })), () => avisar(`✓ ${DISCIPLINAS[disciplina]} aberta no 3D. Veja a aba Incompatibilidades`))),
     usoIfc: (id, contar) => ler(definirUsoIfc(id, contar), () => avisar(contar ? 'O arquivo passou a contar no cronograma e no orçamento' : 'O arquivo ficou só para ver no 3D')),
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
     removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => avisar('Arquivo tirado da obra')),
@@ -258,7 +260,7 @@ async function lerCronogramaPdf(arquivo) {
 
 // Abas do Painel 4D/5D, na ordem do dia a dia: acompanhar, medir, orçar, programar; arquivos no fim.
 // Ordem pedida pelo dono (08/12): Integração, IFC, Execução %, Cronograma, Plano de concretagem, Acompanhamento e o resto.
-const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', carometro: 'Carômetro', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', ifc: 'Arquivos' }
+const ABAS = { integracao: 'Integração', propriedades: 'IFC', execucao: 'Execução %', cronograma: 'Cronograma', plano: 'Plano de concretagem', acompanhamento: 'Acompanhamento', pessoal: 'Pessoal', carometro: 'Carômetro', medicao: 'Medição', qualidade: 'Controle tecnológico', orcamento: 'Orçamento', simulacao: 'Simulação', incompat: 'Incompatibilidades', ifc: 'Arquivos' }
 
 function Painel3D({ data, goto, carga, nomeObra }) {
   const hoje = hojeISO()
@@ -325,6 +327,11 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   // Camadas do IFC (pedido do dono, 10/12): cada tipo de peça preenchido, em grade ou escondido. tipo → 'grade' | 'oculta'
   const [camadas, setCamadas] = useState({})
   const [verCamadas, setVerCamadas] = useState(false)
+  // Incompatibilidades entre disciplinas (pedido do dono, 29/12): null | { pct } | { lista, longe }; não é gravado.
+  const [buscaInc, setBuscaInc] = useState(null)
+  const [parInc, setParInc] = useState('')
+  const [repetidasInc, setRepetidasInc] = useState(false)
+  const [incVista, setIncVista] = useState(null) // id do cruzamento mostrado no 3D
   const [novoCam, setNovoCam] = useState(null) // Acompanhamento: formulário de caminhão novo aberto neste elemento
   const [caminhando, setCaminhando] = useState('') // andar dentro do modelo (pedido do dono, 10/12): '' | 'esperando' (clique no piso) | 'andando'
   const [pinturaCrono, setPinturaCrono] = useState('executado') // 3D da aba Cronograma: 'executado' (verde feito, vermelho falta) ou 'plano' (na data da régua)
@@ -586,6 +593,29 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const soParaVer = (id) => modelosSoVer.has(modeloDaPeca(id)) // peça de outra disciplina, aberta só para ver
   const tipoDaPeca = (id) => (soParaVer(id) ? `ifc:${modeloDaPeca(id)}` : (porId[id] ?? porId[String(id).split('~')[0]])?.tipo ?? '')
   const chaveCamadas = JSON.stringify(camadas)
+  async function procurarIncompatibilidades(as, bs, folga) {
+    if (!vizBase.current) return carga.avisar('Espere o 3D terminar de abrir.')
+    setIncVista(null); setParInc(''); setSel(null); setBuscaInc({ pct: 0 })
+    const soDesenho = new Set(data.modelo.soDesenho ?? []) // a estrutura repetida da arquitetura já saiu do 3D
+    const de = (ms) => (id) => ms.includes(modeloDaPeca(id)) && !soDesenho.has(id)
+    let r
+    try { r = await vizBase.current.cruzamentos(de(as), de(bs), folga, (pct) => setBuscaInc({ pct })) } catch { setBuscaInc(null); return carga.avisar('Não deu para comparar as disciplinas. Tente de novo.') }
+    if (r) setBuscaInc(r)
+  }
+  const inc = useMemo(() => {
+    const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
+    const pavDe = (id) => (porId[id] ?? porId[`${id}~p1`])?.pavimentoId ?? data.modelo.referencias?.[id] ?? null
+    const noAndar = (buscaInc?.lista ?? []).map((x) => {
+      const pav = pavDe(x.a) ?? pavDe(x.b), [gA, gB] = [grupoDaClasse(x.classeA, TIPOS), grupoDaClasse(x.classeB, TIPOS)]
+      return { ...x, id: `${x.a}|${x.b}`, pav, andar: nomePav[pav] ?? 'Sem pavimento', par: `${gA} × ${gB}`, nomeA: x.nomeA || gA, nomeB: x.nomeB || gB, repetida: mesmaPeca(x.classeA, x.classeB) }
+    }).filter((x) => !vista || vista.has(x.pav))
+    const todos = repetidasInc ? noAndar : noAndar.filter((x) => !x.repetida)
+    const itens = todos.filter((x) => !parInc || x.par === parInc)
+    const vista1 = itens.find((x) => x.id === incVista) ?? null
+    const acesos = vista1 ? [vista1] : itens
+    return { todos, itens, repetidas: noAndar.filter((x) => x.repetida).length, vista: vista1, ladoA: new Set(acesos.map((x) => x.a)), ladoB: new Set(acesos.map((x) => x.b)) }
+  }, [buscaInc, data, porId, andar, modoAndar, parInc, repetidasInc, incVista])
+  useEffect(() => { if (aba === 'incompat' && inc.vista) vizBase.current?.focarEm(inc.vista.ponto) }, [aba, inc.vista?.id])
   useEffect(() => { vizBase.current?.modoGrades((id) => camadas[tipoDaPeca(id)] === 'grade') }, [chaveCamadas, estado, data.modelo])
   // Ferramenta de corte (trim): o plano segue o mouse na peça; o toque corta ali.
   useEffect(() => {
@@ -841,6 +871,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   useEffect(() => {
     const v = vizBase.current
     if (!v) return
+    if (aba === 'incompat' && inc.vista) { const [x, y, z] = inc.vista.ponto; return v.alfinetes([{ id: 'cruzamento', x, y, z, cor: '#FF3B3B', texto: '!', nome: '' }]) }
     if (aba !== 'carometro' && aba !== 'simulacao') { v.alfinetes([]); return }
     const centro = (g) => (porGuidEl[g] ? v.centroDe(String(porGuidEl[g].id).split('~')[0]) : null) // parte de peça: o desenho é da peça inteira
     if (aba === 'simulacao') {
@@ -851,7 +882,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     const lista = alfinetes(caro.validas, centro)
     if (pontoCaro) lista.push({ id: 'novo', ...pontoCaro, cor: '#FFFFFF', texto: '+', nome: 'aqui' })
     v.alfinetes(lista)
-  }, [estado, aba, caro, pontoCaro, equipeSim])
+  }, [estado, aba, caro, pontoCaro, equipeSim, inc])
   const guidsDoFixo = new Set(Object.entries(data.orcamentoModelo?.pecas ?? {}).filter(([, ids]) => ids.includes(itemFixo)).map(([g]) => g))
   useEffect(() => {
     const estiloBase = (id) => (aba === 'carometro' ? (caro.pecas[porId[id]?.guid] ? { cor: caro.pecas[porId[id].guid].cor, opacidade: 1 } : { cor: '#55625B', opacidade: 0.25 })
@@ -862,7 +893,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : juntas.has(id) ? COR_JUNTAS
       : grupoNo3D ? (!grupoNo3D.ids.has(id) ? { cor: '#55625B', opacidade: 0.12 } : grupoNo3D.fora.has(porId[id].guid) ? COR_DESMARCADA : COR_JUNTAS)
       : etapaVista && !(naCrono && etapaVista.size === 1) ? (ligadas.has(id) ? COR_INTEGRADA : !etapaVista.has(id) ? { cor: '#55625B', opacidade: 0.12 } : COR_NAO_INTEGRADA)
-      : aba === 'ifc' || aba === 'propriedades' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
+      : aba === 'ifc' || aba === 'propriedades' || aba === 'incompat' ? null // cores do IFC (Arquivos e IFC); fechado, o 3D fica pintado pelo último painel
       : aba === 'integracao' ? (!projeto || !porId[id] ? null : ligadas.has(id) ? COR_INTEGRADA : COR_NAO_INTEGRADA)
       // mais de um caminhão (magenta) ganha da cor de concreto (pedido do dono, 10/12)
       : (aba === 'plano' || aba === 'qualidade' || aba === 'acompanhamento') && variosCaminhoes.has(porId[id]?.guid) && (aba !== 'qualidade' || !concAberta || guidsDaConc.has(porId[id]?.guid)) ? { cor: COR_VARIOS_CAMINHOES, opacidade: 1 }
@@ -897,12 +928,14 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       : projeto && aba === 'cronograma'
       ? (porId[id] ? estiloDoAvanco(situacaoAvanco(porId[id])) : null)
       : estiloDaPeca({ aba, pavimentoDaPeca: porId[id]?.pavimentoId ?? null, pavimentoEscolhido: aba === 'orcamento' ? pavEscolhido : null, mesEscolhido: mes, linhas }))
-    viz.current?.modoFantasma(aba === 'execucao')
+    const verInc = aba === 'incompat' && inc.itens.length > 0
+    const corInc = (id) => { const i = String(id).split('~')[0]; return inc.ladoA.has(i) ? { cor: COR_A, opacidade: 1 } : inc.ladoB.has(i) ? { cor: COR_B, opacidade: 1 } : { cor: '#55625B', opacidade: 0.12 } }
+    viz.current?.modoFantasma(aba === 'execucao' || verInc)
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
     // a outra disciplina fica nas cores do IFC dela; na simulação some, para não tapar a obra subindo
-    viz.current?.pintar((id) => (soParaVer(id) ? (aba === 'simulacao' ? { cor: '#2A332E', opacidade: 0 } : null) : !modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
-  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas, caro])
+    viz.current?.pintar((id) => (verInc ? corInc(id) : soParaVer(id) ? (aba === 'simulacao' ? { cor: '#2A332E', opacidade: 0 } : null) : !modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
+  }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas, caro, inc])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
     if (estado === 'pronto' && aba === 'simulacao' && sim) viz.current?.enquadrar(sim.ids)
@@ -1021,7 +1054,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
         </div>
-        {verCamadas && <PainelCamadas disciplinas={(data.modelo.modelos ?? []).filter((m) => m.soVer)} carga={carga} elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} />}
+        {verCamadas && <PainelCamadas disciplinas={(data.modelo.modelos ?? []).filter((m) => m.soVer)} carga={carga} elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} incompatibilidades={data.modelo.modelos?.length > 1 ? () => { setVerCamadas(false); setPainel(true); setAba('incompat') } : null} />}
         <div ref={faixaRef}>
           {itemFixo && (
             <div className="o3d-modo" role="status">
@@ -1118,7 +1151,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
       )}
 
       <nav className="o3d-ambientes" role="tablist" aria-label="Ambiente">
-        {Object.entries(ABAS).filter(([id]) => !['integracao', 'simulacao', 'execucao'].includes(id) || projeto).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
+        {Object.entries(ABAS).filter(([id]) => (id === 'incompat' ? data.modelo.modelos?.length > 1 : !['integracao', 'simulacao', 'execucao'].includes(id) || projeto)).map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} onClick={() => { setAba(id); setTocando(false); setMarcando(null) }}>{nome}</button>)}
       </nav>
 
       {sel && painelDoGrupo}
@@ -1309,6 +1342,11 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             <OrcamentoDaPeca key={elemento.guid} elemento={elemento} modelo={data.modelo} orcamento={data.orcamentoModelo} carga={carga} focado
               prazo={{ planejado: pecas[elemento.id] ?? null, tarefas: tarefasDaPeca(ligacoes, elemento.id).map((u) => nomeTarefa[u]).filter(Boolean), nomePavimento: nomePav[elemento.pavimentoId] ?? null, hoje }} />
           </details>
+        )}
+        {aba === 'incompat' && data.modelo.modelos?.length > 1 && (
+          <AbaIncompatibilidades modelos={data.modelo.modelos} busca={buscaInc} procurar={procurarIncompatibilidades} todos={inc.todos} itens={inc.itens}
+            repetidas={inc.repetidas} verRepetidas={repetidasInc} mudarRepetidas={(v) => { setRepetidasInc(v); setParInc('') }} par={parInc} mudarPar={(p) => { setParInc(p); setIncVista(null) }}
+            escolhida={inc.vista?.id ?? null} escolher={(id) => { setSel(null); setIncVista(id) }} nomeAndar={andar ? nomePav[andar] : ''} />
         )}
         {aba === 'ifc' && <AbaArquivos escondidos={arquivosEscondidos} alternar={(id) => setArquivosEscondidos((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })} modelo={data.modelo} cronograma={data.cronograma} ligacao={projeto && resumoDaLigacao(ligacoes, data.modelo)} carga={carga} conferir={() => setConferindo(true)} />}
         {aba === 'orcamento' && (
@@ -1625,7 +1663,7 @@ function CaminharNaTela({ tecla }) {
 }
 
 const MODOS_CAMADA = [['', 'Preenchida'], ['grade', 'Grade'], ['oculta', 'Oculta']]
-function PainelCamadas({ disciplinas, carga, elementos, semTipo, camadas, mudar, fechar }) {
+function PainelCamadas({ disciplinas, carga, elementos, semTipo, camadas, mudar, fechar, incompatibilidades }) {
   const conta = {}
   for (const e of elementos) conta[e.tipo ?? ''] = (conta[e.tipo ?? ''] ?? 0) + 1
   if (semTipo) conta[''] = (conta[''] ?? 0) + semTipo
@@ -1651,6 +1689,7 @@ function PainelCamadas({ disciplinas, carga, elementos, semTipo, camadas, mudar,
       {disciplinas.length > 0 && <b>Outras disciplinas (só para ver no 3D)</b>}
       {disciplinas.map((m) => linha(<>{DISCIPLINAS[m.disciplina]} <small className="sub">{m.arquivo}</small></>, camadas[`ifc:${m.id}`] ?? '', (x) => por(`ifc:${m.id}`, x), m.arquivo))}
       <AbrirDisciplina carga={carga} />
+      {incompatibilidades && <button className="btn leve" style={{ justifySelf: 'start' }} onClick={incompatibilidades}>Detectar incompatibilidades entre as disciplinas</button>}
       {linha(<b>Todas</b>, igual, todas, 'todas')}
       {tipos.map((t) => linha(<>{t ? TIPOS[t]?.nome ?? t : 'Sem tipo (instalações e outros)'} <small className="sub">{conta[t]}</small></>, camadas[t] ?? '', (m) => por(t, m), t || 'sem tipo'))}
     </div>

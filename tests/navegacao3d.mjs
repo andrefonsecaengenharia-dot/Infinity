@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { anguloDe, aproximar, ehTouchpad, eixos, encaixar, enquadrarCaixa, enquadrarRegiao, focar, girar, interpolar, mesmaVista, pontoEm, profundidade } from '../src/lib/navegacao3d.js'
+import { anguloDe, aproximar, ehTouchpad, eixos, encaixar, enquadrarCaixa, enquadrarRegiao, focar, girar, interpolar, mesmaVista, pontoEm, pontoSolto, profundidade } from '../src/lib/navegacao3d.js'
 
 let n = 0
 const ok = (c, m) => { assert.ok(c, m); n++ }
@@ -56,4 +56,13 @@ ok(ehTouchpad({ deltaY: 4, deltaX: 1, wheelDeltaY: -12, wheelDeltaX: -3 }), 'doi
 ok(ehTouchpad({ deltaY: 4, wheelDeltaY: -12 }, true), 'continua touchpad')
 ok(!ehTouchpad({ deltaY: 100, wheelDeltaY: -120 }, true), 'degrau de rodinha volta a mouse')
 ok(!ehTouchpad({ deltaX: 100, wheelDeltaX: -120, shiftKey: true }), 'Shift + rodinha não é touchpad')
+
+// soltar fora das peças: câmera a 10 m de altura e 40 m da obra, olhando para a frente (-Z)
+const obra = { centro: [0, 5, 0], tamanho: 30, chaoY: 0 }, olho = [0, 10, 40], reto = [0, 0, -1]
+const uni = (v) => v.map((c) => c / Math.hypot(...v))
+perto(pontoSolto(olho, uni([0, -10, -40]), reto, obra), [0, 0, 0], 'chão perto da obra')
+perto(pontoSolto(olho, uni([10, 20, -40]), reto, obra), [10, 30, 0], 'céu: no ar, na profundidade da obra')
+perto(pontoSolto(olho, uni([10, -2, -40]), reto, obra), [10, 8, 0], 'chão longe demais: no ar, junto da obra')
+ok(pontoSolto([0, 10, -20], uni([0, 1, -5]), reto, obra)[2] < -20, 'câmera depois da obra: à frente dela, nunca atrás')
+ok(pontoSolto([0, 10, 200], uni([0, -10, -20]), reto, obra)[1] >= -1e-9, 'nunca embaixo do chão')
 console.log(`${n}/${n} — câmera do 3D`)

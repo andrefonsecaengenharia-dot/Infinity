@@ -816,7 +816,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
   }
   function soltarRosto(id, e, noQuadro) {
     const lugar = noQuadro ? vizBase.current?.lugarEm(e) : null
-    if (!lugar) return carga.mdoSalva('Solte a foto em cima da obra, no 3D.')
+    if (!lugar) return carga.mdoSalva('Solte a foto dentro do quadro do 3D.')
     porNoLugar(id, lugar)
   }
   function abrirFichaCaro(id, atividadeId = null) { setFichaCaro({ id, atividadeId, vez: Date.now() }) }

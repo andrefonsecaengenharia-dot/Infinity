@@ -48,7 +48,9 @@ export function arrastarRosto(e, { f, situacao }, { soltar, clicar }) {
     const andou = Boolean(fantasma)
     fim()
     if (!andou) return clicar(f.id)
-    soltar(f.id, ev, Boolean(alvo?.contains(document.elementFromPoint(ev.clientX, ev.clientY))))
+    const q = alvo?.getBoundingClientRect() // pelo quadro, não pelo que está por cima: aviso, cubo e botões não recusam a foto
+    const dentro = q && ev.clientX >= q.left && ev.clientX <= q.right && ev.clientY >= q.top && ev.clientY <= q.bottom
+    soltar(f.id, ev, Boolean(dentro && !document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.caro-lateral, .caro-bandeja')))
   }
   const cancelar = (ev) => { if (ev.pointerId === pointerId) fim() }
   const tecla = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); fim() } }
@@ -67,7 +69,7 @@ export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, ab
     <div className="caro-bandeja">
       {marcandoDe
         ? <p className="caro-dica" role="status">Toque no 3D onde <b>{marcandoDe}</b> está trabalhando. <button className="link" onClick={desistir}>Cancelar</button></p>
-        : <p className="caro-dica">Arraste a foto para o lugar da obra. Toque nela para abrir a atividade.</p>}
+        : <p className="caro-dica">Arraste a foto para qualquer lugar do 3D. Toque nela para abrir a atividade.</p>}
       <ul className="caro-fila">
         {ordem.map((f) => {
           const s = situacaoDe[f.id]

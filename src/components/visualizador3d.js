@@ -10,7 +10,7 @@ import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 import { afastarRostos } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
-import { anguloDe } from '../lib/navegacao3d.js'
+import { anguloDe, pontoSolto } from '../lib/navegacao3d.js'
 import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
 import { criarCaixaDeCorte } from './caixaDeCorte.js'
 import { criarCuboDeVistas } from './cuboDeVistas.js'
@@ -558,10 +558,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     }
     mirar(e)
     if (aoTocarChao) {
-      // no modelo (carômetro): o ponto da peça tocada; senão, ou no canteiro, o chão
-      const acerto = tocarNoModelo ? comFacesDasGrades(() => raio.intersectObjects([solido], false))[0] : null
-      const ponto = acerto?.point ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
-      if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z }, tocarNoModelo ? pecasSob(e).ids[0] ?? null : null)
+      if (tocarNoModelo) { const { ponto, id } = lugarEm(e); aoTocarChao(ponto, id); return }
+      const ponto = raio.ray.intersectPlane(planoChao, new THREE.Vector3())
+      if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z }, null)
       return
     }
     if (caminhar?.esperando) { // o boneco começa onde se clicou (no piso)
@@ -797,7 +796,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
   // Com uma função, o próximo toque no 3D vira um ponto no chão (em vez de escolher peça).
   let tocarNoModelo = false
-  // fn(ponto) no próximo toque; noModelo: o ponto em cima da peça tocada (não no chão)
+  // fn(ponto, id) no próximo toque; noModelo: em qualquer lugar (lugarEm), não só no chão
   function escolherNoChao(fn, { noModelo = false } = {}) { aoTocarChao = fn; tocarNoModelo = noModelo }
 
   // Alfinetes do carômetro (22/12): foto ou iniciais num círculo da cor da pessoa, com o nome embaixo; sempre à vista
@@ -904,11 +903,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     limparRealce(); inicio = null
     aoApertarRosto(id, e)
   }, true)
-  // O lugar do modelo debaixo do dedo, para soltar um rosto: a peça à vista, senão o chão perto da obra. → { ponto, id } | null
+  // O lugar debaixo do dedo, para pôr um rosto: a peça à vista, senão o chão ou o ar (pontoSolto). → { ponto, id }
   function lugarEm(e) {
     const { ids, ponto } = pecasSob(e)
-    const p = ponto ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
-    return p && (ponto || p.distanceTo(centroModelo) <= tamanhoModelo) ? { ponto: { x: p.x, y: p.y, z: p.z }, id: ponto ? ids[0] ?? null : null } : null
+    if (ponto) return { ponto: { x: ponto.x, y: ponto.y, z: ponto.z }, id: ids[0] ?? null }
+    const [x, y, z] = pontoSolto(raio.ray.origin.toArray(), raio.ray.direction.toArray(), nav.camera.getWorldDirection(new THREE.Vector3()).toArray(), { centro: centroModelo.toArray(), tamanho: tamanhoModelo, chaoY })
+    return { ponto: { x, y, z }, id: null }
   }
   const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z, topo: c.max.y } }
 

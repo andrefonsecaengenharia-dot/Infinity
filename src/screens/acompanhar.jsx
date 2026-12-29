@@ -13,7 +13,7 @@ import { formatarNumero } from '../lib/formato.js'
 import { volumeDeProjeto } from '../lib/lancamentoConcreto.js'
 import { CORES_TIPO, COR_SEM_TIPO, pavimentosEmOrdem, pavimentosNaVista } from '../lib/modelo3d.js'
 import { useObra } from '../lib/ObraContext.jsx'
-import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, noBlocoAtual } from '../lib/carometro.js'
+import { alfinetes, alocacoesDasConcretagens, alocacoesValidas, iniciais, juntarAlocacoes, noBlocoAtual, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { TIPOS } from '../lib/orcamento4d.js'
 import { podeAbrir } from '../lib/permissoes.js'
 import { SITUACOES_PROGRAMACAO, andarDaObra, blocosDaProgramacao, itemDasPecas, programacaoDasConcretagens, quandoSera, resumoDaProgramacao } from '../lib/programacaoConcretagem.js'
@@ -79,8 +79,9 @@ function Painel({ data }) {
   const [aberto, setAberto] = useState(null) // id da concretagem escolhida
   const [sel, setSel] = useState(null) // id da peça tocada
   const [andar, setAndar] = useState(null) // null = até o andar em que a obra está (o normal); '' = prédio inteiro; id = até o que a pessoa escolheu
-  // Duas abas (pedido do dono, 22/12): o acompanhamento da execução e a Interação 4D (o prédio no tempo, só para ver)
+  // Três abas: o acompanhamento da execução, a Interação 4D (22/12) e o Carômetro, onde está cada funcionário (29/12)
   const [aba, setAba] = useState('execucao')
+  const [pessoa, setPessoa] = useState(null) // id do funcionário escolhido no Carômetro
   const [modo4d, setModo4d] = useState('plano') // 'plano' = pelo cronograma; 'real' = pelo que foi marcado na obra
   const [idx, setIdx] = useState(null) // posição da régua; null = hoje
   const [tocando, setTocando] = useState(false)
@@ -97,10 +98,11 @@ function Painel({ data }) {
     const car = data.carometro
     const prontas = pecasComLancamentoConcluido(data.concretagens.filter(ehConcretagemDoDia), volumeDe)
     const equipe = alocacoesValidas(noBlocoAtual(juntarAlocacoes(car?.alocacoes, alocacoesDasConcretagens(data.concretagens, car?.publico?.abertos ?? [], hoje), car?.ocultos), prontas), car?.publico?.pessoas ?? [])
+    const nomePav = Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome]))
     return {
-      equipe,
+      equipe, regiao: pecasDoCarometro(equipe), porAndar: resumoDoCarometro(equipe, [], (g) => nomePav[porGuid[g]?.pavimentoId] ?? null).porAndar,
       porId, porGuid, volumeDe, classeDe, itens, blocos: blocosDaProgramacao(itens, hoje), resumo: resumoDaProgramacao(itens, hoje), itemDe: itemDasPecas(itens),
-      nomePav: Object.fromEntries(data.modelo.pavimentos.map((p) => [p.id, p.nome])), soDesenho: new Set(data.modelo.soDesenho ?? []),
+      nomePav, soDesenho: new Set(data.modelo.soDesenho ?? []),
     }
   }, [data, hoje])
   const base4d = useMemo(() => {
@@ -125,7 +127,9 @@ function Painel({ data }) {
   }, [tocando, vel, sim])
   useEffect(() => { if (tocando && sim && iSim >= sim.instantes.length - 1) setTocando(false) }, [iSim, tocando, sim])
   const escolhido = c.itens.find((x) => x.id === aberto) ?? null
-  const vista = andar ?? andarDaObra(c.itens, data.modelo.pavimentos, (g) => (c.porGuid[g]?.tipo === 'fundacao' ? null : c.porGuid[g]?.pavimentoId), escolhido) ?? ''
+  const noCaro = aba === 'carometro'
+  const daPessoa = noCaro ? c.equipe.find((a) => a.funcionarioId === pessoa) ?? null : null
+  const vista = andar ?? (noCaro ? '' : andarDaObra(c.itens, data.modelo.pavimentos, (g) => (c.porGuid[g]?.tipo === 'fundacao' ? null : c.porGuid[g]?.pavimentoId), escolhido)) ?? ''
   const peca = c.porId[sel] ?? null
   const blocoTocado = peca?.guid && c.itemDe[peca.guid]?.blocos.find((b) => b.guid === peca.guid)
   const itemDaPeca = peca?.guid ? c.itemDe[peca.guid] ?? null : null
@@ -141,6 +145,7 @@ function Painel({ data }) {
     const novo = id ? parteDoToque(id, sel, viz.current?.partes ?? {}) : null
     const item = novo && c.itemDe[c.porId[novo]?.guid]
     setSel(novo)
+    if (noCaro) return setPessoa(c.equipe.find((a) => a.guids.includes(c.porId[novo]?.guid))?.funcionarioId ?? null)
     if (!item) return
     setAberto(item.id)
     setTimeout(() => document.getElementById(`prog-${item.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60)
@@ -171,6 +176,14 @@ function Painel({ data }) {
 
   useEffect(() => {
     if (no4d) return viz.current?.pintar((id) => sim.estilo(id, tSim))
+    // Carômetro: a região de cada um na cor dele e o resto apagado; com alguém escolhido, só a região dele acende.
+    if (noCaro) {
+      return viz.current?.pintar((id) => {
+        const g = c.porId[id]?.guid
+        if (daPessoa) return daPessoa.guids.includes(g) ? { cor: daPessoa.cor, opacidade: 1 } : FANTASMA
+        return c.regiao[g] ? { cor: c.regiao[g].cor, opacidade: 1 } : FANTASMA
+      })
+    }
     // Escolhida na lista: as peças a concretar ficam em laranja (pedido do dono, 21/12).
     const doEscolhido = escolhido && new Set(escolhido.pecas)
     viz.current?.pintar((id) => {
@@ -179,13 +192,15 @@ function Painel({ data }) {
       if (doEscolhido) return doEscolhido.has(g) ? { cor: SITUACOES_PROGRAMACAO[escolhido.situacao === 'programada' ? 'andamento' : escolhido.situacao].cor, opacidade: 1 } : FANTASMA
       return item ? { cor: SITUACOES_PROGRAMACAO[item.situacao].cor, opacidade: 1 } : vista ? FORA : FANTASMA
     })
-  }, [estado, aberto, vista, c, no4d, sim, tSim])
+  }, [estado, aberto, vista, c, no4d, sim, tSim, noCaro, daPessoa])
   useEffect(() => {
     const andares = no4d ? null : pavimentosNaVista(data.modelo.pavimentos, vista, 'ate') // no 4D, o prédio inteiro
     viz.current?.definirVisiveis((id) => !c.soDesenho.has(id) && (!andares || andares.has(c.porId[id]?.pavimentoId) || c.porId[id]?.tipo === 'fundacao'))
   }, [estado, vista, c, no4d])
   useEffect(() => { viz.current?.selecionar(sel) }, [estado, sel])
-  // Os alfinetes da equipe, só no acompanhamento e só nos andares mostrados
+  // Tocar no rosto escolhe a pessoa (só no Carômetro; aqui ninguém muda de lugar)
+  useEffect(() => { viz.current?.modoRostos?.(noCaro ? (id) => { setSel(null); setPessoa(id) } : null) }, [estado, noCaro])
+  // Os alfinetes da equipe, no acompanhamento e no Carômetro e só nos andares mostrados
   useEffect(() => {
     const v = viz.current
     if (!v?.alfinetes) return
@@ -199,33 +214,40 @@ function Painel({ data }) {
   const r = c.resumo
   return (
     <>
-      <ul className="acomp-resumo">
+      {!noCaro && <ul className="acomp-resumo">
         <li><small>Próxima concretagem</small><b>{r.proxima ? `${formatarData(r.proxima.data)}${r.proxima.inicio ? ` às ${r.proxima.inicio}` : ''}` : '—'}</b><span>{r.proxima ? `${r.quando} · ${r.proxima.nome}` : 'nenhuma programada'}</span></li>
         <li><small>Em andamento</small><b>{r.andamento}</b><span>{r.andamento === 1 ? 'concretagem' : 'concretagens'}</span></li>
         <li><small>Concluídas</small><b>{r.concluidas} de {r.total}</b><span>concretagens do plano</span></li>
         <li><small>Concreto lançado</small><b>{m3(r.lancado)}</b><span>de {m3(r.volume)} do IFC, no plano</span></li>
-      </ul>
+      </ul>}
       <div className="acomp-abas" role="tablist">
-        {[['execucao', 'Acompanhamento da execução'], ['4d', 'Interação 4D']].map(([k, nome]) => (
-          <button key={k} role="tab" aria-selected={aba === k} onClick={() => { setAba(k); setTocando(false); setSel(null) }}>{nome}</button>
+        {[['execucao', 'Acompanhamento da execução'], ['carometro', 'Carômetro'], ['4d', 'Interação 4D']].map(([k, nome]) => (
+          <button key={k} role="tab" aria-selected={aba === k} onClick={() => { setAba(k); setTocando(false); setSel(null); setAndar(null); setPessoa(null) }}>{nome}</button>
         ))}
       </div>
       <div className="acomp-grade">
         <section className="acomp-3d" aria-label="Modelo 3D da obra">
-          {aba === 'execucao' && <div className="acomp-barra">
+          {aba !== '4d' && <div className="acomp-barra">
             <label className="acomp-andar"><span>Mostrando até</span>
               <select className="campo-select" value={vista} onChange={(e) => { setAndar(e.target.value); setAberto(null); setSel(null) }}>
                 <option value="">Prédio inteiro</option>
                 {pavimentosEmOrdem(data.modelo.pavimentos).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
-            {(aberto || andar !== null || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(null); setSel(null) }}>Voltar ao andar da obra</button>}
+            {!noCaro && (aberto || andar !== null || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(null); setSel(null) }}>Voltar ao andar da obra</button>}
           </div>}
           {no4d && <p className="acomp-data4d" role="status">{rotuloDoInstante(tSim, sim.instantes[iSim]?.hora)}</p>}
           <div className="visor-3d" ref={area}>
             {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
             {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.{!data.texto?.every((a) => a.leve) && ' Abra o Infinity 4D-5D no computador uma vez: ele prepara uma versão leve do 3D para o celular.'}{motivo && <small className="sub"> Detalhe: {motivo}</small>}</p>}
-            {peca && (
+            {daPessoa && (
+              <div className="acomp-peca" role="status">
+                <b>{daPessoa.funcionario.nome}</b>
+                <span>{daPessoa.funcionario.funcao}</span>
+                <span>{ondeEsta(daPessoa, c)}</span>
+              </div>
+            )}
+            {peca && !daPessoa && (
               <div className="acomp-peca" role="status">
                 <b>{TIPOS[peca.tipo]?.nome ?? 'Elemento'} · {peca.nome || 'sem nome'}</b>
                 <span>{[c.nomePav[peca.pavimentoId], peca.guid && c.volumeDe(peca.guid) != null && m3(c.volumeDe(peca.guid)), peca.guid && c.classeDe(peca.guid)].filter(Boolean).join(' · ')}</span>
@@ -234,11 +256,17 @@ function Painel({ data }) {
               </div>
             )}
           </div>
-          {no4d ? <ul className="acomp-legenda" aria-label="Cores do 3D">{(sim.real ? LEGENDA_REAL : LEGENDA_PLANO).map(([cor, nome]) => <li key={nome}><i style={{ background: cor }} />{nome}</li>)}</ul> : <ul className="acomp-legenda" aria-label="Cores do 3D">
+          {no4d ? <ul className="acomp-legenda" aria-label="Cores do 3D">{(sim.real ? LEGENDA_REAL : LEGENDA_PLANO).map(([cor, nome]) => <li key={nome}><i style={{ background: cor }} />{nome}</li>)}</ul> : noCaro ? <p className="sub">Cada pessoa tem uma cor: a do rosto e a do lugar onde ela está trabalhando.</p> : <ul className="acomp-legenda" aria-label="Cores do 3D">
             {Object.entries(SITUACOES_PROGRAMACAO).map(([k, s]) => <li key={k}><i style={{ background: s.cor }} />{s.nome}</li>)}
             <li><i className="acomp-fora" />Fora da programação</li>
           </ul>}
         </section>
+        {noCaro && <OndeEstaCadaUm c={c} pessoa={daPessoa?.funcionarioId} escolher={(id) => {
+          setSel(null)
+          setAndar(null)
+          setPessoa(id)
+          if (id) area.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) // no celular a lista fica embaixo do 3D
+        }} />}
         {aba === '4d' && (
           <section className="acomp-lista" aria-label="Interação 4D">
             <h2>Interação 4D</h2>
@@ -276,6 +304,41 @@ function Painel({ data }) {
         </section>}
       </div>
     </>
+  )
+}
+
+// "Laje L2 · 2º Pavimento · bloco 1 de 3": o lugar da pessoa em palavras.
+function ondeEsta(a, c) {
+  const pecas = a.guids.map((g) => c.porGuid[g]).filter(Boolean)
+  const nome = pecas[0] && (pecas[0].nome || TIPOS[pecas[0].tipo]?.nome || 'Elemento')
+  return [
+    nome ? `${nome}${pecas.length > 1 ? ` e mais ${pecas.length - 1}` : ''}` : 'Ponto marcado no 3D',
+    [...new Set(pecas.map((e) => c.nomePav[e.pavimentoId]).filter(Boolean))].join(', '),
+    a.bloco && `bloco ${a.bloco.n} de ${a.bloco.de}`,
+  ].filter(Boolean).join(' · ')
+}
+
+// Carômetro de quem acompanha (pedido do dono, 29/12): só para ver. Tocar na pessoa mostra o lugar dela no 3D.
+function OndeEstaCadaUm({ c, pessoa, escolher }) {
+  const n = c.equipe.length
+  return (
+    <section className="acomp-lista" aria-label="Onde está cada funcionário">
+      <h2>Onde está cada funcionário</h2>
+      {!n ? <p className="sub">Ninguém está alocado na obra agora. Quando o engenheiro colocar a equipe no lugar, cada pessoa aparece aqui e no 3D.</p> : <>
+        <p className="sub">{n === 1 ? '1 pessoa na obra' : `${n} pessoas na obra`}. Toque no nome ou no rosto para ver o lugar. {pessoa && <button className="link" onClick={() => escolher(null)}>Ver todos</button>}</p>
+        <ul className="caro-resumo">{c.porAndar.map((x) => <li key={x.andar}><b>{x.nomes.length}</b><span>{x.andar}</span></li>)}</ul>
+        <ul className="acomp-pessoas">
+          {[...c.equipe].sort((a, b) => a.funcionario.nome.localeCompare(b.funcionario.nome, 'pt-BR')).map((a) => (
+            <li key={a.funcionarioId}>
+              <button aria-pressed={pessoa === a.funcionarioId} onClick={() => escolher(pessoa === a.funcionarioId ? null : a.funcionarioId)}>
+                <span className="caro-rosto" style={{ color: a.cor, borderColor: a.cor }} aria-hidden="true">{iniciais(a.funcionario.nome)}</span>
+                <span className="caro-nome"><b>{a.funcionario.nome}</b><small>{[a.funcionario.funcao, a.atividade].filter(Boolean).join(' · ')}</small><small className="caro-onde">{ondeEsta(a, c)}</small></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </section>
   )
 }
 

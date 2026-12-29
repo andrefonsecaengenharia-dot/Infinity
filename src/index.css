@@ -954,7 +954,8 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .acomp-despejo { margin-top: 8px; font-size: 14px; }
 .acomp-despejo p { display: flex; justify-content: space-between; gap: 10px; }
 .acomp-despejo b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.acomp-abas { display: flex; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--linha); overflow-x: auto; }
+.acomp-abas { display: flex; flex-wrap: wrap; gap: 0 6px; margin-bottom: 10px; border-bottom: 1px solid var(--linha); }
+.acomp .visor-3d { scroll-margin: 12px 0 90px; } /* a barra de baixo do celular não cobre o 3D */
 .acomp-abas button { min-height: 44px; padding: 8px 14px; border-bottom: 3px solid transparent; font-size: 15px; color: var(--tinta-2); white-space: nowrap; }
 .acomp-abas button[aria-selected=true] { color: var(--destaque); border-bottom-color: var(--destaque); font-weight: 600; }
 .acomp-modos { display: flex; gap: 6px; margin: 8px 0; }
@@ -1063,4 +1064,8 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-barras small { grid-column: 1 / -1; color: var(--tinta-2); }
 .caro-equipe { margin: 0; font-size: 14px; }
 .acomp-equipe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 6px 12px; font-size: 14px; }
+.acomp-pessoas { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.acomp-pessoas button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 1px solid var(--linha); border-radius: 8px; text-align: left; overflow-wrap: anywhere; }
+.acomp-pessoas button:hover { background: var(--papel-2); }
+.acomp-pessoas button[aria-pressed=true] { border-color: var(--destaque); background: var(--papel-2); }
 .acomp-equipe span { flex-basis: 100%; color: var(--tinta-2); }

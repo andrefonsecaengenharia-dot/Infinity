@@ -1,5 +1,5 @@
 // Atividades da equipe no Carômetro: situação, tempo, histórico, distribuição e rostos sem sobrepor.
-import { acaoNaAtividade, afastarRostos, distribuicaoAgora, equipeNaData, filtrarAtividades, horasDoPeriodo, intervalo, levarParaOLugar, minutosDaAtividade, montarAtividade, semTermino, situacaoDaAtividade, situacaoDoColaborador, textoDoTempo, validarAtividade } from '../src/lib/atividadesEquipe.js'
+import { acaoNaAtividade, afastarRostos, tamanhoDoRosto, distribuicaoAgora, equipeNaData, filtrarAtividades, horasDoPeriodo, intervalo, levarParaOLugar, minutosDaAtividade, montarAtividade, semTermino, situacaoDaAtividade, situacaoDoColaborador, textoDoTempo, validarAtividade } from '../src/lib/atividadesEquipe.js'
 
 let ok = 0, tot = 0
 function conferir(nome, veio, esperado) {
@@ -74,6 +74,8 @@ conferir('longe um do outro: ninguém sai do lugar', pos([{ id: 'a', x: 0, y: 0 
 const beira = afastarRostos([{ id: 'a', x: 100, y: 70 }, { id: 'b', x: 105, y: 70 }, { id: 'c', x: 110, y: 70 }], 60, 80, { w: 200, h: 300, acima: 60 })
 conferir('perto da beira: quem se afasta continua dentro do quadro', ['a', 'b', 'c'].every((id, i) => { const x = 100 + 5 * i + beira[id].dx, y = 70 + beira[id].dy; return x >= 30 && x <= 170 && y >= 60 && y <= 300 }), true)
 conferir('texto do tempo', [textoDoTempo(5), textoDoTempo(125), textoDoTempo(null)], ['5 min', '2h05', '—'])
+
+conferir('rosto do carômetro: pequeno no prédio inteiro, cresce ao aproximar e para de crescer', [0.16, 0.055, 0.03, 0.01, 0].map(tamanhoDoRosto), [24, 24, 40, 52, 52])
 
 console.log(`${ok}/${tot} — atividades da equipe`)
 process.exit(ok === tot ? 0 : 1)

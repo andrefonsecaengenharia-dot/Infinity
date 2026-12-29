@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
-import { afastarRostos } from '../lib/atividadesEquipe.js'
+import { ROSTO_COM_NOME, afastarRostos, tamanhoDoRosto } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
 import { anguloDe, pontoSolto } from '../lib/navegacao3d.js'
@@ -801,12 +801,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function escolherNoChao(fn, { noModelo = false } = {}) { aoTocarChao = fn; tocarNoModelo = noModelo }
 
   // Alfinetes do carômetro (22/12): foto ou iniciais num círculo da cor da pessoa, com o nome embaixo; sempre à vista
-  // (por cima das peças) e do mesmo tamanho na tela. lista: [{ id, x, y, z, cor, texto, nome, foto }].
+  // (por cima das peças). De longe são pequenos e sem o nome, para não poluir o 3D (pedido do dono, 29/12); crescem ao
+  // aproximar (tamanhoDoRosto). lista: [{ id, x, y, z, cor, texto, nome, foto }].
   const grupoAlfinetes = new THREE.Group()
   grupoAlfinetes.renderOrder = 10
   cena.add(grupoAlfinetes)
   const alfinetesVistos = new Map() // id → { chave, sprite }
-  const ROSTO = 58 // largura do marcador em pixels da tela, em qualquer zoom (dá para acertar com o dedo)
   const ALTO = 168 / 128, PONTA = 36 / 168 // proporção do desenho; a ponta que aponta o lugar fica nesta altura dele
   function desenharAlfinete(a, aoCarregar) {
     const tela = document.createElement('canvas')
@@ -865,7 +865,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const fios = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#FFFFFF', depthTest: false, transparent: true, opacity: 0.8 }))
   fios.renderOrder = 9; fios.frustumCulled = false; fios.visible = false
   cena.add(fios) // do rosto afastado até o lugar verdadeiro dele
-  let rostosNaTela = [] // [{ id, x, y }] centro do rosto, em pixels do quadro
+  let rostosNaTela = [] // [{ id, x, y, raio }] centro do rosto, em pixels do quadro
   function arrumarAlfinetes() {
     rostosNaTela = []
     fios.visible = false
@@ -880,14 +880,22 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       sprite.visible = pontoDaTela.z <= 1 && (!junto.length || junto.some((x) => pecas.get(x)?.visivel))
       if (sprite.visible) pontos.push({ id, z: pontoDaTela.z, x: ((pontoDaTela.x + 1) / 2) * w, y: ((1 - pontoDaTela.y) / 2) * h })
     }
-    const fora = afastarRostos(pontos, ROSTO, ROSTO * ALTO, { w, h, acima: ROSTO * ALTO * (1 - PONTA) })
+    if (!pontos.length) return
+    // um tamanho só para todos, pela distância média deles
+    const olho = cam.getWorldDirection(new THREE.Vector3())
+    const longe = nav.ortogonal ? 1 : pontos.reduce((s, { id }) => s + pontoDaTela.copy(alfinetesVistos.get(id).sprite.position).sub(cam.position).dot(olho), 0) / pontos.length
+    const rosto = tamanhoDoRosto(k * longe), comNome = rosto >= ROSTO_COM_NOME
+    const alto = comNome ? ALTO : ALTO * (1 - PONTA), ponta = comNome ? PONTA : 0 // sem o nome, o desenho acaba na ponta
+    const fora = afastarRostos(pontos, rosto, rosto * alto, { w, h, acima: rosto * alto * (1 - ponta) })
     const linhas = []
     for (const { id, x, y, z } of pontos) {
       const { sprite } = alfinetesVistos.get(id), { dx, dy } = fora[id]
-      sprite.scale.set(ROSTO * k, ROSTO * ALTO * k, 1)
-      sprite.center.set(0.5 - dx / ROSTO, PONTA + dy / (ROSTO * ALTO))
+      sprite.scale.set(rosto * k, rosto * alto * k, 1)
+      sprite.center.set(0.5 - dx / rosto, ponta + dy / (rosto * alto))
+      sprite.material.map.repeat.y = comNome ? 1 : 1 - PONTA
+      sprite.material.map.offset.y = comNome ? 0 : PONTA
       if (dx || dy) linhas.push(sprite.position, new THREE.Vector3(((x + dx) / w) * 2 - 1, 1 - ((y + dy) / h) * 2, z).unproject(cam))
-      rostosNaTela.push({ id, x: x + dx, y: y + dy - (72 / 128) * ROSTO }) // o centro do círculo fica 72 px (de 128) acima da ponta
+      rostosNaTela.push({ id, x: x + dx, y: y + dy - (72 / 128) * rosto, raio: Math.max(18, rosto / 2) }) // o centro do círculo fica 72 px (de 128) acima da ponta
     }
     if (linhas.length) { fios.geometry.dispose(); fios.geometry = new THREE.BufferGeometry().setFromPoints(linhas); fios.visible = true }
   }
@@ -897,7 +905,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function alfineteSob(e) {
     if (!aoApertarRosto || aoTocarChao || corte || caminhar) return null
     const r = desenho.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
-    return rostosNaTela.findLast((p) => Math.hypot(p.x - x, p.y - y) <= ROSTO / 2)?.id ?? null
+    const longe = (p) => Math.hypot(p.x - x, p.y - y)
+    return rostosNaTela.filter((p) => longe(p) <= p.raio).sort((a, b) => longe(a) - longe(b))[0]?.id ?? null // pequeno, o dedo pega um pouco em volta
   }
   pai.addEventListener('pointerdown', (e) => {
     if (e.target !== desenho.domElement || e.button !== 0 || nav.ferramenta) return

@@ -189,3 +189,8 @@ export function afastarRostos(pontos, largura, altura, quadro = null) {
   }
   return saida
 }
+
+// Largura do rosto do carômetro na tela, em pixels: o equivalente a 1,2 m da obra, de 24 (prédio inteiro) a 52 (de perto).
+// metrosPorPixel: quanto da obra cabe num pixel, na distância dos rostos. O nome só aparece quando dá para ler.
+export const ROSTO_COM_NOME = 40
+export const tamanhoDoRosto = (metrosPorPixel) => Math.round(Math.min(52, Math.max(24, 1.2 / Math.max(metrosPorPixel, 1e-6))))

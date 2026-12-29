@@ -95,6 +95,8 @@ export function interpolar(a, b, t) {
   const f = soma(foco(a), soma(foco(b), foco(a), -1), t)
   return { ...n, pos: soma(f, eixos(n).frente, -n.dist) }
 }
+// Força do contorno das peças (0 a 1): cheio de perto; de longe, com muitas linhas no mesmo pixel, bem suave.
+export const forcaDoContorno = (metrosPorPixel) => Math.min(1, Math.max(0.25, 0.04 / Math.max(metrosPorPixel, 1e-6)))
 export const mesmaVista = (a, b) => Math.hypot(...soma(a.pos, b.pos, -1)) < 1e-4 && Math.abs(a.yaw - b.yaw) + Math.abs(a.pitch - b.pitch) < 1e-5 && Math.abs(a.dist - b.dist) < 1e-4
 
 // Rolagem de mouse ou de touchpad? O navegador não diz. A rodinha anda em degraus de 120; dois dedos

@@ -10,7 +10,7 @@ import wasmUrl from 'web-ifc/web-ifc.wasm?url'
 import { ROSTO_COM_NOME, afastarRostos, tamanhoDoRosto } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
-import { anguloDe, pontoSolto } from '../lib/navegacao3d.js'
+import { anguloDe, forcaDoContorno, pontoSolto } from '../lib/navegacao3d.js'
 import { quadradoDoRosto } from '../lib/fotos.js'
 import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
 import { criarCaixaDeCorte } from './caixaDeCorte.js'
@@ -19,7 +19,13 @@ import { criarNavegacao } from './navegacaoRevit.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
-const OPACIDADE_FANTASMA = 0.16 // modo fantasma: uma camada só por pixel, não soma as de trás
+const CAMADA_LINHAS = 1 // o contorno das peças: só a câmera da tela o vê (a foto do relatório e o toque, não)
+// Fundo do 3D como no Revit (pedido do dono, 29/12): branco com contorno escuro (padrão) ou preto com contorno claro.
+const FUNDOS = {
+  branco: { fundo: '#FFFFFF', contorno: '#1B2420', forca: 0.9, neutra: '#4A5650', neutraForca: 1.7, apoio: '#1B2420', fantasma: 0.3, escolhida: '#B5D6FF' },
+  preto: { fundo: '#000000', contorno: '#E4ECE8', forca: 0.4, neutra: '#C8D6CF', neutraForca: 1, apoio: '#FFFFFF', fantasma: 0.16, escolhida: '#FFFFFF' },
+}
+const CHAVE_FUNDO = 'infinity:fundo3d'
 const SOLIDO_A_PARTIR = 0.9 // opacidade pedida igual ou acima disto é desenhada sólida
 // Cor de cada parte de uma peça cortada (trim), quando a aba não pinta: uma diferente da outra.
 const CORES_PARTES = ['#F5A524', '#B36BFF', '#FF5C8A', '#FFE14D', '#5C7CFF', '#FF8A3D', '#E8E8E8', '#2EE668', '#A0522D'] // nada perto do azul da seleção
@@ -38,7 +44,10 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const semNormais = !api
 
   const cena = new THREE.Scene()
-  cena.background = new THREE.Color('#08120C')
+  let nomeFundo = 'branco'
+  try { if (localStorage.getItem(CHAVE_FUNDO) === 'preto') nomeFundo = 'preto' } catch { /* sem acesso ao aparelho: branco */ }
+  const fundoAtual = () => FUNDOS[nomeFundo]
+  cena.background = new THREE.Color(fundoAtual().fundo)
   cena.add(new THREE.HemisphereLight('#ffffff', '#5a6a62', 2.4))
   const sol = new THREE.DirectionalLight('#ffffff', 1.6)
   sol.position.set(30, 60, 40)
@@ -119,7 +128,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   let vertices = 0, indicesTot = 0, instancias = 0
   for (const f of formas) { vertices += f.g.attributes.position.count; indicesTot += f.g.index.count }
   for (const p of pecas.values()) instancias += p.partes.length
-  const matSolido = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: semNormais })
+  const ATRAS_DA_LINHA = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } // a face recua um nada: o contorno não pisca
+  const matSolido = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: semNormais, ...ATRAS_DA_LINHA })
   const matVidro = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: OPACIDADE_VIDRO, depthWrite: false, flatShading: semNormais })
   const solido = new THREE.BatchedMesh(Math.max(1, instancias), Math.max(3, vertices), Math.max(3, indicesTot), matSolido)
   const vidro = new THREE.BatchedMesh(Math.max(1, instancias), Math.max(3, vertices), Math.max(3, indicesTot), matVidro)
@@ -144,7 +154,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   // soma até tapar o que está dentro. Aqui a da frente é desenhada primeiro e esconde as outras apagadas, e o que é
   // sólido (executado) aparece através dela.
   let fantasma = false
-  const opacidadeDoVidro = () => (fantasma ? OPACIDADE_FANTASMA : OPACIDADE_VIDRO)
+  const opacidadeDoVidro = () => (fantasma ? fundoAtual().fantasma : OPACIDADE_VIDRO) // fantasma: uma camada só por pixel, não soma as de trás
   function porFantasma(ligado) {
     fantasma = Boolean(ligado)
     matVidro.opacity = opacidadeDoVidro()
@@ -160,6 +170,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   // Cor e camada de cada pedaço pelo estado da peça: visível?, estilo pintado, selecionada?
   let selecionado = null
+  let emFoto = false
+  // A peça escolhida é branca; no fundo branco sumiria: fica azul bem claro (menos na foto do relatório).
+  const corPintada = (txt) => { const c = corDoTexto(txt); return ehBranca(c) && !emFoto ? corDoTexto(fundoAtual().escolhida) : c }
   function aplicar(id) {
     const p = pecas.get(id)
     if (!p) return
@@ -170,14 +183,16 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.needsUpdate = true }
       p.mat.depthWrite = !transparente || fantasma
       p.mat.opacity = transparente ? opacidadeDoVidro() : 1
-      p.mat.color.copy(corDoTexto(sel ? corSelecao : p.estilo ? p.estilo.cor : p.corBase))
+      p.mat.color.copy(sel ? corPintada(corSelecao) : p.estilo ? corPintada(p.estilo.cor) : corDoTexto(p.corBase))
       p.mat.wireframe = Boolean(p.linha)
-      for (const m of p.malhas) m.visible = p.visivel && opacidade > 0.02
+      p.matLinha.color.set((sel || p.estilo) && ehBranca(corDoTexto(sel ? corSelecao : p.estilo.cor)) ? COR_REALCE : fundoAtual().contorno)
+      p.matLinha.opacity = fundoAtual().forca
+      for (const m of p.malhas) { m.visible = p.visivel && opacidade > 0.02; m.children[0].visible = !transparente && !p.linha }
       return
     }
     for (const parte of p.partes) {
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
-      const cor = sel ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
+      const cor = sel ? corPintada(corSelecao) : p.estilo ? corPintada(p.estilo.cor) : parte.cor
       const noSolido = p.visivel && !p.cortada && !p.linha && opacidade >= SOLIDO_A_PARTIR
       const noVidro = p.visivel && !p.cortada && !p.linha && !noSolido && opacidade > 0.02
       solido.setVisibleAt(parte.iS, noSolido)
@@ -188,13 +203,15 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     corNasGrades(id)
   }
 
-  // ── Grades (pedido do dono, 10/12): a peça só com as arestas, na sua cor; por peça (camadas) ──
-  // Montadas na 1ª vez que se pedem: uma linha só para o modelo todo; cada pedaço guarda a faixa dele.
+  // ── Arestas: o contorno da peça preenchida, como no Revit (29/12), e a peça em grade (10/12), só com elas ──
+  // Uma linha só para o modelo todo; cada pedaço guarda a faixa dele.
   let grades = null
   let emLinhaDe = () => false // id → a peça fica em grade?
+  let temGrade = false
   // Visual técnico (pedido do dono, 10/12): peça neutra (sem pintura ou pintada de cinza/apagada) vira traço
   // claro e suave; apagada (transparente) também; peça com cor de destaque (azul, verde, vermelho…) fica cheia.
-  const LINHA_NEUTRA = new THREE.Color('#C8D6CF')
+  const COR_REALCE = '#4DA3FF'
+  const ehBranca = (cor) => cor.r + cor.g + cor.b > 2.9 // a peça escolhida: ganha contorno azul
   const hslTmp = {}
   function corNasGrades(id) {
     const p = pecas.get(id)
@@ -204,49 +221,76 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
       let cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
       const neutra = id !== selecionado && (!p.estilo || opacidade < SOLIDO_A_PARTIR || cor.getHSL(hslTmp).s < 0.2) // apagada é contexto
-      if (neutra) cor = LINHA_NEUTRA
-      const alfa = !p.linha || !p.visivel || p.cortada || opacidade <= 0.02 ? 0
-        : neutra ? (opacidade < 0.2 ? 0.16 : 0.3)
-        : 1
-      for (let i = parte.grade[0] * 4; i < parte.grade[1] * 4; i += 4) { c[i] = cor.r; c[i + 1] = cor.g; c[i + 2] = cor.b; c[i + 3] = alfa }
+      let alfa = 0
+      if (!p.visivel || p.cortada || opacidade <= 0.02) alfa = 0
+      else if (p.linha) {
+        if (neutra) cor = corDoTexto(fundoAtual().neutra)
+        alfa = neutra ? (opacidade < 0.2 ? 0.16 : 0.3) * fundoAtual().neutraForca : 1
+      } else if (opacidade >= SOLIDO_A_PARTIR) { // preenchida: o contorno; a apagada fica sem, senão as de trás viram um emaranhado
+        const escolhida = (id === selecionado || p.estilo) && ehBranca(cor)
+        cor = corDoTexto(escolhida ? COR_REALCE : fundoAtual().contorno)
+        alfa = escolhida ? 1 : fundoAtual().forca
+      }
+      const r = cor.r * 255, g = cor.g * 255, b = cor.b * 255
+      for (let i = parte.grade[0] * 4; i < parte.grade[1] * 4; i += 4) { c[i] = r; c[i + 1] = g; c[i + 2] = b; c[i + 3] = alfa * 255 }
     }
     grades.cor.needsUpdate = true
   }
-  function montarGrades() {
+  // Montar as arestas de um IFC grande demora: vai aos pedaços (cada yield é uma pausa), com o 3D já na tela.
+  // limite: passou dele, desiste (memória do celular); a peça em grade, que a pessoa pediu, não tem limite.
+  function* montarGrades(limite) {
     const arestas = new Map() // forma → posições das arestas (a forma repetida é calculada uma vez)
     let total = 0
     for (const p of pecas.values()) for (const parte of p.partes ?? []) {
-      if (!arestas.has(parte.forma)) arestas.set(parte.forma, new THREE.EdgesGeometry(formas[parte.forma].g, 20).attributes.position.array)
+      if (!arestas.has(parte.forma)) { arestas.set(parte.forma, new THREE.EdgesGeometry(formas[parte.forma].g, 20).attributes.position.array); yield }
       const n = arestas.get(parte.forma).length / 3
       parte.grade = [total, total + n]
       total += n
+      if (total > limite) return
     }
     const pos = new Float32Array(total * 3)
     const v = new THREE.Vector3()
-    for (const p of pecas.values()) for (const parte of p.partes ?? []) {
-      const a = arestas.get(parte.forma)
-      for (let i = 0, j = parte.grade[0] * 3; i < a.length; i += 3, j += 3) {
-        v.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(parte.matriz)
-        pos[j] = v.x; pos[j + 1] = v.y; pos[j + 2] = v.z
+    for (const p of pecas.values()) {
+      for (const parte of p.partes ?? []) {
+        const a = arestas.get(parte.forma)
+        for (let i = 0, j = parte.grade[0] * 3; i < a.length; i += 3, j += 3) {
+          v.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(parte.matriz)
+          pos[j] = v.x; pos[j + 1] = v.y; pos[j + 2] = v.z
+        }
       }
+      yield
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    const cor = new THREE.BufferAttribute(new Float32Array(total * 4), 4)
+    const cor = new THREE.BufferAttribute(new Uint8Array(total * 4), 4, true)
     g.setAttribute('color', cor)
     const linhas = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }))
     linhas.frustumCulled = false
-    linhas.raycast = () => {} // o toque continua achando a peça pelas faces (escondidas, mas no lugar)
+    linhas.layers.set(CAMADA_LINHAS) // o toque continua achando a peça pelas faces
     cena.add(linhas)
-    grades = { linhas, cor }
+    grades = { linhas, cor, total }
     for (const id of pecas.keys()) corNasGrades(id)
+  }
+  let esperaMontagem = 0
+  function montarContornos() {
+    const montagem = montarGrades(window.matchMedia?.('(pointer: coarse)').matches ? 1.2e6 : 6e6)
+    const seguir = () => {
+      const ate = performance.now() + 10
+      while (performance.now() < ate) if (montagem.next().done) return desenhar()
+      esperaMontagem = setTimeout(seguir)
+    }
+    esperaMontagem = setTimeout(seguir, 300)
   }
   // modoGrades(true/false) vale para todas; modoGrades(id => boolean) escolhe peça por peça.
   function modoGrades(qual) {
     emLinhaDe = typeof qual === 'function' ? qual : () => Boolean(qual)
     const mudou = []
     for (const [id, p] of pecas) { const v = Boolean(emLinhaDe(id)); if (Boolean(p.linha) !== v) { p.linha = v; mudou.push(id) } }
-    if (!grades && [...pecas.values()].some((p) => p.linha && p.partes)) montarGrades()
+    temGrade = [...pecas.values()].some((p) => p.linha)
+    if (!grades && temGrade) { // pediu agora: monta de uma vez
+      clearTimeout(esperaMontagem)
+      for (const _ of montarGrades(Infinity));
+    }
     for (const id of mudou) aplicar(id)
     desenhar()
   }
@@ -278,8 +322,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const nav = criarNavegacao({
     pai, dom: desenho.domElement, conteudoDaTela,
     desenhar: () => desenhar(), desenharJa: () => desenharJa(),
-    aoComecar() { limparRealce(); if (resolucaoCheia > 1) desenho.setPixelRatio(1) }, // andando, mais leve
-    aoTerminar() { if (resolucaoCheia > 1) desenho.setPixelRatio(resolucaoCheia) },
+    aoComecar() { limparRealce(); if (grades?.total > 1e6 && !temGrade) grades.linhas.visible = false; if (resolucaoCheia > 1) desenho.setPixelRatio(1) }, // andando, mais leve
+    aoTerminar() { if (grades) grades.linhas.visible = true; if (resolucaoCheia > 1) desenho.setPixelRatio(resolucaoCheia) },
     pontoSob: (e) => pecasSob(e).ponto,
     caixaModelo: () => caixaAVista(),
     caixaSelecao: () => caixaDaSelecao(),
@@ -300,6 +344,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     pendente = false
     if (destruido) return
     nav.antesDeDesenhar(); caixaCorte.antesDeDesenhar(); arrumarAlfinetes()
+    nav.camera.layers.enable(CAMADA_LINHAS)
+    if (grades) { // de longe o contorno afina, senão a torre vira uma mancha
+      const cam = nav.camera, h = desenho.domElement.clientHeight || 1
+      const mPorPixel = nav.ortogonal ? (cam.top - cam.bottom) / h : (2 * Math.tan((cam.fov * Math.PI) / 360) * nav.estado.dist) / h
+      grades.linhas.material.opacity = temGrade ? 1 : forcaDoContorno(mPorPixel)
+    }
     desenho.clippingPlanes = caixaCorte.planos()
     desenho.autoClear = true
     desenho.render(cena, nav.camera)
@@ -370,11 +420,21 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     nav.irPara({ pos: c.pos, yaw: c.yaw, pitch: c.pitch, dist: c.dist })
   }
   function definirCasa() { try { localStorage.setItem(chaveCasa, JSON.stringify({ ...nav.estado, orto: nav.ortogonal })) } catch { /* sem espaço no aparelho: fica a inicial */ } }
+  function trocarFundo() { // vale para todos os 3D e fica guardado neste aparelho
+    nomeFundo = nomeFundo === 'branco' ? 'preto' : 'branco'
+    try { localStorage.setItem(CHAVE_FUNDO, nomeFundo) } catch { /* sem espaço no aparelho: vale só agora */ }
+    cena.background = new THREE.Color(fundoAtual().fundo)
+    plano.material.color.set(fundoAtual().apoio); fios.material.color.set(fundoAtual().apoio)
+    matVidro.opacity = opacidadeDoVidro()
+    for (const id of pecas.keys()) aplicar(id)
+    for (const f of nav.avisos) f()
+    desenhar()
+  }
   function alternarCaixa() {
     if (caixaCorte.ligada()) caixaCorte.desligar(); else caixaCorte.ligar(caixaDaSelecao() ?? caixaAVista())
     for (const f of nav.avisos) f()
   }
-  const cubo = criarCuboDeVistas(pai, nav, { caixa: () => caixaAVista(), irParaCasa, definirCasa, corte: { ligada: caixaCorte.ligada, alternar: alternarCaixa } })
+  const cubo = criarCuboDeVistas(pai, nav, { caixa: () => caixaAVista(), irParaCasa, definirCasa, corte: { ligada: caixaCorte.ligada, alternar: alternarCaixa }, fundo: { branco: () => nomeFundo === 'branco', alternar: trocarFundo } })
   // Atalhos: 'tudo', 'selecao', 'regiao', 'anterior'… (ver comandos em navegacaoRevit.js)
   function navegar(comando) { if (!caminhar) nav.comandos[comando]?.() }
 
@@ -393,7 +453,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     return { ids, ponto: acertos[0]?.point ?? null }
   }
   // Realce: o contorno azul da peça debaixo do mouse, antes do clique. Tab passa para a que está atrás.
-  const matRealce = new THREE.LineBasicMaterial({ color: '#4DA3FF', depthTest: false })
+  const matRealce = new THREE.LineBasicMaterial({ color: COR_REALCE, depthTest: false })
   const realce = new THREE.Group()
   realce.renderOrder = 9
   cena.add(realce)
@@ -669,7 +729,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const vetorDo = (eixo, sinal) => new THREE.Vector3(eixo === 'x' ? sinal : 0, eixo === 'y' ? sinal : 0, eixo === 'z' ? sinal : 0)
   function cortes(lista) {
     for (const [id, p] of [...pecas]) {
-      if (p.malhas) { for (const m of p.malhas) cena.remove(m); p.mat.dispose(); pecas.delete(id); if (selecionado === id) selecionado = null }
+      if (p.malhas) { for (const m of p.malhas) cena.remove(m); p.mat.dispose(); p.matLinha.dispose(); pecas.delete(id); if (selecionado === id) selecionado = null }
       else if (p.cortada) { p.cortada = false; aplicar(id) }
     }
     malhasCortadas.length = 0
@@ -688,19 +748,24 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
           ...(g[k][0] > 1e-6 ? [new THREE.Plane(vetorDo(k, 1), -real(k, g[k][0]))] : []),
           ...(g[k][1] < 1 - 1e-6 ? [new THREE.Plane(vetorDo(k, -1), real(k, g[k][1]))] : []),
         ])
-        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: Boolean(emLinhaDe(idParte)), flatShading: semNormais })
+        const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, clippingPlanes: planos, wireframe: Boolean(emLinhaDe(idParte)), flatShading: semNormais, ...ATRAS_DA_LINHA })
+        const matLinha = new THREE.LineBasicMaterial({ clippingPlanes: planos, transparent: true, depthWrite: false })
         const malhas = inteira.partes.map((pedaco) => {
           const m = new THREE.Mesh(formas[pedaco.forma].g, mat)
           m.matrixAutoUpdate = false
           m.matrix.copy(pedaco.matriz)
           m.userData.id = idParte
+          if (!contornos.has(m.geometry)) contornos.set(m.geometry, new THREE.EdgesGeometry(m.geometry, 20))
+          const l = new THREE.LineSegments(contornos.get(m.geometry), matLinha)
+          l.layers.set(CAMADA_LINHAS)
+          m.add(l)
           cena.add(m)
           malhasCortadas.push(m)
           return m
         })
         const caixaParte = inteira.caixa.clone()
         for (const k of ['x', 'y', 'z']) { caixaParte.min[k] = real(k, g[k][0]); caixaParte.max[k] = real(k, g[k][1]) }
-        pecas.set(idParte, { malhas, mat, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length], linha: Boolean(emLinhaDe(idParte)) })
+        pecas.set(idParte, { malhas, mat, matLinha, caixa: caixaParte, visivel: inteira.visivel, estilo: null, classe: inteira.classe, nome: inteira.nome, corBase: CORES_PARTES[i % CORES_PARTES.length], linha: Boolean(emLinhaDe(idParte)) })
         aplicar(idParte)
       })
     }
@@ -712,7 +777,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   // aoCortar({ eixo, em, ponto }) com a posição e o ponto de 0 a 1. eixo null = o lado mais comprido
   // da peça. Devolve o eixo usado. modoCortar(null) sai.
   let corte = null
-  const plano = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false }))
+  const plano = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: fundoAtual().apoio, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false }))
   plano.renderOrder = 10
   plano.visible = false
   cena.add(plano)
@@ -862,7 +927,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   }
   // Antes de cada desenho: o tamanho certo em pixels e os que ficariam por cima um do outro, afastados (só o desenho
   // anda; a posição no modelo é a mesma). Guarda onde cada rosto ficou, para achar o que está debaixo do dedo.
-  const fios = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#FFFFFF', depthTest: false, transparent: true, opacity: 0.8 }))
+  const fios = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: fundoAtual().apoio, depthTest: false, transparent: true, opacity: 0.8 }))
   fios.renderOrder = 9; fios.frustumCulled = false; fios.visible = false
   cena.add(fios) // do rosto afastado até o lugar verdadeiro dele
   let rostosNaTela = [] // [{ id, x, y, raio }] centro do rosto, em pixels do quadro
@@ -1066,8 +1131,12 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function foto(id) {
     if (!pecas.has(id)) return null
     const anterior = selecionado
+    emFoto = true
     selecionar(id)
+    aplicar(id)
     const imagem = fotografar(pecas.get(id).caixa, new THREE.Vector3(1, 0.8, 1.2), 2.6)
+    emFoto = false
+    aplicar(id)
     selecionar(anterior)
     return imagem
   }
@@ -1095,6 +1164,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
 
   ajustarTamanho()
   enquadrar(null, undefined, { duracao: 0, guardarAntes: false })
+  montarContornos()
 
   // A versão leve de um dos arquivos (para o computador gravar e o celular abrir): só as formas e os pedaços dele.
   function versaoLeve(prefixo) {
@@ -1140,14 +1210,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     destruir() {
       destruido = true
       modoCaminhar(false)
-      clearTimeout(espera)
+      clearTimeout(espera); clearTimeout(esperaMontagem)
       window.removeEventListener('keydown', aoTab, true)
       if (esperaToque) clearTimeout(esperaToque.id)
       cancelAnimationFrame(quadro)
       observador.disconnect()
       cubo.destruir(); caixaCorte.destruir(); nav.destruir()
       solido.dispose(); vidro.dispose(); matSolido.dispose(); matVidro.dispose()
-      for (const p of pecas.values()) if (p.mat) p.mat.dispose()
+      for (const p of pecas.values()) if (p.mat) { p.mat.dispose(); p.matLinha.dispose() }
       for (const f of formas) f.g.dispose()
       plano.geometry.dispose(); plano.material.dispose(); fios.geometry.dispose(); fios.material.dispose()
       grupoCanteiro.traverse((o) => o.geometry?.dispose()); for (const m of matDe.values()) m.dispose()

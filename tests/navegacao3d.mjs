@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { anguloDe, aproximar, ehTouchpad, eixos, encaixar, enquadrarCaixa, enquadrarRegiao, focar, girar, interpolar, mesmaVista, pontoEm, pontoSolto, profundidade } from '../src/lib/navegacao3d.js'
+import { anguloDe, aproximar, ehTouchpad, eixos, encaixar, enquadrarCaixa, enquadrarRegiao, focar, girar, interpolar, mesmaVista, pontoEm, pontoSolto, profundidade, forcaDoContorno } from '../src/lib/navegacao3d.js'
 
 let n = 0
 const ok = (c, m) => { assert.ok(c, m); n++ }
@@ -65,4 +65,6 @@ perto(pontoSolto(olho, uni([10, 20, -40]), reto, obra), [10, 30, 0], 'céu: na p
 perto(pontoSolto(olho, uni([10, -2, -40]), reto, obra), [10, 8, 0], 'ao lado: na profundidade da obra, não no chão lá atrás')
 ok(pontoSolto([0, 10, -20], uni([0, 1, -5]), reto, obra)[2] < -20, 'câmera depois da obra: à frente dela, nunca atrás')
 ok(pontoSolto([0, 10, 200], uni([0, -10, -20]), reto, obra)[1] >= -1e-9, 'nunca embaixo do chão')
+ok(forcaDoContorno(0.03) === 1 && forcaDoContorno(0) === 1, 'contorno cheio de perto')
+ok(forcaDoContorno(0.08) === 0.5 && forcaDoContorno(1) === 0.25, 'contorno suave de longe, sem sumir')
 console.log(`${n}/${n} — câmera do 3D`)

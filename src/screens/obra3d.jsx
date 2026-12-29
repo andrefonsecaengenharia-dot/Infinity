@@ -5002,7 +5002,7 @@ function DividirPeca({ elemento, carga, fechar, escolher, cortando, cortar, troc
         {!cortando
           ? <button className="btn" onClick={() => cortar(true)}>✂ Cortar com o mouse{parte?.corte ? ' (mais um corte)' : ''}</button>
           : <>
-            <p className="sub" style={{ margin: 0 }} role="status">Passe o mouse na peça: o plano branco mostra onde vai cortar ({NOME_EIXO[cortando.eixo] ?? ''}). Clique para cortar ali. Cada parte fica de uma cor.</p>
+            <p className="sub" style={{ margin: 0 }} role="status">Passe o mouse na peça: o plano mostra onde vai cortar ({NOME_EIXO[cortando.eixo] ?? ''}). Clique para cortar ali. Cada parte fica de uma cor.</p>
             <button className="btn leve" onClick={trocarEixo}>Trocar a direção do corte</button>
             <button className="link" onClick={() => cortar(false)}>Cancelar o corte</button>
           </>}

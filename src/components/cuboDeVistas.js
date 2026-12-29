@@ -16,11 +16,12 @@ const ICONES = {
   anterior: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 1 5 5',
   casa: 'M3 11l9-8 9 8M6 9v11h12V9',
   projecao: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+  fundo: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 3v18M15 4v16M18 6v12',
   corte: 'M3 8h13v13H3zM8 3h13v13M2 14h15',
 }
 const icone = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`
 
-// op: { caixa() → Box3 a enquadrar, irParaCasa(), definirCasa(), corte: { ligada(), alternar() } }
+// op: { caixa() → Box3 a enquadrar, irParaCasa(), definirCasa(), corte: { ligada(), alternar() }, fundo: { branco(), alternar() } }
 export function criarCuboDeVistas(pai, nav, op) {
   const botao = (classe, rotulo, fazer) => {
     const b = document.createElement('button')
@@ -92,10 +93,13 @@ export function criarCuboDeVistas(pai, nav, op) {
   item('Ir para a Home', op.irParaCasa)
   item('Definir vista atual como Home', op.definirCasa)
   const itemProjecao = item('Alternar perspectiva/ortogonal', nav.comandos.projecao)
+  const itemFundo = item('Fundo preto', op.fundo.alternar)
   cubo.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); abrirMenu(true) })
   const casa = botao('o3d-cubo-casa', 'Vista inicial (Home)', op.irParaCasa)
   casa.innerHTML = icone(ICONES.casa)
-  cubo.append(casa, dado)
+  const fundo = botao('o3d-cubo-casa o3d-cubo-fundo', 'Fundo do 3D', op.fundo.alternar)
+  fundo.innerHTML = icone(ICONES.fundo)
+  cubo.append(casa, fundo, dado)
 
   const barra = document.createElement('div')
   barra.className = 'o3d-nav'
@@ -113,6 +117,9 @@ export function criarCuboDeVistas(pai, nav, op) {
     b.projecao.setAttribute('aria-pressed', nav.ortogonal)
     b.projecao.title = nav.ortogonal ? 'Ortogonal · trocar para perspectiva' : 'Perspectiva · trocar para ortogonal'
     itemProjecao.textContent = nav.ortogonal ? 'Alternar para perspectiva' : 'Alternar para ortogonal'
+    fundo.title = op.fundo.branco() ? 'Fundo branco · trocar para preto' : 'Fundo preto · trocar para branco'
+    fundo.setAttribute('aria-label', fundo.title)
+    itemFundo.textContent = op.fundo.branco() ? 'Fundo preto' : 'Fundo branco'
     b.corte.setAttribute('aria-pressed', op.corte.ligada())
   }
   nav.avisos.add(atualizar)

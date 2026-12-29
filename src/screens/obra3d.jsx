@@ -2067,7 +2067,7 @@ function PlanoDeConcretagem({ custoDe, relatorio, irAcompanhamento, nVarios = 0,
           {proc.map(({ etapa: e, conc, sit }) => (
             <li key={e.id} className="o3d-etapa-linha"><button className="btn leve" style={{ flex: 1, textAlign: 'left' }} onClick={() => setJanela(e.id)}>
               <i className="o3d-cor-etapa" style={{ background: cores[e.id] }} />{e.nome}{e.data ? ` · ${formatarData(e.data)}` : ''}{conc ? ` · concretagem nº ${conc.numero || '—'}${conc.finalizada ? ` · ${textoMinutos(duracaoDaConcretagem(conc))}` : sit.tom === 'critico' ? '' : ' · em andamento'}` : ''} · {sit.tom === 'critico' ? <b className="o3d-aceite reprovado">{sit.texto}</b> : sit.texto}
-              {(() => { const c = custoDe(conc?.pecas ?? e.pecas, conc ? [conc] : []); return c && <small style={{ display: 'block' }}>programado {formatarPreco(c.programado)} · lançado {formatarPreco(c.lancado)}{c.m3SemPreco > 0 ? ' (há classe sem preço)' : ''}</small> })()}
+              {(() => { const c = custoDe(conc?.pecas ?? e.pecas, conc ? [conc] : []); return c && <small style={{ display: 'block' }}>programado {formatarPreco(c.programado)} · a pagar {formatarPreco(c.pagar)}{c.perda > 0 ? ` (perda ${formatarPreco(c.perda)})` : ''}{c.m3SemPreco > 0 ? ' (há classe sem preço)' : ''}</small> })()}
             </button>
               {/* relatório e lixeira na própria linha (pedido do dono, 10/12) */}
               <button className="btn leve o3d-icone" title={conc ? `Relatório da ${e.nome} (PDF)` : 'Sem concretagem: nada para exportar'} aria-label={`Exportar o relatório da ${e.nome}`} disabled={!conc} onClick={() => relatorio(conc)}>📄</button>

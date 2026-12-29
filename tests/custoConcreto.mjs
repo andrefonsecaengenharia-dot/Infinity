@@ -25,8 +25,10 @@ conferir('avisa a peça que já está em outro item em m³', m.concretoEmDobro({
 const precos = m.precosDoConcreto(orc)
 const volumeDe = (g) => ({ A: 10, B: 2.5, C: 3, D: null })[g] ?? null
 const conc = { pecas: ['A', 'B'], caminhoes: [{ nf: '1', m3: 8, distribuicao: [{ guid: 'A', m3: 8 }] }, { nf: '2', m3: 8, distribuicao: [{ guid: 'A', m3: 3 }, { guid: 'B', m3: 2 }] }] }
-conferir('programado = projeto × preço; lançado = caminhões × preço; a sobra do caminhão não entra', m.custoDoConcreto(['A', 'B', 'C'], [conc], { precos, volumeDe }), { programado: 7000, lancado: 7400, m3Programado: 12.5, m3Lancado: 13, m3SemPreco: 0, semPreco: 1, semVolume: 0, porClasse: [{ classe: null, slump: null, preco: 400, m3: 2, custo: 800 }, { classe: null, slump: null, preco: 600, m3: 11, custo: 6600 }] })
-conferir('peça sem volume no IFC é contada à parte', m.custoDoConcreto(['D'], [], { precos: { porPeca: { D: { preco: 500, classe: null } }, tabela: {} }, volumeDe }), { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, m3SemPreco: 0, semPreco: 0, semVolume: 1, porClasse: [] })
+conferir('programado = projeto × preço; lançado = caminhões × preço; a sobra do caminhão é perda e entra no valor a pagar', m.custoDoConcreto(['A', 'B', 'C'], [conc], { precos, volumeDe }), { programado: 7000, lancado: 7400, m3Programado: 12.5, m3Lancado: 13, perda: 1800, m3Perda: 3, m3SemPreco: 0, semPreco: 1, semVolume: 0, pagar: 9200, porClasse: [{ classe: null, slump: null, preco: 400, m3: 2, m3Perda: 0, custo: 800 }, { classe: null, slump: null, preco: 600, m3: 11, m3Perda: 3, custo: 8400 }] })
+conferir('numa peça só da concretagem a perda não entra', [m.custoDoConcreto(['A'], [conc], { precos, volumeDe })].map((x) => [x.lancado, x.perda, x.pagar])[0], [6600, 0, 6600])
+conferir('o valor a pagar é o mesmo do gasto do plano', m.gastoDoPlano([conc], { precos, volumeDe }).total.gasto, 9200)
+conferir('peça sem volume no IFC é contada à parte', m.custoDoConcreto(['D'], [], { precos: { porPeca: { D: { preco: 500, classe: null } }, tabela: {} }, volumeDe }), { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, perda: 0, m3Perda: 0, m3SemPreco: 0, semPreco: 0, semVolume: 1, pagar: 0, porClasse: [] })
 conferir('o programado bate com o total do item no orçamento', calcularOrcamento({ itens: [geral], pecas: { A: ['g'], B: ['g'] } }, [{ id: 1, guid: 'A', volume: 10 }, { id: 2, guid: 'B', volume: 2.5 }]).total, m.custoDoConcreto(['A', 'B'], [], { precos: { porPeca: { A: { preco: 400 }, B: { preco: 400 } }, tabela: {} }, volumeDe }).programado)
 
 // S100 e S160 com preços diferentes
@@ -76,11 +78,11 @@ conferir('já há preço da classe, também o salvo antes de existir o slump', [
     const limpo = (h) => h.replace(/\u00a0/g, ' ')
     const rel = (gasto) => limpo(L.htmlRelatorioConcretagem({ obra: 'Obra (fictícia)', conc: c, pecas: [], resumo: L.resumoDaConcretagem(c, () => null), hoje: '2026-12-11', geradoEm: '', gasto }))
     const todas = (gasto) => limpo(L.htmlResumoDasConcretagens({ obra: 'Obra (fictícia)', resumo: L.resumoDasConcretagens([c]), geradoEm: '', gasto }))
-    conferir('relatório da concretagem com o gasto no quadro e na tabela', ['Gasto com concreto<b>R$ 14.500,00</b><small>previsto R$ 14.800,00', '<h2>Gasto com concreto</h2>', '<b>R$ 10.500,00</b>'].map((x) => rel(r).includes(x)), [true, true, true])
+    conferir('relatório da concretagem com o gasto no quadro e na tabela', ['Concreto a pagar (com a perda)<b>R$ 14.500,00</b><small>previsto R$ 14.800,00 · perda R$ 5.350,00', '<h2>Gasto com concreto</h2>', '<b>R$ 10.500,00</b>'].map((x) => rel(r).includes(x)), [true, true, true])
     conferir('relatório de todas com o gasto de cada uma e o total', todas(r).split('<td class="n">R$ 14.500,00').length - 1, 2)
     conferir('com mais de um concreto, o custo de cada um embaixo', todas(r).includes('<small>C40 S100: 8,000 m³ · R$ 4.000,00</small><br><small>C50 S100: 17,500 m³ · R$ 10.500,00</small>'), true)
     conferir('cada concretagem com os tipos usados; um concreto só não abre', [r.porConcretagem[0].tipos.map((t) => [t.classe, t.gasto]), r.porConcretagem[0].variosTipos, g([item('a', 'C50', 600)], [{ ...c, pedidos: null, fckSolicitado: 50, caminhoes: [c.caminhoes[1]] }]).porConcretagem[0].variosTipos], [[['C40', 4000], ['C50', 10500]], true, false])
-    conferir('classe sem preço é avisada; sem preço nenhum o relatório sai sem valores', [rel(g([item('a', 'C40', 500)])).includes('Falta o preço por m³ de C50'), rel(null).includes('Gasto'), todas(null).includes('Gasto')], [true, false, false])
+    conferir('classe sem preço é avisada; sem preço nenhum o relatório sai sem valores', [rel(g([item('a', 'C40', 500)])).includes('Falta o preço por m³ de C50'), rel(null).includes('pagar'), todas(null).includes('pagar')], [true, false, false])
   }
   conferir('o total e a concretagem fecham com as classes', [r.total.previsto, r.total.gasto, r.porConcretagem.map((l) => [l.numero, l.previsto, l.gasto])], [14800, 14500, [['4', 14800, 14500]]])
   const s = g([item('a', 'C40', 500)])

@@ -149,9 +149,11 @@ export function gastoDoPlano(concs, { precos, volumeDe }) {
 // nota dele, mesmo que a peça seja de outra classe no IFC: pedido do dono, 18/12, é o concreto que se paga).
 // concs: as concretagens que contam. semPreco: peças fora do programado. porClasse: o lançado aberto por classe, slump e
 // preço; preco null = classe sem preço no orçamento (fora do custo lançado, somada em m3SemPreco).
+// Perda (pedido do dono, 23/12): o que veio na nota e não foi para peça nenhuma também se paga: pagar = lancado + perda.
+// Só entra quando todas as peças da concretagem estão em guids: a sobra do caminhão é da concretagem, não de uma peça.
 export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
   const alvo = new Set(guids)
-  const t = { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, m3SemPreco: 0, semPreco: 0, semVolume: 0 }
+  const t = { programado: 0, lancado: 0, m3Programado: 0, m3Lancado: 0, perda: 0, m3Perda: 0, m3SemPreco: 0, semPreco: 0, semVolume: 0 }
   for (const g of alvo) {
     const p = precos.porPeca[g]
     if (!p) { t.semPreco++; continue }
@@ -160,21 +162,30 @@ export function custoDoConcreto(guids, concs, { precos, volumeDe }) {
     t.programado += (v ?? 0) * p.preco; t.m3Programado += v ?? 0
   }
   const linhas = {}
-  for (const conc of concs) for (const cam of conc.caminhoes ?? []) for (const d of distribuicaoDoCaminhao(cam, conc)) {
-    if (!alvo.has(d.guid)) continue
-    const classe = classeDoFck(fckEntregue(cam, conc).fck)
-    const slump = classeDoSlump(cam.slump)
-    const preco = precoDoCaminhao(precos, classe, slump, d.guid)
-    t.m3Lancado += d.m3
-    if (preco == null) t.m3SemPreco += d.m3
-    else t.lancado += d.m3 * preco
-    const l = (linhas[`${classe}|${slump}|${preco}`] ??= { classe, slump, preco, m3: 0, custo: preco == null ? null : 0 })
-    l.m3 += d.m3
-    if (preco != null) l.custo += d.m3 * preco
+  for (const conc of concs) {
+    const inteira = conc.pecas.every((g) => alvo.has(g))
+    for (const cam of conc.caminhoes ?? []) {
+      const classe = classeDoFck(fckEntregue(cam, conc).fck)
+      const slump = classeDoSlump(cam.slump)
+      const dist = distribuicaoDoCaminhao(cam, conc)
+      const somar = (m3, guid, perda) => {
+        const preco = precoDoCaminhao(precos, classe, slump, guid)
+        const custo = m3 * (preco ?? 0)
+        t[perda ? 'm3Perda' : 'm3Lancado'] += m3
+        t[perda ? 'perda' : 'lancado'] += custo
+        if (preco == null) t.m3SemPreco += m3
+        const l = (linhas[`${classe}|${slump}|${preco}`] ??= { classe, slump, preco, m3: 0, m3Perda: 0, custo: preco == null ? null : 0 })
+        l[perda ? 'm3Perda' : 'm3'] += m3
+        if (preco != null) l.custo += custo
+      }
+      for (const d of dist) if (alvo.has(d.guid)) somar(d.m3, d.guid, false)
+      const resto = r3((cam.m3 ?? 0) - dist.reduce((s, d) => s + d.m3, 0))
+      if (inteira && resto > 0) somar(resto, dist[0]?.guid ?? conc.pecas[0], true)
+    }
   }
   return {
-    ...t, programado: centavos(t.programado), lancado: centavos(t.lancado), m3Programado: r3(t.m3Programado), m3Lancado: r3(t.m3Lancado), m3SemPreco: r3(t.m3SemPreco),
-    porClasse: fechar(Object.values(linhas)).sort(porClasseEPreco),
+    ...t, programado: centavos(t.programado), lancado: centavos(t.lancado), perda: centavos(t.perda), pagar: centavos(t.lancado + t.perda), m3Perda: r3(t.m3Perda), m3Programado: r3(t.m3Programado), m3Lancado: r3(t.m3Lancado), m3SemPreco: r3(t.m3SemPreco),
+    porClasse: fechar(Object.values(linhas)).map((l) => ({ ...l, m3Perda: r3(l.m3Perda) })).sort(porClasseEPreco),
   }
 }
 

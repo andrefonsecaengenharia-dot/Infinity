@@ -124,8 +124,8 @@ function TabelasDoConcreto({ pecas, precos, etapas, concs, previa }) {
             <tfoot><tr><td colSpan={2}><b>Total</b></td><td><b>{m3t(total.m3)}</b></td><td><b>{formatarPreco(total.custo)}</b></td></tr></tfoot>
           </table>
         </div>}
-      <p className="rotulo" style={{ margin: '14px 0 0' }}>Custo do lançado nas peças, por classe e slump</p>
-      {!executado.m3Lancado
+      <p className="rotulo" style={{ margin: '14px 0 0' }}>Valor a pagar por classe e slump (lançado + perda)</p>
+      {!executado.porClasse.length
         ? <p className="sub" style={{ margin: '4px 0 0' }}>Nenhum caminhão lançado ainda. O custo aparece aqui conforme os caminhões são lançados nas peças.</p>
         : <>
           <small className="sub" style={{ margin: 0 }}>Pela classe e pelo slump da nota de cada caminhão.</small>
@@ -155,13 +155,13 @@ function GastoDoPlano({ plano }) {
       {l.slumps.length > 1 && l.slumps.map((s) => <tr key={s.slump}>{antes && <td colSpan={2} />}<td /><td>{s.slump ?? 'sem slump'}</td><td>{s.preco == null ? 'sem preço' : formatarPreco(s.preco)}</td><td>—</td><td>—</td>{doEntregue(s)}</tr>)}
     </Fragment>
   )
-  const titulos = <><th>Solicitado</th><th>Custo previsto</th><th>Entregue</th><th>Gasto</th><th>Não lançado</th></>
+  const titulos = <><th>Solicitado</th><th>Custo previsto</th><th>Entregue</th><th>A pagar (com a perda)</th><th>Perda incluída</th></>
   return (
     <>
-      <p className="rotulo" style={{ margin: '12px 0 0' }}>Quanto gastei de concreto (plano de concretagem)</p>
+      <p className="rotulo" style={{ margin: '12px 0 0' }}>Quanto gastei de concreto, com a perda (plano de concretagem)</p>
       <ul className="o3d-contagem">
         <li>Previsto pelo solicitado · {m3t(total.solicitado)}<b>{formatarPreco(total.previsto)}</b></li>
-        <li>Gasto até agora, pelas notas · {m3t(total.entregue)}<b style={{ color: 'var(--destaque)' }}>{formatarPreco(total.gasto)}</b></li>
+        <li>A pagar até agora, já com a perda · {m3t(total.entregue)}<b style={{ color: 'var(--destaque)' }}>{formatarPreco(total.gasto)}</b></li>
       </ul>
       {faltam.length > 0 && <p className="erro-campo" role="status" style={{ margin: '4px 0 0' }}>⚠ Falta o preço por m³ de {faltam.join(', ')}: esse concreto está fora do custo. Inclua o preço acima.</p>}
       <div className="o3d-tabela-rola">
@@ -171,7 +171,7 @@ function GastoDoPlano({ plano }) {
           <tfoot><tr><td colSpan={3}><b>Total</b></td>{colunas(total)}</tr></tfoot>
         </table>
       </div>
-      <small className="sub" style={{ margin: 0 }}>Gasto = volume da nota de cada caminhão × o preço da classe e do slump dela. "Não lançado" já está dentro do gasto: é o que chegou e não foi para nenhuma peça.</small>
+      <small className="sub" style={{ margin: 0 }}>A pagar = volume da nota de cada caminhão × o preço da classe e do slump dela. A perda já está dentro: é o que chegou e não foi para nenhuma peça.</small>
       <p className="rotulo" style={{ margin: '14px 0 0' }}>Por concretagem</p>
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
@@ -193,35 +193,39 @@ function GastoDoPlano({ plano }) {
 }
 
 // custo: o resultado de custoDoConcreto (null = sem preço de concreto no orçamento, não mostra nada).
-// O lançado por classe e slump da nota: m³, preço e custo.
+// O lançado e a perda por classe e slump da nota: m³, preço e o valor a pagar.
 function TabelaExecutado({ custo }) {
   const faltam = [...new Set(custo.porClasse.filter((l) => l.preco == null).map((l) => l.classe ?? 'sem classe'))]
   return (
     <>
       <div className="o3d-tabela-rola">
         <table className="o3d-tabela">
-          <thead><tr><th>Classe</th><th>Slump</th><th>Lançado</th><th>R$ por m³</th><th>Custo</th></tr></thead>
+          <thead><tr><th>Classe</th><th>Slump</th><th>R$ por m³</th><th>Lançado</th><th>Perda</th><th>A pagar</th></tr></thead>
           <tbody>{custo.porClasse.map((l) => (
-            <tr key={`${l.classe}-${l.slump}-${l.preco}`}><td>{l.classe ?? 'Sem classe'}</td><td>{l.slump ?? '—'}</td><td>{m3t(l.m3)}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td><td><b>{formatarPreco(l.custo)}</b></td></tr>
+            <tr key={`${l.classe}-${l.slump}-${l.preco}`}><td>{l.classe ?? 'Sem classe'}</td><td>{l.slump ?? '—'}</td><td>{l.preco == null ? 'sem preço' : formatarPreco(l.preco)}</td><td>{m3t(l.m3)}</td><td>{l.m3Perda > 0 ? m3t(l.m3Perda) : '—'}</td><td><b>{formatarPreco(l.custo)}</b></td></tr>
           ))}</tbody>
-          <tfoot><tr><td colSpan={2}><b>Total</b></td><td><b>{m3t(custo.m3Lancado)}</b></td><td /><td><b>{formatarPreco(custo.lancado)}</b></td></tr></tfoot>
+          <tfoot><tr><td colSpan={3}><b>Total</b></td><td><b>{m3t(custo.m3Lancado)}</b></td><td><b>{custo.m3Perda > 0 ? m3t(custo.m3Perda) : '—'}</b></td><td><b>{formatarPreco(custo.pagar)}</b></td></tr></tfoot>
         </table>
       </div>
-      {faltam.length > 0 && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {m3t(custo.m3SemPreco)} lançados sem preço ({faltam.join(', ')}), fora do custo: inclua o preço no Orçamento.</p>}
+      {faltam.length > 0 && <p className="erro-campo" style={{ margin: '4px 0 0' }}>⚠ {m3t(custo.m3SemPreco)} sem preço ({faltam.join(', ')}), fora do custo: inclua o preço no Orçamento.</p>}
     </>
   )
 }
 
 export function CustoDoConcreto({ custo, titulo = null }) {
   if (!custo) return null
-  const dif = custo.lancado - custo.programado
+  const acima = custo.pagar - custo.programado // o que se paga, com a perda
   return (
     <>
       {titulo && <b>{titulo}</b>}
       <ul className="o3d-contagem">
         <li>Custo programado (projeto) · {m3t(custo.m3Programado)}<b>{formatarPreco(custo.programado)}</b></li>
-        <li>Custo do concreto lançado · {m3t(custo.m3Lancado)}<b>{formatarPreco(custo.lancado)}</b></li>
-        {custo.m3Lancado > 0 && dif !== 0 && !custo.semPreco && !custo.m3SemPreco && <li>{dif > 0 ? 'Acima do programado' : 'Falta lançar'}<b style={dif > 0 ? { color: 'var(--critico)' } : undefined}>{formatarPreco(Math.abs(dif))}</b></li>}
+        <li>Concreto lançado · {m3t(custo.m3Lancado)}<b>{formatarPreco(custo.lancado)}</b></li>
+        {custo.m3Perda > 0 && <>
+          <li>Perda (chegou e não foi lançado) · {m3t(custo.m3Perda)}<b style={{ color: 'var(--critico)' }}>{formatarPreco(custo.perda)}</b></li>
+          <li>Valor a pagar, com a perda · {m3t(custo.m3Lancado + custo.m3Perda)}<b style={{ color: 'var(--destaque)' }}>{formatarPreco(custo.pagar)}</b></li>
+        </>}
+        {custo.m3Lancado > 0 && acima !== 0 && !custo.semPreco && !custo.m3SemPreco && <li>{acima > 0 ? 'Acima do programado' : 'Abaixo do programado'}<b style={acima > 0 ? { color: 'var(--critico)' } : undefined}>{formatarPreco(Math.abs(acima))}</b></li>}
       </ul>
       {custo.porClasse.length > 0 && <TabelaExecutado custo={custo} />}
       {custo.semPreco > 0 && <small className="sub" style={{ margin: 0 }}>{custo.semPreco} {custo.semPreco === 1 ? 'peça' : 'peças'} sem preço no projeto, fora do programado: inclua no Orçamento o preço da classe do IFC.</small>}

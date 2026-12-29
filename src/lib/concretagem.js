@@ -500,7 +500,7 @@ function tabelaNaoRealizadas(lista) {
 // nenhum preço de concreto no orçamento, e o relatório sai sem valores.
 const classesSemPreco = (gasto) => gasto.porClasse.filter((l) => l.semPrecoEntregue > 0 || l.semPrecoPrevisto > 0).map((l) => l.classe ?? 'sem classe')
 const reaisDe = (v, m3, semPreco) => (!m3 ? '—' : semPreco >= m3 ? 'sem preço' : `${formatarPreco(v)}${semPreco > 0 ? ' *' : ''}`)
-const cartaoDoGasto = (gasto) => (!gasto ? '' : `<div>Gasto com concreto<b>${reaisDe(gasto.total.gasto, gasto.total.entregue, gasto.total.semPrecoEntregue)}</b><small>previsto ${reaisDe(gasto.total.previsto, gasto.total.solicitado, gasto.total.semPrecoPrevisto)}</small></div>`)
+const cartaoDoGasto = (gasto) => (!gasto ? '' : `<div>Concreto a pagar (com a perda)<b>${reaisDe(gasto.total.gasto, gasto.total.entregue, gasto.total.semPrecoEntregue)}</b><small>previsto ${reaisDe(gasto.total.previsto, gasto.total.solicitado, gasto.total.semPrecoPrevisto)}${gasto.total.sobra > 0 ? ` · perda ${formatarPreco(gasto.total.sobra)}` : ''}</small></div>`)
 const avisoSemPreco = (gasto) => { const faltam = gasto ? classesSemPreco(gasto) : []; return faltam.length ? `<p class="reprovado">⚠ Falta o preço por m³ de ${esc(faltam.join(', '))} no Orçamento: esse concreto está fora do gasto.</p>` : '' }
 function tabelaDoGasto(gasto) {
   if (!gasto?.porClasse.length) return ''
@@ -514,9 +514,9 @@ function tabelaDoGasto(gasto) {
       ? l.slumps.map((s) => `<tr><td></td><td>${s.slump ?? 'sem slump'}</td><td class="n">${preco(s)}</td><td class="n">—</td><td class="n">—</td>${entregue(s)}</tr>`).join('') : ''}`
   }).join('')
   return `<h2>Gasto com concreto</h2>
-<table><thead><tr><th>Classe</th><th>Slump</th><th class="n">R$ por m³</th><th class="n">Solicitado</th><th class="n">Custo previsto</th><th class="n">Entregue</th><th class="n">Gasto</th><th class="n">Não lançado</th></tr></thead>
+<table><thead><tr><th>Classe</th><th>Slump</th><th class="n">R$ por m³</th><th class="n">Solicitado</th><th class="n">Custo previsto</th><th class="n">Entregue</th><th class="n">A pagar (com a perda)</th><th class="n">Perda incluída</th></tr></thead>
 <tbody>${linhas}<tr><td colspan="3"><b>Total</b></td>${pedido(gasto.total)}${entregue(gasto.total)}</tr></tbody></table>
-<p><small>Gasto = volume da nota de cada caminhão × o preço da classe e do slump dela. O não lançado já está dentro do gasto.</small></p>
+<p><small>A pagar = volume da nota de cada caminhão × o preço da classe e do slump dela. A perda (o que chegou e não foi lançado) já está dentro.</small></p>
 ${avisoSemPreco(gasto)}`
 }
 export function htmlResumoDasConcretagens({ obra, resumo, ordem, de = '', ate = '', geradoEm, gasto = null }) {
@@ -549,7 +549,7 @@ ${cartaoDoGasto(gasto)}
 <div>Reprovadas<b class="${t.reprovadas ? 'reprovado' : 'aprovado'}">${t.reprovadas}</b></div>
 <div>Não realizadas<b class="${t.naoRealizadas ? 'reprovado' : 'aprovado'}">${t.naoRealizadas}</b></div>
 </div>
-<table><thead><tr><th>Nº</th><th>Data</th><th>Peças</th><th>Classe</th><th class="n">Caminhões</th><th class="n">CPs</th><th class="n">Pedido</th><th class="n">Notas</th><th class="n">Lançado</th><th class="n">Projeto</th><th class="n">Lançado − projeto</th><th class="n">Duração</th><th class="n">m³/h</th>${gasto ? '<th class="n">Gasto</th>' : ''}<th>Resultado</th></tr></thead>
+<table><thead><tr><th>Nº</th><th>Data</th><th>Peças</th><th>Classe</th><th class="n">Caminhões</th><th class="n">CPs</th><th class="n">Pedido</th><th class="n">Notas</th><th class="n">Lançado</th><th class="n">Projeto</th><th class="n">Lançado − projeto</th><th class="n">Duração</th><th class="n">m³/h</th>${gasto ? '<th class="n">A pagar (com a perda)</th>' : ''}<th>Resultado</th></tr></thead>
 <tbody>${linhas.map((l) => `<tr><td>${esc(l.numero || '—')}</td><td>${dataBr(l.data)}</td><td>${esc(l.titulo)} <small>(${l.pecas})</small></td><td>${esc(l.classe ?? '—')}</td><td class="n">${l.caminhoes}</td><td class="n">${l.cps}</td><td class="n">${num(l.pedido)}</td><td class="n">${num(l.nota)}</td><td class="n">${num(l.descarregado)}</td><td class="n">${num(l.projeto)}</td>
 <td class="n">${sinal(l.difProjeto)}${l.difProjetoPct != null ? ` <small>(${l.difProjetoPct > 0 ? '+' : ''}${num(l.difProjetoPct, 1)}%)</small>` : ''}</td><td class="n">${textoMinutos(l.duracao)}</td><td class="n">${l.m3PorHora != null ? num(l.m3PorHora, 1) : '—'}</td>${celGasto(gastoDe[l.id])}<td class="${l.falha ? 'reprovado' : l.situacao}">${l.falha ?? (l.situacao === 'sem_caminhao' ? 'Sem caminhão' : NOME_ACEITE[l.situacao])}${l.alertas ? ` <small>⚠ ${l.alertas}</small>` : ''}</td></tr>`).join('') || '<tr><td colspan="15">Nenhuma concretagem no período.</td></tr>'}</tbody>
 <tfoot><tr><td colspan="4">Total · ${t.concretagens} concretagens</td><td class="n">${t.caminhoes}</td><td class="n">${t.cps}</td><td></td><td class="n">${num(t.nota)}</td><td class="n">${num(t.descarregado)}</td><td class="n">${num(t.projeto)}</td><td class="n">${sinal(t.difProjeto)}</td><td></td><td class="n">${t.m3PorHora != null ? num(t.m3PorHora, 1) : '—'}</td>${celGasto(gasto?.total)}<td></td></tr></tfoot></table>

@@ -175,13 +175,15 @@ export function textoDoTempo(min) {
 // Deslocamentos possíveis, em rostos (de 1/4 em 1/4, até 5), do mais curto ao mais longo.
 const VIZINHOS = Array.from({ length: 41 * 41 }, (_, k) => [(k % 41 - 20) / 4, (Math.floor(k / 41) - 20) / 4]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
 // Rostos perto demais na tela: cada um no lugar livre mais próximo do seu ponto, sem tapar outro.
+// Quem se afasta fica dentro do quadro ({ w, h, acima: altura do marcador acima do ponto }), se couber.
 // pontos: [{ id, x, y }] em pixels; largura e altura do marcador. → { id: { dx, dy } }
-export function afastarRostos(pontos, largura, altura) {
+export function afastarRostos(pontos, largura, altura, quadro = null) {
   const postos = [], saida = {}
   for (const p of pontos) {
     const perto = postos.filter((q) => Math.abs(p.x - q.x) < 6 * largura && Math.abs(p.y - q.y) < 6 * altura)
     const livre = ([i, j]) => perto.every((q) => Math.abs(p.x + i * largura - q.x) >= largura - 0.01 || Math.abs(p.y + j * altura - q.y) >= altura - 0.01)
-    const [i, j] = VIZINHOS.find(livre) ?? [0, 0], dx = i * largura, dy = j * altura
+    const noQuadro = ([i, j]) => !quadro || (!i && !j) || (p.x + i * largura >= largura / 2 && p.x + i * largura <= quadro.w - largura / 2 && p.y + j * altura >= quadro.acima && p.y + j * altura <= quadro.h)
+    const [i, j] = VIZINHOS.find((v) => noQuadro(v) && livre(v)) ?? VIZINHOS.find(livre) ?? [0, 0], dx = i * largura, dy = j * altura
     postos.push({ x: p.x + dx, y: p.y + dy })
     saida[p.id] = { dx, dy }
   }

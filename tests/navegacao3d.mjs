@@ -60,9 +60,9 @@ ok(!ehTouchpad({ deltaX: 100, wheelDeltaX: -120, shiftKey: true }), 'Shift + rod
 // soltar fora das peças: câmera a 10 m de altura e 40 m da obra, olhando para a frente (-Z)
 const obra = { centro: [0, 5, 0], tamanho: 30, chaoY: 0 }, olho = [0, 10, 40], reto = [0, 0, -1]
 const uni = (v) => v.map((c) => c / Math.hypot(...v))
-perto(pontoSolto(olho, uni([0, -10, -40]), reto, obra), [0, 0, 0], 'chão perto da obra')
-perto(pontoSolto(olho, uni([10, 20, -40]), reto, obra), [10, 30, 0], 'céu: no ar, na profundidade da obra')
-perto(pontoSolto(olho, uni([10, -2, -40]), reto, obra), [10, 8, 0], 'chão longe demais: no ar, junto da obra')
+perto(pontoSolto(olho, uni([0, -10, -20]), reto, obra), [0, 0, 20], 'chão na frente da obra')
+perto(pontoSolto(olho, uni([10, 20, -40]), reto, obra), [10, 30, 0], 'céu: na profundidade da obra')
+perto(pontoSolto(olho, uni([10, -2, -40]), reto, obra), [10, 8, 0], 'ao lado: na profundidade da obra, não no chão lá atrás')
 ok(pontoSolto([0, 10, -20], uni([0, 1, -5]), reto, obra)[2] < -20, 'câmera depois da obra: à frente dela, nunca atrás')
 ok(pontoSolto([0, 10, 200], uni([0, -10, -20]), reto, obra)[1] >= -1e-9, 'nunca embaixo do chão')
 console.log(`${n}/${n} — câmera do 3D`)

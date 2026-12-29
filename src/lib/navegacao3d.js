@@ -107,13 +107,12 @@ export function ehTouchpad({ deltaX = 0, deltaY = 0, deltaMode = 0, wheelDeltaY 
   return era || (!shiftKey && deltaX !== 0 && Math.abs(deltaX) < 50)
 }
 
-// Onde fica o que se solta fora das peças (carômetro): qualquer lugar do quadro vale. O chão, se estiver à frente e perto
-// da obra; senão (céu, horizonte) no ar, na mesma profundidade do centro da obra. origem e dir: o raio do toque;
-// frente: para onde a câmera olha; vetores [x, y, z], dir e frente unitários.
+// O que se solta fora das peças (carômetro): o ponto debaixo do dedo na profundidade do centro da obra; dali o 3D leva ao
+// lugar mais próximo do desenho. origem e dir: o raio do toque; frente: para onde a câmera olha; vetores [x, y, z],
+// dir e frente unitários.
 export function pontoSolto(origem, dir, frente, { centro, tamanho, chaoY }) {
   const em = (t) => soma(origem, dir, t)
   const tChao = dir[1] ? (chaoY - origem[1]) / dir[1] : -1
-  if (tChao > 0 && Math.hypot(...soma(em(tChao), centro, -1)) <= tamanho * 1.5) return em(tChao)
   const fundo = escalar(soma(centro, origem, -1), frente)
   const tAr = (fundo > 1 ? fundo : tamanho / 4) / Math.max(escalar(dir, frente), 0.05) // centro atrás da câmera (dentro da obra): um pouco à frente
   return em(tChao > 0 ? Math.min(tAr, tChao) : tAr) // nunca embaixo do chão

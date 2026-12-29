@@ -852,7 +852,9 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
         alfinetesVistos.set(a.id, atual)
         grupoAlfinetes.add(atual.sprite)
       }
-      atual.sprite.position.set(a.x, a.y, a.z)
+      const lugar = pontoNaObra(a)
+      atual.junto = lugar.junto
+      atual.sprite.position.copy(lugar.ponto) // o marcado fora do desenho (antes de 29/12) também vem para ele
     }
     for (const [id, o] of alfinetesVistos) if (!vistos.has(id)) { grupoAlfinetes.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose(); alfinetesVistos.delete(id) }
     desenhar()
@@ -871,12 +873,13 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (!w || !h) return
     const cam = nav.camera, k = nav.ortogonal ? (cam.top - cam.bottom) / h : (2 * Math.tan((cam.fov * Math.PI) / 360)) / h
     const pontos = []
-    for (const [id, { sprite }] of alfinetesVistos) {
+    for (const [id, { sprite, junto }] of alfinetesVistos) {
       pontoDaTela.copy(sprite.position).project(cam)
-      sprite.visible = pontoDaTela.z <= 1 // atrás da câmera, não
+      // atrás da câmera, não; nem num andar escondido (o rosto ficaria solto, fora do desenho)
+      sprite.visible = pontoDaTela.z <= 1 && (!junto.length || junto.some((x) => pecas.get(x)?.visivel))
       if (sprite.visible) pontos.push({ id, z: pontoDaTela.z, x: ((pontoDaTela.x + 1) / 2) * w, y: ((1 - pontoDaTela.y) / 2) * h })
     }
-    const fora = afastarRostos(pontos, ROSTO, ROSTO * ALTO)
+    const fora = afastarRostos(pontos, ROSTO, ROSTO * ALTO, { w, h, acima: ROSTO * ALTO * (1 - PONTA) })
     const linhas = []
     for (const { id, x, y, z } of pontos) {
       const { sprite } = alfinetesVistos.get(id), { dx, dy } = fora[id]
@@ -903,12 +906,45 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     limparRealce(); inicio = null
     aoApertarRosto(id, e)
   }, true)
-  // O lugar debaixo do dedo, para pôr um rosto: a peça à vista, senão o chão ou o ar (pontoSolto). → { ponto, id }
+  // O ponto das peças mais próximo de p, na face mesmo (a caixa só serve para descartar as longe). O terreno não conta.
+  // → { ponto: Vector3, id } | null
+  const tri = new THREE.Triangle(), pertoTmp = new THREE.Vector3()
+  function maisPertoDaObra(p, vale = () => true) {
+    const fila = []
+    for (const [id, x] of pecas) if (x.partes && x.classe !== 'IFCSITE' && vale(id, x)) fila.push([x.caixa.distanceToPoint(p), id, x])
+    fila.sort((a, b) => a[0] - b[0])
+    let menor = Infinity, melhor = null
+    for (const [d, id, x] of fila) {
+      if (d >= menor) break
+      for (const { forma, matriz } of x.partes) {
+        const { index: { array: idx }, attributes: { position } } = formas[forma].g
+        for (let i = 0; i < idx.length; i += 3) {
+          tri.setFromAttributeAndIndices(position, idx[i], idx[i + 1], idx[i + 2])
+          for (const v of [tri.a, tri.b, tri.c]) v.applyMatrix4(matriz)
+          const dt = tri.closestPointToPoint(p, pertoTmp).distanceTo(p)
+          if (dt < menor) { menor = dt; melhor = { ponto: pertoTmp.clone(), id } }
+        }
+      }
+    }
+    return melhor
+  }
+  const naObra = new Map() // 'x|y|z' guardado → { ponto na obra, ids das peças junto dele } (a conta é feita uma vez)
+  function pontoNaObra({ x, y, z }) {
+    const chave = `${x}|${y}|${z}`
+    if (!naObra.has(chave)) {
+      const ponto = maisPertoDaObra(new THREE.Vector3(x, y, z))?.ponto ?? new THREE.Vector3(x, y, z)
+      naObra.set(chave, { ponto, junto: [...pecas].filter(([, p]) => p.partes && p.caixa.distanceToPoint(ponto) < 0.3).map(([id]) => id) })
+    }
+    return naObra.get(chave)
+  }
+  // O lugar debaixo do dedo, para pôr um rosto: a peça à vista; fora delas, o ponto mais próximo das que estão à vista
+  // (o rosto fica sempre no desenho, pedido do dono). → { ponto, id }
   function lugarEm(e) {
     const { ids, ponto } = pecasSob(e)
     if (ponto) return { ponto: { x: ponto.x, y: ponto.y, z: ponto.z }, id: ids[0] ?? null }
     const [x, y, z] = pontoSolto(raio.ray.origin.toArray(), raio.ray.direction.toArray(), nav.camera.getWorldDirection(new THREE.Vector3()).toArray(), { centro: centroModelo.toArray(), tamanho: tamanhoModelo, chaoY })
-    return { ponto: { x, y, z }, id: null }
+    const perto = maisPertoDaObra(new THREE.Vector3(x, y, z), (_, p) => p.visivel && !(p.estilo?.opacidade <= 0.02) && caixaCorte.toca(p.caixa))
+    return { ponto: perto ? { x: perto.ponto.x, y: perto.ponto.y, z: perto.ponto.z } : { x, y, z }, id: perto?.id ?? null }
   }
   const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z, topo: c.max.y } }
 

@@ -69,7 +69,7 @@ export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, ab
     <div className="caro-bandeja">
       {marcandoDe
         ? <p className="caro-dica" role="status">Toque no 3D onde <b>{marcandoDe}</b> está trabalhando. <button className="link" onClick={desistir}>Cancelar</button></p>
-        : <p className="caro-dica">Arraste a foto para qualquer lugar do 3D. Toque nela para abrir a atividade.</p>}
+        : <p className="caro-dica">Arraste a foto para o lugar da obra. Toque nela para abrir a atividade.</p>}
       <ul className="caro-fila">
         {ordem.map((f) => {
           const s = situacaoDe[f.id]

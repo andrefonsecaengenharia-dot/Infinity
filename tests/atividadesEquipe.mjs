@@ -71,6 +71,8 @@ const dez = pos(Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, x: 100 + i,
 conferir('dez no mesmo lugar: nenhum rosto tapa o outro, o primeiro fica no ponto', [dez[0], dez.every((a, i) => dez.every((b, j) => i === j || Math.abs(a[0] - b[0]) >= 59.9 || Math.abs(a[1] - b[1]) >= 79.9))], [[100, 100], true])
 conferir('encostando: anda só o necessário', pos([{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 50, y: 0 }]), [[0, 0], [65, 0]])
 conferir('longe um do outro: ninguém sai do lugar', pos([{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 200, y: 0 }]), [[0, 0], [200, 0]])
+const beira = afastarRostos([{ id: 'a', x: 100, y: 70 }, { id: 'b', x: 105, y: 70 }, { id: 'c', x: 110, y: 70 }], 60, 80, { w: 200, h: 300, acima: 60 })
+conferir('perto da beira: quem se afasta continua dentro do quadro', ['a', 'b', 'c'].every((id, i) => { const x = 100 + 5 * i + beira[id].dx, y = 70 + beira[id].dy; return x >= 30 && x <= 170 && y >= 60 && y <= 300 }), true)
 conferir('texto do tempo', [textoDoTempo(5), textoDoTempo(125), textoDoTempo(null)], ['5 min', '2h05', '—'])
 
 console.log(`${ok}/${tot} — atividades da equipe`)

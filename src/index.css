@@ -973,7 +973,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-lista li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--linha); border-radius: 8px; }
 .caro-lista li.marcado { border-color: var(--destaque); }
 .caro-lista label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-height: 44px; cursor: pointer; }
-.caro-rosto { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #08120C; }
+.caro-rosto { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #0D1A13; }
 .caro-nome { display: flex; flex-direction: column; min-width: 0; }
 .caro-nome small { color: var(--tinta-2); }
 .caro-onde { color: var(--destaque) !important; }
@@ -985,5 +985,72 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-foto-campo img, .caro-sem-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--linha); }
 .caro-sem-foto { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--tinta-2); }
 .caro-alocar .gv-campo input { width: 100%; }
+.caro-rosto { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.caro-secoes { padding: 0; margin-bottom: 12px; }
+.caro-secoes button { min-height: 40px; font-size: 14px; padding: 0 14px; }
+
+/* Carômetro: arrastar a foto para o 3D (29/12) */
+.caro-bandeja { user-select: none; -webkit-user-select: none; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); padding: 8px 12px; min-width: 0; }
+.caro-dica { margin: 0 0 6px; font-size: 14px; color: var(--tinta-2); }
+.caro-fila { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; max-height: 176px; overflow-y: auto; }
+.caro-fila button { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 68px; padding: 6px 2px; border-radius: 8px; cursor: grab; touch-action: pan-x; }
+.caro-fila button:hover { background: var(--papel-2); }
+.caro-fila .caro-rosto { width: 48px; height: 48px; border-width: 4px; }
+.caro-fila small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--tinta-2); }
+.caro-fila .no-lugar small { color: var(--destaque); }
+.caro-fila .no-lugar small::before { content: '● '; font-size: 8px; vertical-align: 2px; }
+.caro-legenda { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--tinta-2); }
+.caro-legenda li { display: flex; align-items: center; gap: 6px; }
+.caro-legenda i { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; }
+.caro-legenda b { color: var(--tinta); font-variant-numeric: tabular-nums; }
+.caro-fantasma { position: fixed; z-index: 40; width: 56px; height: 56px; border-width: 4px; transform: translate(-50%, calc(-100% - 10px)); pointer-events: none; }
+.visor-3d.caro-alvo { outline: 2px dashed var(--destaque); outline-offset: -4px; }
+@media (pointer: coarse) { .caro-fila { flex-wrap: nowrap; overflow: auto hidden; } .caro-fila li { flex: none; } }
+
+/* Aba lateral Descrição da Atividade: à direita no computador; embaixo do 3D no celular */
+.caro-lateral { position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--papel); border-top: 1px solid var(--destaque); }
+@media (min-width: 900px) {
+  .caro-lateral { left: auto; top: 0; width: 360px; max-height: none; border-top: 0; border-left: 1px solid var(--destaque); }
+  .o3d.com-lateral { padding-right: 344px; }
+  .o3d.com-lateral .o3d-ferramentas { flex-wrap: nowrap; overflow: hidden; } /* a barra não quebra linha: o 3D não pula */
+  .o3d.com-lateral .o3d-ferramentas > * { flex: none; }
+}
+.caro-lateral-topo { position: sticky; top: -12px; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: -12px -16px 8px; padding: 10px 16px; background: var(--papel); border-bottom: 1px solid var(--linha); }
+.caro-lateral-topo h2 { margin: 0; font-size: 16px; }
+.caro-pessoa { display: flex; align-items: center; gap: 10px; }
+.caro-pessoa .caro-rosto { width: 56px; height: 56px; border-width: 4px; }
+.caro-pessoa span:nth-child(2) { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.caro-pessoa small { color: var(--tinta-2); }
+.caro-selo { flex: none; padding: 3px 9px; border: 2px solid; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.caro-nota { margin: 8px 0; font-size: 14px; color: var(--tinta-2); }
+.caro-lateral form { display: grid; gap: 10px; margin-top: 10px; }
+.caro-lateral .gv-campo input, .caro-lateral .gv-campo textarea { width: 100%; }
+.caro-lateral textarea { padding: 8px 10px; border: 2px solid var(--linha); border-radius: 8px; font: inherit; font-size: 16px; font-weight: 400; color: var(--tinta); background: var(--papel); resize: vertical; }
+.caro-horas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.caro-horas label:first-child { grid-column: 1 / -1; }
+.caro-tempo { display: flex; flex-direction: column; margin: 12px 0; padding: 8px 12px; border-left: 4px solid; background: var(--papel-2); border-radius: 0 8px 8px 0; }
+.caro-tempo b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.caro-tempo small { color: var(--tinta-2); }
+.caro-dados { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0 0 12px; font-size: 14px; }
+.caro-dados dt { color: var(--tinta-2); }
+.caro-dados dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.caro-dados small { display: block; color: var(--tinta-2); }
+.caro-excluir { color: var(--critico) !important; }
+.caro-salvo { margin: 8px 0 0; font-size: 14px; color: var(--destaque); }
+.caro-lugar { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--linha); gap: 14px; }
+.caro-antes summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 600; font-size: 14px; }
+
+.caro-historico { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.caro-historico button { width: 100%; min-height: 48px; display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; text-align: left; border-left: 4px solid; border-radius: 0 6px 6px 0; background: var(--papel-2); font-size: 14px; }
+.caro-historico span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.caro-historico span:last-child { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.caro-historico small { color: var(--tinta-2); }
+.caro-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.caro-total { margin: 12px 0 8px; }
+.caro-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 28px; margin-top: 12px; }
+.caro-barras > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; margin-bottom: 8px; font-size: 14px; }
+.caro-barras i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--destaque); }
+.caro-barras small { grid-column: 1 / -1; color: var(--tinta-2); }
+.caro-equipe { margin: 0; font-size: 14px; }
 .acomp-equipe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 6px 12px; font-size: 14px; }
 .acomp-equipe span { flex-basis: 100%; color: var(--tinta-2); }

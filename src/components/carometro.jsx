@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { formatarData } from '../lib/datas.js'
-import { corDoFuncionario, iniciais } from '../lib/carometro.js'
+import { SITUACOES_COLABORADOR, textoDoTempo } from '../lib/atividadesEquipe.js'
+import { DistribuicaoDaEquipe, HistoricoDaEquipe, Rosto } from './atividadeEquipe.jsx'
 
 // Aba Carômetro do 4D-5D (pedido do dono, 22/12): os funcionários da obra e onde cada um está trabalhando.
 // Marca um ou vários, escolhe a região (peças selecionadas no 3D) e/ou o ponto (toque no 3D) e aloca.
 // As regras moram em lib/carometro.js; a gravação em dados.js (salvarAlocacao, tirarAlocacao).
 // validas: alocacoesValidas(); resumo: resumoDoCarometro(); guidsSel: peças selecionadas no 3D agora;
 // ponto: o ponto marcado (ainda não gravado); pegandoPonto: esperando o toque no 3D.
-export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, pegandoPonto, pegarPonto, tirarPonto, selecionarNo3D, limparSelecao, andarDe, alocar, tirar, irPessoal }) {
+// situacaoDe: funcionarioId → situacaoDoColaborador(); colocados: para a distribuição; abrir(id, atividade?): a aba lateral.
+export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, pegandoPonto, pegarPonto, tirarPonto, selecionarNo3D, limparSelecao, andarDe, alocar, tirar, irPessoal, situacaoDe, colocados, atividades, agora, abrir }) {
   const [marcados, setMarcados] = useState(() => new Set())
   const [atividade, setAtividade] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [secao, setSecao] = useState('equipe')
   const lugarDe = Object.fromEntries(validas.map((a) => [a.funcionarioId, a]))
   const marcar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   async function salvar() {
@@ -31,6 +34,12 @@ export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, p
   const n = marcados.size
   return (
     <div className="caro">
+      <div className="gat-modo caro-secoes" role="group" aria-label="O que ver do carômetro">
+        {[['equipe', 'Equipe'], ['distribuicao', 'Distribuição'], ['historico', 'Histórico']].map(([k, nome]) => <button key={k} aria-pressed={secao === k} onClick={() => setSecao(k)}>{nome}</button>)}
+      </div>
+      {secao === 'distribuicao' && <DistribuicaoDaEquipe colocados={colocados} />}
+      {secao === 'historico' && <HistoricoDaEquipe atividades={atividades} agora={agora} abrir={(a) => abrir(a.funcionarioId, a.id)} />}
+      {secao === 'equipe' && <>
       <ul className="caro-resumo">
         <li><b>{resumo.trabalhando}</b><span>trabalhando no 3D</span></li>
         <li><b>{resumo.semLugar.length}</b><span>sem lugar marcado</span></li>
@@ -53,13 +62,13 @@ export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, p
             <button className="btn leve" onClick={pegarPonto} disabled={pegandoPonto}>{ponto ? 'Marcar outro ponto' : 'Marcar o ponto no 3D'}</button>
             {(ponto || pegandoPonto) && <button className="link" onClick={tirarPonto}>{pegandoPonto ? 'Cancelar' : 'Tirar o ponto'}</button>}
           </div>
-          <label className="gv-campo">3 · O que está fazendo (opcional)<input value={atividade} onChange={(e) => setAtividade(e.target.value)} placeholder="Ex.: armação da laje" /></label>
+          <label className="gv-campo">3 · O que vai fazer (opcional: já começa a atividade agora)<input value={atividade} onChange={(e) => setAtividade(e.target.value)} placeholder="Ex.: armação da laje" /></label>
           <button className="btn largo" onClick={salvar} disabled={salvando || (!guidsSel.length && !ponto)}>{salvando ? 'Salvando…' : `Alocar ${n === 1 ? 'aqui' : `os ${n} aqui`}`}</button>
           {!guidsSel.length && !ponto && <p className="sub">Escolha a região ou o ponto para alocar.</p>}
         </fieldset>
       )}
 
-      <p className="rotulo" style={{ margin: '10px 0 4px' }}>Funcionários · marque quem vai alocar</p>
+      <p className="rotulo" style={{ margin: '10px 0 4px' }}>Funcionários · marque para alocar vários de uma vez</p>
       <ul className="caro-lista">
         {funcionarios.map((f) => {
           const a = lugarDe[f.id]
@@ -68,25 +77,19 @@ export function AbaCarometro({ funcionarios, validas, resumo, guidsSel, ponto, p
             <li key={f.id} className={marcados.has(f.id) ? 'marcado' : ''}>
               <label>
                 <input type="checkbox" checked={marcados.has(f.id)} onChange={() => marcar(f.id)} />
-                <Rosto f={f} />
-                <span className="caro-nome"><b>{f.nome}</b><small>{f.funcao}{a?.atividade ? ` · ${a.atividade}` : ''}</small>
+                <Rosto f={f} situacao={situacaoDe[f.id]?.situacao ?? 'sem'} />
+                <span className="caro-nome"><b>{f.nome}</b><small>{f.funcao}{(situacaoDe[f.id]?.atividade?.descricao ?? a?.atividade) ? ` · ${situacaoDe[f.id]?.atividade?.descricao ?? a.atividade}` : ''}</small>
+                  <small>{SITUACOES_COLABORADOR[situacaoDe[f.id]?.situacao ?? 'sem'].nome}{situacaoDe[f.id]?.minutos != null && ` · ${textoDoTempo(situacaoDe[f.id].minutos)}`}</small>
                   <small className={a ? 'caro-onde' : 'caro-sem'}>{a ? `${a.bloco ? `bloco ${a.bloco.n} de ${a.bloco.de} · ` : ''}${andares.join(', ') || 'ponto marcado'}${a.guids.length ? ` · ${a.guids.length} ${a.guids.length === 1 ? 'peça' : 'peças'}` : ''} · desde ${formatarData(a.desde)}` : 'sem lugar'}</small>
                 </span>
               </label>
+              <button className="link" onClick={() => abrir(f.id)}>Atividade</button>
               {a && <button className="link" onClick={() => tirar([f.id], f.nome)}>Tirar do lugar</button>}
             </li>
           )
         })}
       </ul>
-
+      </>}
     </div>
   )
-}
-
-// Foto (ou iniciais) num círculo da cor da pessoa: a mesma do alfinete no 3D.
-function Rosto({ f }) {
-  const cor = corDoFuncionario(f.id)
-  return f.foto
-    ? <img className="caro-rosto" src={f.foto} alt="" style={{ borderColor: cor }} />
-    : <span className="caro-rosto" style={{ background: cor, borderColor: cor }} aria-hidden="true">{iniciais(f.nome)}</span>
 }

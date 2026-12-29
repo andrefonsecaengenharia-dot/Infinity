@@ -128,7 +128,8 @@ export function pecasDoCarometro(validas) {
 }
 
 // Os alfinetes: no ponto marcado; sem ponto, em cima da região (centro das peças, no alto da mais alta).
-// centroDe(guid) → { x, y, z, topo? } | null. Quem está no mesmo ponto o 3D põe lado a lado na tela.
+// centroDe(guid) → { x, y, z, topo? } | null. Os que ficariam um em cima do outro o 3D afasta na tela (afastarRostos).
+// borda: a cor da situação da pessoa (atividadesEquipe.js); sem ela, a borda é da cor da pessoa.
 export function alfinetes(validas, centroDe) {
   const lista = []
   for (const a of validas) {
@@ -138,7 +139,7 @@ export function alfinetes(validas, centroDe) {
       if (!cs.length) continue
       p = { x: cs.reduce((s, c) => s + c.x, 0) / cs.length, y: Math.max(...cs.map((c) => c.topo ?? c.y)), z: cs.reduce((s, c) => s + c.z, 0) / cs.length }
     }
-    lista.push({ id: a.funcionarioId, x: p.x, y: p.y, z: p.z, cor: a.cor, texto: iniciais(a.funcionario.nome), nome: a.funcionario.nome.split(/\s+/)[0], foto: a.funcionario.foto ?? null })
+    lista.push({ id: a.funcionarioId, x: p.x, y: p.y, z: p.z, cor: a.borda ?? a.cor, fundo: a.cor, texto: iniciais(a.funcionario.nome), nome: a.funcionario.nome.split(/\s+/)[0], foto: a.funcionario.foto ?? null })
   }
   return lista
 }

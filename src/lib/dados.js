@@ -8,6 +8,7 @@ import { formatarData, hojeISO } from './datas.js'
 import { pode, tarefaVisivelPara } from './permissoes.js'
 import { lerIfc, VERSAO_LEITOR } from './ifc.js'
 import { ehMalhaLeve } from './malhaLeve.js'
+import { acaoNaAtividade, estaAberta, levarParaOLugar, momento, montarAtividade, validarAtividade } from './atividadesEquipe.js'
 import { alocacoesDasConcretagens, alocar, publicoDoCarometro, tirarDoCarometro, validarAlocacao } from './carometro.js'
 import { dividirModelo, guidDaPeca, guidValido, origemDasPartes, pctsDoCorte, regioesDoCorte, validarCorte, validarDivisao } from './divisaoPecas.js'
 import { fotografarLinhaDeBase, lerProjectXml, ligarTarefas, tarefasDaPeca, trocarCronograma } from './project.js'
@@ -51,7 +52,7 @@ let obrasDaNuvem = []
 // As telas que ainda não gravam no servidor recusam com aviso (em vez de perder na hora do F5).
 const soNoComputador = () => falha('Esta parte ainda não grava no servidor. Por enquanto, use o Infinity 4D-5D.')
 
-const banco = criarMock(hojeISO())
+const banco = { atividades: [], ...criarMock(hojeISO()) }
 let obraAtualId = null
 let usuarioAtual = null
 
@@ -1779,7 +1780,9 @@ export function obterCarometro() {
   atualizarPublicoDoCarometro(obraAtualId) // carômetro de antes (sem a parte de quem acompanha) ganha agora
   return ok(copia({ alocacoes: [], ocultos: [], ...carometros[obraAtualId] }))
 }
-export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, atividade = '' }) {
+// lugar: { pavimento, local, frente, uid } de onde ficou (a atividade aberta da pessoa vai junto; a lib decide o que muda).
+// Com o texto da atividade, quem não tem nenhuma aberta já começa essa agora (soLugar: só muda de lugar, não começa nada).
+export async function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, atividade = '', lugar = {}, soLugar = false }) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirMdo()
   if (erro) return falha(erro)
@@ -1789,7 +1792,22 @@ export function salvarAlocacao({ funcionarioIds, guids = [], ponto: p = null, at
   if (guids.some((g) => !doModelo.has(g))) return falha('Alguma peça escolhida não está no modelo da obra.')
   const atual = carometros[obraAtualId]?.alocacoes ?? []
   carometros[obraAtualId] = comPublico(obraAtualId, { ...carometros[obraAtualId], alocacoes: alocar(atual, { funcionarioIds, guids, ponto: p, atividade }, { hoje: hojeISO(), por: usuarioAtual.nome }) })
-  return salvo('carometro', copia(carometros[obraAtualId]))
+  const obra = obraAtualId
+  const r = await salvo('carometro', copia(carometros[obra]), obra)
+  if (r.erro) return r
+  const agora = momento(), onde = { ...lugar, guids, ponto: p }
+  let mudou = false
+  for (const id of funcionarioIds) {
+    const i = banco.atividades.findIndex((a) => a.obra_id === obra && a.funcionarioId === id && estaAberta(a, agora))
+    if (i >= 0) { banco.atividades[i] = levarParaOLugar(banco.atividades[i], onde); mudou = true; continue }
+    if (soLugar || !String(atividade ?? '').trim()) continue
+    const nova = novaAtividade({ id: `at-${crypto.randomUUID()}`, funcionarioId: id, data: agora.slice(0, 10), inicio: agora.slice(11, 16), descricao: atividade, ...onde, localSugerido: lugar.local ?? '', frenteSugerida: lugar.frente ?? '' }, obra)
+    if (validarAtividade(nova, banco.atividades.filter((a) => a.obra_id === obra), agora)) continue // tem uma sem término ou programada nesse horário: só o lugar muda
+    banco.atividades.push(nova); mudou = true
+  }
+  if (!mudou) return r
+  const ra = await salvo('funcionarios', true, obra)
+  return ra.erro ? { ...ra, erro: `O lugar foi salvo, mas a atividade não: ${ra.erro}` } : r
 }
 export function tirarAlocacao(funcionarioIds) {
   if (!USAR_MOCK) return semBanco()
@@ -1799,6 +1817,60 @@ export function tirarAlocacao(funcionarioIds) {
   const daConc = alocacoesDasConcretagens(concretagens[obraAtualId] ?? [], Object.values(execucoes[obraAtualId] ?? {}), hojeISO())
   carometros[obraAtualId] = comPublico(obraAtualId, tirarDoCarometro(carometros[obraAtualId], funcionarioIds, daConc))
   return salvo('carometro', copia(carometros[obraAtualId]))
+}
+
+// ── Atividades da equipe (pedido do dono, 29/12) ── regras em atividadesEquipe.js. Moram na linha 'funcionarios' do
+// servidor: quem só acompanha lê a do carômetro, e observação sobre gente não pode ir para ele.
+// shortcut: a linha sobe inteira a cada gravação; com uns 10 mil registros (anos de obra) passar para tabela própria.
+function novaAtividade(campos, obra) {
+  const f = banco.funcionarios.find((x) => x.id === campos.funcionarioId && x.obra_id === obra)
+  return { ...montarAtividade({}, campos), obra_id: obra, nome: f?.nome ?? '', funcao: f?.funcao ?? '', criado_por: usuarioAtual.nome } // nome e função ficam: o histórico vale depois que a pessoa sai
+}
+export function listarAtividades() {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  return ok(copia(daObra(banco.atividades)))
+}
+// Cria (o id vem da tela: salvar sozinho duas vezes não duplica) ou muda os campos informados.
+const CAMPOS_ATIVIDADE = ['data', 'inicio', 'fim', 'descricao', 'local', 'localSugerido', 'frente', 'frenteSugerida', 'uid', 'pavimento', 'observacoes', 'guids', 'ponto']
+export async function salvarAtividade({ id, funcionarioId, ...resto }) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  if (typeof id !== 'string' || !id) return falha('Atividade inválida.')
+  const campos = Object.fromEntries(CAMPOS_ATIVIDADE.filter((c) => resto[c] !== undefined).map((c) => [c, resto[c]]))
+  const lista = daObra(banco.atividades), atual = lista.find((a) => a.id === id)
+  if (!atual && !daObra(banco.funcionarios).some((f) => f.id === funcionarioId && f.ativo)) return falha('Esse funcionário não está mais na obra.')
+  const nova = atual ? montarAtividade(atual, campos) : novaAtividade({ id, funcionarioId, ...campos }, obraAtualId)
+  const invalido = validarAtividade(nova, lista, momento())
+  if (invalido) return falha(invalido)
+  if (atual) banco.atividades[banco.atividades.indexOf(atual)] = nova
+  else banco.atividades.push(nova)
+  return salvo('funcionarios', copia(nova))
+}
+// acao: 'pausar' | 'retomar' | 'concluir', agora.
+export async function mudarAtividade(id, acao) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  const atual = daObra(banco.atividades).find((a) => a.id === id), agora = momento()
+  if (!atual) return falha('Atividade não encontrada nesta obra.')
+  if (!estaAberta(atual, agora)) return falha('Essa atividade não está em andamento.')
+  const nova = montarAtividade(atual, acaoNaAtividade(atual, acao, agora))
+  const invalido = validarAtividade(nova, daObra(banco.atividades), agora)
+  if (invalido) return falha(acao === 'concluir' ? `${invalido} Toque em Editar e informe o término.` : invalido)
+  banco.atividades[banco.atividades.indexOf(atual)] = nova
+  return salvo('funcionarios', copia(nova))
+}
+export async function excluirAtividade(id) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  const i = banco.atividades.findIndex((a) => a.id === id && a.obra_id === obraAtualId)
+  if (i < 0) return falha('Atividade não encontrada nesta obra.')
+  banco.atividades.splice(i, 1)
+  return salvo('funcionarios', true)
 }
 
 // ── Orçamento construído pelo modelo ──
@@ -2150,7 +2222,7 @@ const deListas = (nomes) => ({
 const GUARDAS = {
   precos: porObra(precos), cronograma: porObra(cronogramas), execucao_obra: porObra(execucaoObra), concretagens: porObra(concretagens),
   execucoes_mdo: porObra(execucoes), orcamento_modelo: porObra(orcamentosModelo), pecas_app: porObra(pecasDoApp),
-  canteiro: porObra(canteiros), carometro: porObra(carometros), funcionarios: deListas(['funcionarios']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
+  canteiro: porObra(canteiros), carometro: porObra(carometros), funcionarios: deListas(['funcionarios', 'atividades']), diarios: deListas(['diarios']), pendencias: deListas(['pendencias']),
   fvs: deListas(['modelosFvs', 'vistoriasFvs', 'naoConformidades']), plantas: deListas(['plantasVisuais', 'plantaEtapas', 'plantaMarcacoes']),
 }
 // Quem só acompanha baixa só estes assuntos: preço, orçamento e mão de obra nem chegam ao aparelho (a RLS repete isso).

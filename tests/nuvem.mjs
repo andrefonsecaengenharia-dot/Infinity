@@ -243,6 +243,40 @@ servidor.falhar = false
 dados.definirUsuarioAtual(engenheiro)
 await dados.carregarDadosDaObra()
 
+// Atividades da equipe (29/12): na linha dos funcionários, que quem só acompanha não lê; nada delas no carômetro.
+{
+  const f = (await dados.listarFuncionarios()).data[0]
+  for (const a of (await dados.listarAtividades()).data) await dados.excluirAtividade(a.id) // a que o carômetro começou lá em cima
+  const nova = { id: 'at-1', funcionarioId: f.id, data: '2026-01-05', inicio: '08:00', fim: '10:00', descricao: 'Armação', observacoes: 'observação reservada', local: 'Laje', localSugerido: 'Laje' }
+  const ra = await dados.salvarAtividade(nova)
+  await dados.salvarAtividade(nova) // salvar sozinho duas vezes não duplica
+  const linha = () => servidor.linhas.get('o1|funcionarios').dados
+  conferir('atividade no servidor, uma só, junto dos funcionários', [ra.erro, linha().atividades.length, linha().atividades[0].nome, linha().funcionarios.length > 0], [null, 1, f.nome, true])
+  const lugar = { pavimento: '1º', local: 'Pilar P1', frente: 'Pilares', uid: null }
+  const rl = await dados.salvarAlocacao({ funcionarioIds: [f.id], ponto: { x: 1, y: 2, z: 3 }, atividade: 'Concretagem', lugar })
+  conferir('alocar com atividade: começa agora, no lugar', [rl.erro, linha().atividades.length, linha().atividades[1].descricao, linha().atividades[1].local, linha().atividades[1].ponto], [null, 2, 'Concretagem', 'Pilar P1', { x: 1, y: 2, z: 3 }])
+  await dados.salvarAlocacao({ funcionarioIds: [f.id], ponto: { x: 9, y: 2, z: 3 }, atividade: 'Concretagem', lugar: { ...lugar, local: 'Pilar P2' }, soLugar: true })
+  conferir('arrastar de novo: a atividade aberta vai junto, sem abrir outra', [linha().atividades.length, linha().atividades[1].local, linha().atividades[1].ponto.x], [2, 'Pilar P2', 9])
+  conferir('segunda atividade aberta é recusada', (await dados.salvarAtividade({ ...nova, id: 'at-2', data: linha().atividades[1].data, inicio: linha().atividades[1].inicio, fim: null })).erro?.startsWith('Já tem uma atividade aberta'), true)
+  const idAberta = linha().atividades[1].id
+  await dados.mudarAtividade(idAberta, 'pausar')
+  const pausada = linha().atividades[1].pausas
+  await dados.mudarAtividade(idAberta, 'concluir')
+  conferir('pausar e concluir: no servidor, com a pausa fechada', [pausada.length, pausada[0].ate, linha().atividades[1].pausas.every((p) => p.ate), Boolean(linha().atividades[1].fim)], [1, null, true, true])
+  conferir('observação não chega na linha que quem acompanha lê', JSON.stringify(servidor.linhas.get('o1|carometro').dados).includes('reservada'), false)
+  dados.definirUsuarioAtual({ ...engenheiro, perfil: 'cliente' })
+  await dados.carregarDadosDaObra()
+  conferir('quem só acompanha não lê nem grava atividade', [(await dados.listarAtividades()).data, Boolean((await dados.salvarAtividade(nova)).erro), Boolean((await dados.excluirAtividade('at-1')).erro)], [null, true, true])
+  dados.definirUsuarioAtual(engenheiro)
+  await dados.carregarDadosDaObra()
+  servidor.falhar = true
+  const rf = await dados.excluirAtividade('at-1')
+  servidor.falhar = false
+  conferir('sem internet: avisa e a atividade volta', [Boolean(rf.erro), (await dados.listarAtividades()).data.length], [true, 2])
+  await dados.excluirAtividade(idAberta)
+  conferir('excluir: só a escolhida sai', (await dados.listarAtividades()).data.map((a) => a.id), ['at-1'])
+}
+
 // Começar a obra do zero: o 4D-5D sai do servidor (e o IFC da pasta); diário e funcionários ficam.
 const rz = await dados.zerarObra4D()
 const chavesFicam = [...servidor.linhas.keys()].filter((k) => k.startsWith('o1|')).sort()

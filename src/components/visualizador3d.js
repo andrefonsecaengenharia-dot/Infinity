@@ -7,6 +7,7 @@
 import * as THREE from 'three'
 import { IfcAPI, IFCSPACE, IFCOPENINGELEMENT } from 'web-ifc'
 import wasmUrl from 'web-ifc/web-ifc.wasm?url'
+import { afastarRostos } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
 import { anguloDe } from '../lib/navegacao3d.js'
@@ -283,7 +284,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     caixaSelecao: () => caixaDaSelecao(),
     chao: () => alturaDoChao(),
     desligada: () => Boolean(caminhar),
-    reservado: (e) => caixaCorte.setaSob(e) !== null,
+    reservado: (e) => caixaCorte.setaSob(e) !== null || alfineteSob(e) !== null,
     esquerdoLivre: () => !aoJanela && !aoLivre, // com a janela de seleção, o esquerdo é dela
     toqueLivre: () => !aoLivre,
     aoToqueLongo: (e) => { if (!aoTocarChao && !corte) escolher(e, {}) },
@@ -297,7 +298,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     cancelAnimationFrame(quadro)
     pendente = false
     if (destruido) return
-    nav.antesDeDesenhar(); caixaCorte.antesDeDesenhar()
+    nav.antesDeDesenhar(); caixaCorte.antesDeDesenhar(); arrumarAlfinetes()
     desenho.clippingPlanes = caixaCorte.planos()
     desenho.autoClear = true
     desenho.render(cena, nav.camera)
@@ -489,7 +490,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (nav.ocupada()) return
     if (!e.buttons && e.pointerType === 'mouse' && !corte && !aoTocarChao && !caminhar) {
       clearTimeout(espera)
-      espera = setTimeout(() => { if (destruido) return; sob = pecasSob(e).ids; sobEm = [e.clientX, e.clientY]; vez = 0; realcar(sob[0] ?? null) }, 40) // no repouso do mouse: o raio pesa em IFC grande
+      espera = setTimeout(() => { if (destruido) return; const rosto = alfineteSob(e) !== null; if (alfinetesVistos.size) desenho.domElement.style.cursor = rosto ? 'grab' : ''; sob = rosto ? [] : pecasSob(e).ids; sobEm = [e.clientX, e.clientY]; vez = 0; realcar(sob[0] ?? null) }, 40) // no repouso do mouse: o raio pesa em IFC grande
       return
     }
     if (!gesto || !inicio) return
@@ -560,7 +561,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       // no modelo (carômetro): o ponto da peça tocada; senão, ou no canteiro, o chão
       const acerto = tocarNoModelo ? comFacesDasGrades(() => raio.intersectObjects([solido], false))[0] : null
       const ponto = acerto?.point ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
-      if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z })
+      if (ponto) aoTocarChao({ x: ponto.x, y: ponto.y, z: ponto.z }, tocarNoModelo ? pecasSob(e).ids[0] ?? null : null)
       return
     }
     if (caminhar?.esperando) { // o boneco começa onde se clicou (no piso)
@@ -805,21 +806,23 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   grupoAlfinetes.renderOrder = 10
   cena.add(grupoAlfinetes)
   const alfinetesVistos = new Map() // id → { chave, sprite }
-  const ALFINETE = 0.085 // altura do alfinete em fração da tela (não muda com o zoom)
+  const ROSTO = 58 // largura do marcador em pixels da tela, em qualquer zoom (dá para acertar com o dedo)
+  const ALTO = 168 / 128, PONTA = 36 / 168 // proporção do desenho; a ponta que aponta o lugar fica nesta altura dele
   function desenharAlfinete(a, aoCarregar) {
     const tela = document.createElement('canvas')
     tela.width = 128; tela.height = 168
     const c = tela.getContext('2d')
-    const circulo = () => { c.beginPath(); c.arc(64, 60, 54, 0, Math.PI * 2) }
+    const circulo = (r = 56) => { c.beginPath(); c.arc(64, 60, r, 0, Math.PI * 2) }
     const fundo = () => {
       c.clearRect(0, 0, 128, 168)
       c.beginPath(); c.moveTo(48, 108); c.lineTo(64, 132); c.lineTo(80, 108); c.fillStyle = a.cor; c.fill() // a ponta aponta o lugar
-      circulo(); c.fillStyle = a.cor; c.fill()
+      circulo(); c.fillStyle = a.cor; c.fill() // a borda: a situação da pessoa
+      circulo(46); c.fillStyle = '#0D1A13'; c.fill()
       c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'
       c.lineWidth = 5; c.strokeStyle = '#08120C'; c.strokeText(a.nome, 64, 152); c.fillStyle = '#FFFFFF'; c.fillText(a.nome, 64, 152)
     }
     fundo()
-    c.font = 'bold 44px system-ui, sans-serif'; c.fillStyle = '#08120C'; c.fillText(a.texto, 64, 62)
+    c.font = 'bold 42px system-ui, sans-serif'; c.fillStyle = a.fundo ?? a.cor; c.fillText(a.texto, 64, 62)
     const textura = new THREE.CanvasTexture(tela)
     textura.colorSpace = THREE.SRGBColorSpace
     if (a.foto) { // a foto entra quando carregar; sem foto (ou se não carregar), ficam as iniciais
@@ -827,15 +830,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         if (destruido) return
-        fundo(); c.save(); c.beginPath(); c.arc(64, 60, 48, 0, Math.PI * 2); c.clip()
+        fundo(); c.save(); circulo(44); c.clip()
         const lado = Math.min(img.width, img.height)
-        c.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 16, 12, 96, 96)
+        c.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 20, 16, 88, 88)
         c.restore(); textura.needsUpdate = true; aoCarregar()
       }
       img.src = a.foto
     }
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, depthTest: false, transparent: true, sizeAttenuation: false }))
-    sprite.scale.set(ALFINETE, ALFINETE * 168 / 128, 1)
     sprite.renderOrder = 10
     return sprite
   }
@@ -843,7 +845,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     const vistos = new Set()
     for (const a of lista) {
       vistos.add(a.id)
-      const chave = `${a.cor}|${a.texto}|${a.nome}|${a.foto ?? ''}`
+      const chave = `${a.cor}|${a.fundo ?? ''}|${a.texto}|${a.nome}|${a.foto ?? ''}`
       let atual = alfinetesVistos.get(a.id)
       if (!atual || atual.chave !== chave) {
         if (atual) { grupoAlfinetes.remove(atual.sprite); atual.sprite.material.map.dispose(); atual.sprite.material.dispose() }
@@ -853,13 +855,60 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       }
       atual.sprite.position.set(a.x, a.y, a.z)
     }
-    // A ponta do alfinete (36 px acima da borda de baixo) fica no ponto; quem está no mesmo ponto fica lado a lado na
-    // tela (desloca o desenho, não a posição), em qualquer zoom.
-    const noPonto = new Map()
-    for (const a of lista) { const k = `${Math.round(a.x * 10)}|${Math.round(a.y * 10)}|${Math.round(a.z * 10)}`; noPonto.set(k, [...(noPonto.get(k) ?? []), a.id]) }
-    for (const ids of noPonto.values()) ids.forEach((id, i) => alfinetesVistos.get(id).sprite.center.set(0.5 - (i - (ids.length - 1) / 2), 36 / 168))
     for (const [id, o] of alfinetesVistos) if (!vistos.has(id)) { grupoAlfinetes.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose(); alfinetesVistos.delete(id) }
     desenhar()
+  }
+  // Antes de cada desenho: o tamanho certo em pixels e os que ficariam por cima um do outro, afastados (só o desenho
+  // anda; a posição no modelo é a mesma). Guarda onde cada rosto ficou, para achar o que está debaixo do dedo.
+  const fios = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#FFFFFF', depthTest: false, transparent: true, opacity: 0.8 }))
+  fios.renderOrder = 9; fios.frustumCulled = false; fios.visible = false
+  cena.add(fios) // do rosto afastado até o lugar verdadeiro dele
+  let rostosNaTela = [] // [{ id, x, y }] centro do rosto, em pixels do quadro
+  function arrumarAlfinetes() {
+    rostosNaTela = []
+    fios.visible = false
+    if (!alfinetesVistos.size) return
+    const w = desenho.domElement.clientWidth, h = desenho.domElement.clientHeight
+    if (!w || !h) return
+    const cam = nav.camera, k = nav.ortogonal ? (cam.top - cam.bottom) / h : (2 * Math.tan((cam.fov * Math.PI) / 360)) / h
+    const pontos = []
+    for (const [id, { sprite }] of alfinetesVistos) {
+      pontoDaTela.copy(sprite.position).project(cam)
+      sprite.visible = pontoDaTela.z <= 1 // atrás da câmera, não
+      if (sprite.visible) pontos.push({ id, z: pontoDaTela.z, x: ((pontoDaTela.x + 1) / 2) * w, y: ((1 - pontoDaTela.y) / 2) * h })
+    }
+    const fora = afastarRostos(pontos, ROSTO, ROSTO * ALTO)
+    const linhas = []
+    for (const { id, x, y, z } of pontos) {
+      const { sprite } = alfinetesVistos.get(id), { dx, dy } = fora[id]
+      sprite.scale.set(ROSTO * k, ROSTO * ALTO * k, 1)
+      sprite.center.set(0.5 - dx / ROSTO, PONTA + dy / (ROSTO * ALTO))
+      if (dx || dy) linhas.push(sprite.position, new THREE.Vector3(((x + dx) / w) * 2 - 1, 1 - ((y + dy) / h) * 2, z).unproject(cam))
+      rostosNaTela.push({ id, x: x + dx, y: y + dy - (72 / 128) * ROSTO }) // o centro do círculo fica 72 px (de 128) acima da ponta
+    }
+    if (linhas.length) { fios.geometry.dispose(); fios.geometry = new THREE.BufferGeometry().setFromPoints(linhas); fios.visible = true }
+  }
+  let aoApertarRosto = null
+  // fn(id, evento) quando se aperta num rosto: quem chama cuida do arrasto e do clique; a câmera e a seleção não veem o gesto.
+  function modoRostos(fn) { aoApertarRosto = fn; if (!fn) desenho.domElement.style.cursor = '' }
+  function alfineteSob(e) {
+    if (!aoApertarRosto || aoTocarChao || corte || caminhar) return null
+    const r = desenho.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
+    return rostosNaTela.findLast((p) => Math.hypot(p.x - x, p.y - y) <= ROSTO / 2)?.id ?? null
+  }
+  pai.addEventListener('pointerdown', (e) => {
+    if (e.target !== desenho.domElement || e.button !== 0 || nav.ferramenta) return
+    const id = alfineteSob(e)
+    if (id === null) return
+    e.stopPropagation(); e.preventDefault()
+    limparRealce(); inicio = null
+    aoApertarRosto(id, e)
+  }, true)
+  // O lugar do modelo debaixo do dedo, para soltar um rosto: a peça à vista, senão o chão perto da obra. → { ponto, id } | null
+  function lugarEm(e) {
+    const { ids, ponto } = pecasSob(e)
+    const p = ponto ?? raio.ray.intersectPlane(planoChao, new THREE.Vector3())
+    return p && (ponto || p.distanceTo(centroModelo) <= tamanhoModelo) ? { ponto: { x: p.x, y: p.y, z: p.z }, id: ponto ? ids[0] ?? null : null } : null
   }
   const centroDe = (id) => { const c = pecas.get(id)?.caixa; if (!c) return null; const v = c.getCenter(new THREE.Vector3()); return { x: v.x, y: v.y, z: v.z, topo: c.max.y } }
 
@@ -1019,6 +1068,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   return {
     versaoLeve,
     alfinetes,
+    modoRostos,
+    lugarEm,
     fotoDoConjunto,
     selecionar,
     definirVisiveis,
@@ -1052,7 +1103,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       solido.dispose(); vidro.dispose(); matSolido.dispose(); matVidro.dispose()
       for (const p of pecas.values()) if (p.mat) p.mat.dispose()
       for (const f of formas) f.g.dispose()
-      plano.geometry.dispose(); plano.material.dispose()
+      plano.geometry.dispose(); plano.material.dispose(); fios.geometry.dispose(); fios.material.dispose()
       grupoCanteiro.traverse((o) => o.geometry?.dispose()); for (const m of matDe.values()) m.dispose()
       if (grade) { grade.geometry.dispose(); grade.material.dispose() }
       if (grades) { grades.linhas.geometry.dispose(); grades.linhas.material.dispose() }

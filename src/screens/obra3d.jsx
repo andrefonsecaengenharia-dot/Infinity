@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Cabecalho, Cronometro, Estados, Folha, Icone, Selo, useCarregar, useAviso } from '../components/index.jsx'
 import {
   mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, salvarACaminho, apagarACaminho, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
-  listarPavimentos, obterArquivoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
+  listarPavimentos, obterArquivosComDisciplinas, definirUsoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
   salvarVersaoLeve, obterCarometro, salvarAlocacao, tirarAlocacao, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
@@ -55,11 +55,10 @@ export function Obra3D({ goto }) {
   const { obra } = useObra()
   const avisar = useAviso()
   const { carregando, erro, data, recarregar } = useCarregar(() => buscarVarios({
-    modelo: obterModeloIfc, texto: obterArquivoIfc, precos: obterPrecos, pavimentos: listarPavimentos, frentes: listarFrentes, cronograma: obterProject, orcamentoModelo: obterOrcamentoModelo,
+    modelo: obterModeloIfc, texto: obterArquivosComDisciplinas, precos: obterPrecos, pavimentos: listarPavimentos, frentes: listarFrentes, cronograma: obterProject, orcamentoModelo: obterOrcamentoModelo,
     pecasApp: obterDadosDasPecas, funcionarios: listarFuncionarios, execucoes: listarExecucoes, execucaoObra: listarExecucaoObra, concretagens: listarConcretagens, canteiro: obterCanteiro, carometro: obterCarometro,
   }))
   const [lendo, setLendo] = useState(false)
-  const [versao, setVersao] = useState(0) // modelo novo remonta o 3D do zero
   const [soModelo, setSoModelo] = useState(false) // abrir sem cronograma, se a pessoa quiser
   const [ajudaMpp, setAjudaMpp] = useState(null) // nome do .mpp escolhido: mostra como salvar em XML
 
@@ -79,7 +78,7 @@ export function Obra3D({ goto }) {
     if (!extensao.test(arquivo.name)) return avisar(extensao === EXT_IFC ? 'Escolha um arquivo .ifc' : 'Escolha o cronograma do MS Project (.mpp ou .xml) ou em .pdf')
     aoEscolher(arquivo)
   }
-  const aoLerIfc = (m) => { avisar(`IFC lido: ${m.elementos.length} elementos em ${m.pavimentos.length} pavimentos`); setVersao((v) => v + 1) }
+  const aoLerIfc = (m) => avisar(`IFC lido: ${m.elementos.length} elementos em ${m.pavimentos.length} pavimentos`)
   const aoLerProject = (c) => avisar(`Cronograma lido${c.projeto.fonte === 'pdf' ? ' do PDF' : c.projeto.fonte === 'csv' ? ' do CSV' : ''}: ${c.projeto.tarefas.length} tarefas${data?.modelo ? ' · abrindo o 4D/5D' : ''}`)
   const carga = {
     lendo,
@@ -87,10 +86,13 @@ export function Obra3D({ goto }) {
     versaoLeve: async (id, bytes) => { const r = await salvarVersaoLeve(id, bytes); if (r.data === true) avisar('✓ Versão leve do 3D guardada: o celular já consegue abrir o modelo') },
     escolherIfc: (e) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name)), aoLerIfc)),
     exemploIfc: () => ler(carregarIfcExemplo(), aoLerIfc),
+    // Outra disciplina (pedido do dono, 29/12): abre por cima, só para ver no 3D, sem mexer no cronograma nem no orçamento.
+    abrirDisciplina: (e, disciplina) => escolher(e, EXT_IFC, (a) => ler(a.text().then((t) => importarIfc(t, a.name, { soVer: true, disciplina })), () => avisar(`✓ ${DISCIPLINAS[disciplina]} aberta no 3D`))),
+    usoIfc: (id, contar) => ler(definirUsoIfc(id, contar), () => avisar(contar ? 'O arquivo passou a contar no cronograma e no orçamento' : 'O arquivo ficou só para ver no 3D')),
     disciplinaIfc: (id, d) => ler(definirDisciplinaIfc(id, d), () => avisar(`Disciplina: ${DISCIPLINAS[d]}`)),
-    removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => { avisar('Arquivo tirado da obra'); setVersao((v) => v + 1) }),
+    removerIfc: (id, nome) => window.confirm(`Tirar o arquivo "${nome}" da obra? As ligações voltam se ele for carregado de novo.`) && ler(removerIfc(id), () => avisar('Arquivo tirado da obra')),
     // Começar a obra do zero (a confirmação "digite ZERAR" fica na própria tela, em ZerarObra).
-    zerar: () => ler(zerarObra4D(), () => { avisar('Obra zerada: carregue o IFC e o cronograma da obra real'); setVersao((v) => v + 1) }),
+    zerar: () => ler(zerarObra4D(), () => avisar('Obra zerada: carregue o IFC e o cronograma da obra real')),
     escolherProject: (e) => escolher(e, EXT_CRONOGRAMA, (a) => ler(/\.pdf$/i.test(a.name) ? lerCronogramaPdf(a) : /\.csv$/i.test(a.name) ? lerTextoCsv(a).then((t) => importarCronogramaCsv(t, a.name)) : a.text().then((t) => importarProject(t, a.name)), aoLerProject)),
     exemploPdf: () => ler(fetch('/exemplo-cronograma.pdf').then((r) => r.blob()).then((b) => lerCronogramaPdf(new File([b], 'exemplo-cronograma.pdf (fictício)'))), aoLerProject),
     exemploProject: () => ler(carregarProjectExemplo(), aoLerProject),
@@ -218,7 +220,7 @@ export function Obra3D({ goto }) {
         : <Cabecalho rotulo="Infinity 4D - 5D" titulo={obra?.nome} acao={<button className="link" onClick={() => goto('inicio')}>Painel do dia</button>} />}
       <Estados carregando={carregando} erro={erro} tentar={recarregar}>
         {data && !(data.modelo && data.texto && (data.cronograma || soModelo)) && <Abertura data={data} carga={carga} seguir={() => setSoModelo(true)} />}
-        {data?.modelo && data.texto && (data.cronograma || soModelo) && <Painel3D key={versao} data={data} goto={goto} carga={carga} nomeObra={obra?.nome ?? ''} />}
+        {data?.modelo && data.texto && (data.cronograma || soModelo) && <Painel3D key={data.texto.map((a) => a.carga).join()} data={data} goto={goto} carga={carga} nomeObra={obra?.nome ?? ''} />}
         {ajudaMpp && <AjudaMpp arquivo={ajudaMpp} aoFechar={() => setAjudaMpp(null)} />}
       </Estados>
     </>
@@ -561,7 +563,9 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     viz.current = envolverDesenho(vizBase.current, data.modelo.elementos)
     viz.current.selecionar(sel?.id ?? null) // as partes foram refeitas: a seleção volta a acender
   }, [data.modelo, estado])
-  const tipoDaPeca = (id) => (porId[id] ?? porId[String(id).split('~')[0]])?.tipo ?? ''
+  const modelosSoVer = useMemo(() => new Set((data.modelo.modelos ?? []).filter((m) => m.soVer).map((m) => m.id)), [data.modelo])
+  const soParaVer = (id) => modelosSoVer.has(modeloDaPeca(id)) // peça de outra disciplina, aberta só para ver
+  const tipoDaPeca = (id) => (soParaVer(id) ? `ifc:${modeloDaPeca(id)}` : (porId[id] ?? porId[String(id).split('~')[0]])?.tipo ?? '')
   const chaveCamadas = JSON.stringify(camadas)
   useEffect(() => { vizBase.current?.modoGrades((id) => camadas[tipoDaPeca(id)] === 'grade') }, [chaveCamadas, estado, data.modelo])
   // Ferramenta de corte (trim): o plano segue o mouse na peça; o toque corta ali.
@@ -586,7 +590,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
     const soDesenho = new Set(data.modelo.soDesenho ?? [])
     const vista = pavimentosNaVista(data.modelo.pavimentos, andar, modoAndar)
     const ocultas = new Set(vistaTemp.ocultas), isoladas = vistaTemp.isoladas && new Set(vistaTemp.isoladas)
-    return (id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId)) && camadas[tipoDaPeca(id)] !== 'oculta'
+    return (id) => !soDesenho.has(id) && !arquivosEscondidos.has(modeloDaPeca(id)) && (!vista || vista.has(porId[id]?.pavimentoId ?? data.modelo.referencias?.[id])) && camadas[tipoDaPeca(id)] !== 'oculta'
       && !ocultas.has(id) && (!isoladas || isoladas.has(id))
   }, [data, porId, arquivosEscondidos, andar, modoAndar, chaveCamadas, vistaTemp])
   // Seleção atual e os comandos do Revit (atalhos de teclado e menu do botão direito).
@@ -694,7 +698,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           for (const g of doGrupo) if (marcar) n.delete(g); else n.add(g)
           return setForaDoGrupo({ uid: grupo.uid, guids: n })
         }
-        if (!porId[ids[0]]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) não entra no 4D/5D.`)
+        if (!porId[ids[0]]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) ${porQueNaoEntra(data.modelo, ids[0])}.`)
         return escolher(novaSelecao(escolhidas, ids, mods))
       }
       if (modoSel === 'mouse') { setModoSel(false); setSelecionados(new Set()) }
@@ -705,7 +709,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
           return setSelecionados((s) => { const n = new Set(s); const falta = partes[id3d].find((p) => !n.has(p)); if (falta) n.add(falta); else for (const p of partes[id3d]) n.delete(p); return n })
         }
         const id = id3d
-        if (!porId[id]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) não entra no 4D/5D.`)
+        if (!porId[id]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'sem tipo'}) ${porQueNaoEntra(data.modelo, id)}.`)
         return setSelecionados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
       }
       const id = id3d ? parteDoToque(id3d, sel?.id, partes) : id3d // tocar de novo na peça dividida passa para a outra parte
@@ -719,7 +723,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
         return carga.ligarPecaOrc(guid, ids.includes(itemFixo) ? ids.filter((x) => x !== itemFixo) : [...ids, itemFixo])
       }
       if (!tarefaFixa || !id) return
-      if (!porId[id]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'classe desconhecida'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.`)
+      if (!porId[id]?.guid) return carga.avisar(`Esta peça (${info?.classe ?? 'classe desconhecida'}) ${porQueNaoEntra(data.modelo, id)}.`)
       const atuais = tarefasDaPeca(ligacoes, id)
       const tirar = atuais.includes(tarefaFixa)
       carga.ligarPeca(porId[id].guid, tirar ? atuais.filter((u) => u !== tarefaFixa) : [...atuais, tarefaFixa], tirar ? `Peça tirada de "${nomeTarefa[tarefaFixa]}"` : `✓ Peça integrada ao cronograma em "${nomeTarefa[tarefaFixa]}"`)
@@ -828,7 +832,8 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
     viz.current?.modoFantasma(aba === 'execucao')
     // Selecionando vários: as escolhidas em branco; as integradas continuam em laranja cheio.
     // Pelo botão, o resto fica transparente; pelo mouse fica como está, como no Revit.
-    viz.current?.pintar((id) => (!modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
+    // a outra disciplina fica nas cores do IFC dela; na simulação some, para não tapar a obra subindo
+    viz.current?.pintar((id) => (soParaVer(id) ? (aba === 'simulacao' ? { cor: '#2A332E', opacidade: 0 } : null) : !modoSel ? estiloBase(id) : selecionados.has(id) ? { cor: COR_ESCOLHIDA, opacidade: 1 } : modoSel === 'mouse' || estiloBase(id) === COR_INTEGRADA ? estiloBase(id) : ((e) => e && { ...e, opacidade: Math.min(e.opacidade, 0.35) })(estiloBase(id))))
   }, [estado, aba, pavEscolhido, mes, dataProj, data, tarefaFixa, etapaVista, juntas, grupoNo3D, tarefaVista, itemVisto, itemFixo, modoSel, selecionados, tSim, sim, ganttAtiv, diaAtiv, pinturaCrono, concVista, soIntegradas, caro])
   // Ao abrir a simulação, a câmera enquadra o prédio (as peças que vão aparecer), não o terreno todo.
   useEffect(() => {
@@ -947,7 +952,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
         </div>
-        {verCamadas && <PainelCamadas elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} />}
+        {verCamadas && <PainelCamadas disciplinas={(data.modelo.modelos ?? []).filter((m) => m.soVer)} carga={carga} elementos={data.modelo.elementos} semTipo={Object.values(data.modelo.semTipo ?? {}).reduce((a, b) => a + b, 0)} camadas={camadas} mudar={setCamadas} fechar={() => setVerCamadas(false)} />}
         <div ref={faixaRef}>
           {itemFixo && (
             <div className="o3d-modo" role="status">
@@ -1057,7 +1062,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
         )}
         {aba === 'integracao' && (
           <>
-          {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela.</p>}
+          {sel && !elemento?.guid && <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) {porQueNaoEntra(data.modelo, sel.id)}.</p>}
           <LigarAoCronograma aoLigar={marcarTarefa} verNoCronograma={verNoCronograma} mudarDeTarefa={(uid, fora) => abrirGrupo(sel.id, 'mover', uid, fora)} key={`${elemento?.guid ?? ''}-${andar}`} elemento={elemento?.guid ? elemento : null} selecao={[...selecionados].map((id) => porId[id]).filter((e) => e?.guid)} andar={andar} nomePav={nomePav} modelo={data.modelo} projeto={projeto} ligacoes={ligacoes} nomeTarefa={nomeTarefa} hoje={hoje} carga={carga} escolherPecas={(uid) => { setSel(null); setModoSel(false); setTarefaFixa(uid) }} mostrarEtapa={setEtapaVista} limparSelecao={() => { setSelecionados(new Set()); setModoSel(false) }} />
           <AbaIntegracao semTipo={data.modelo.semTipo ?? {}} pendencias={pendencias} nomeTarefa={nomeTarefa} tarefaFixa={tarefaFixa} ligar={setTarefaFixa}
             conferir={() => setConferindo(true)} irParaArquivos={() => setAba('ifc')} carga={carga} />
@@ -1469,6 +1474,10 @@ function PecaNoCronograma({ p, data }) {
 
 // Aba IFC: tudo o que o IFC traz da peça tocada — identificação, quantidades (convertidas para
 // m, m², m³ e kg) e propriedades (Psets da peça e do tipo), com os valores editáveis no app.
+// Por que uma peça do 3D não entra no 4D/5D (completa a frase "Esta peça (IfcPipeSegment) …").
+const porQueNaoEntra = (modelo, id) => (modelo.modelos?.find((m) => m.id === modeloDaPeca(id))?.soVer
+  ? 'é de outra disciplina, aberta só para ver no 3D' : 'ainda não entra no 4D/5D: o app não reconhece o tipo dela')
+
 function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
   if (!sel) return <p className="sub" style={{ marginTop: 14 }}>Toque numa peça do 3D para ver todas as propriedades e quantidades dela no IFC.</p>
   const params = parametrosDoElemento(modelo.parametros?.[sel.id])
@@ -1483,7 +1492,7 @@ function PropriedadesIfc({ sel, elemento, modelo, nomePav, edicoes, carga }) {
         <li>Classe IFC<b>{elemento?.classe ?? sel.info?.classe ?? '—'}</b></li>
         <li>Nome<b>{elemento?.nome || sel.info?.nome || '—'}</b></li>
         <li>No app<b>{elemento ? TIPOS[elemento.tipo]?.nome ?? elemento.tipo : 'não entra no 4D/5D'}</b></li>
-        <li>Pavimento<b>{nomePav[elemento?.pavimentoId] ?? '—'}</b></li>
+        <li>Pavimento<b>{nomePav[elemento?.pavimentoId ?? modelo.referencias?.[sel.id]] ?? '—'}</b></li>
         <li>Arquivo<b style={{ overflowWrap: 'anywhere' }}>{arquivo}</b></li>
         <li>GlobalId<b className="o3d-guid">{elemento?.guid ?? '—'}</b></li>
       </ul>
@@ -1527,13 +1536,14 @@ function CaminharNaTela({ tecla }) {
 }
 
 const MODOS_CAMADA = [['', 'Preenchida'], ['grade', 'Grade'], ['oculta', 'Oculta']]
-function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
+function PainelCamadas({ disciplinas, carga, elementos, semTipo, camadas, mudar, fechar }) {
   const conta = {}
   for (const e of elementos) conta[e.tipo ?? ''] = (conta[e.tipo ?? ''] ?? 0) + 1
   if (semTipo) conta[''] = (conta[''] ?? 0) + semTipo
   const tipos = Object.keys(conta).sort((a, b) => (a === '') - (b === '') || (TIPOS[a]?.nome ?? a).localeCompare(TIPOS[b]?.nome ?? b))
+  const chaves = [...tipos, ...disciplinas.map((m) => `ifc:${m.id}`)]
   const por = (tipo, modo) => { const n = { ...camadas }; if (modo) n[tipo] = modo; else delete n[tipo]; mudar(n) }
-  const todas = (modo) => mudar(modo ? Object.fromEntries(tipos.map((t) => [t, modo])) : {})
+  const todas = (modo) => mudar(modo ? Object.fromEntries(chaves.map((t) => [t, modo])) : {})
   const linha = (rotulo, atual, escolher, chave) => (
     <div key={chave} className="o3d-camada">
       <span>{rotulo}</span>
@@ -1542,13 +1552,16 @@ function PainelCamadas({ elementos, semTipo, camadas, mudar, fechar }) {
       </div>
     </div>
   )
-  const igual = tipos.every((t) => (camadas[t] ?? '') === (camadas[tipos[0]] ?? '')) ? camadas[tipos[0]] ?? '' : null
+  const igual = chaves.every((t) => (camadas[t] ?? '') === (camadas[chaves[0]] ?? '')) ? camadas[chaves[0]] ?? '' : null
   return (
     <div className="o3d-camadas" role="dialog" aria-label="Camadas do IFC">
       <div className="o3d-camada" style={{ borderBottom: '1px solid var(--linha)', paddingBottom: 6 }}>
         <b>Camadas do IFC</b>
         <button className="link" onClick={fechar}>Fechar</button>
       </div>
+      {disciplinas.length > 0 && <b>Outras disciplinas (só para ver no 3D)</b>}
+      {disciplinas.map((m) => linha(<>{DISCIPLINAS[m.disciplina]} <small className="sub">{m.arquivo}</small></>, camadas[`ifc:${m.id}`] ?? '', (x) => por(`ifc:${m.id}`, x), m.arquivo))}
+      <AbrirDisciplina carga={carga} />
       {linha(<b>Todas</b>, igual, todas, 'todas')}
       {tipos.map((t) => linha(<>{t ? TIPOS[t]?.nome ?? t : 'Sem tipo (instalações e outros)'} <small className="sub">{conta[t]}</small></>, camadas[t] ?? '', (m) => por(t, m), t || 'sem tipo'))}
     </div>
@@ -3528,7 +3541,7 @@ function ResumoQualidade({ elementos, concretoPorGuid, sitConcDia = {} }) {
 
 function PecaDoPainel({ elemento, sel, nomePav, abrirFicha }) {
   if (!sel) return <p className="sub" style={{ marginTop: 14 }}>Toque numa peça do 3D para marcar nela.</p>
-  if (!elemento?.guid) return <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) não entra no 4D/5D: o tipo dela ainda não é reconhecido.</p>
+  if (!elemento?.guid) return <p className="sub" style={{ marginTop: 14 }}>Esta peça ({sel.info?.classe ?? 'sem tipo'}) ainda não entra no 4D/5D: o app não reconhece o tipo dela, ou ela é de outra disciplina aberta só para ver.</p>
   return (
     <div className="o3d-painel-peca">
       <span><b>{TIPOS[elemento.tipo]?.nome ?? elemento.tipo} · {elemento.nome || 'sem nome'}</b><small>{nomePav[elemento.pavimentoId] ?? 'Sem pavimento'}</small></span>
@@ -3704,6 +3717,22 @@ function CarregarIfc({ carga, trocar = false }) {
   )
 }
 
+// Abrir outra disciplina (hidráulica, elétrica, arquitetura…) junto do modelo da obra: escolhe qual é e o arquivo.
+function AbrirDisciplina({ carga }) {
+  const [disciplina, setDisciplina] = useState('arquitetura')
+  return (
+    <div className="o3d-carregar" style={{ justifyContent: 'flex-start' }}>
+      <select className="campo-select" style={{ width: 'auto' }} value={disciplina} onChange={(e) => setDisciplina(e.target.value)} disabled={carga.lendo} aria-label="Qual disciplina abrir">
+        {Object.entries(DISCIPLINAS).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+      </select>
+      <label className="btn arquivo" aria-disabled={carga.lendo}>
+        <input type="file" accept=".ifc" onChange={(e) => carga.abrirDisciplina(e, disciplina)} disabled={carga.lendo} />
+        <Icone nome="somar" />{carga.lendo ? 'Lendo o arquivo…' : 'Abrir outra disciplina (IFC)'}
+      </label>
+    </div>
+  )
+}
+
 // Os IFCs da obra: disciplina de cada um (com um de Estrutura, a estrutura dos outros fica só
 // no desenho), quantas peças entram no 4D/5D, mostrar/esconder no 3D e tirar da obra.
 function ListaDeIfcs({ modelo, carga, escondidos = null, alternar = null }) {
@@ -3718,9 +3747,10 @@ function ListaDeIfcs({ modelo, carga, escondidos = null, alternar = null }) {
               {Object.entries(DISCIPLINAS).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
             </select>
           </div>
-          <small className="sub" style={{ margin: 0 }}>{m.pecas} {m.pecas === 1 ? 'peça' : 'peças'} no 4D/5D{m.desenho ? ` · ${m.desenho} de estrutura só no desenho (vale a do arquivo de Estrutura)` : ''}</small>
+          <small className="sub" style={{ margin: 0 }}>{m.pecas} {m.pecas === 1 ? 'peça' : 'peças'} {m.soVer ? 'só para ver no 3D' : 'no 4D/5D'}{m.desenho ? ` · ${m.desenho} de estrutura só no desenho (vale a do arquivo de Estrutura)` : ''}</small>
           <span className="gv-barra" style={{ margin: '4px 0 0' }}>
             {alternar && <label className="marcar-linha" style={{ padding: 0, border: 0 }}><input type="checkbox" checked={!escondidos?.has(m.id)} onChange={() => alternar(m.id)} />Mostrar no 3D</label>}
+            {lista.length > 1 && <label className="marcar-linha" style={{ padding: 0, border: 0 }}><input type="checkbox" checked={!m.soVer} disabled={carga.lendo} onChange={() => carga.usoIfc(m.id, Boolean(m.soVer))} />Conta no cronograma e no orçamento</label>}
             {lista.length > 1 && <button className="link" onClick={() => carga.removerIfc(m.id, m.arquivo)}>Tirar da obra</button>}
           </span>
         </div>
@@ -3738,6 +3768,8 @@ function AbaArquivos({ escondidos, alternar, modelo, cronograma, ligacao, carga,
         <li>Pavimentos (juntos)<b>{modelo.pavimentos.length}</b></li>
         <li>Peças no 4D/5D<b>{modelo.elementos.length}</b></li>
       </ul>
+      <AbrirDisciplina carga={carga} />
+      <small className="sub" style={{ margin: 0 }}>A outra disciplina abre só para ver no 3D, sem mexer no cronograma nem no orçamento. Ela precisa ter sido exportada com a mesma origem do modelo da obra; mostrar em grade ou esconder fica em Camadas, em cima do 3D.</small>
       <CarregarIfc carga={carga} trocar />
 
       <p className="rotulo" style={{ marginTop: 26 }}>Cronograma (MS Project, PDF ou CSV)</p>
@@ -3906,7 +3938,7 @@ function FichaDaPeca({ sel, elemento, modelo, precos, nomePav, projeto, ligacoes
               <li>Quantidade no IFC<b>{ficha.quantidade}</b></li>
               <li>Código no IFC (GlobalId)<b className="o3d-guid">{elemento.guid ?? '—'}</b></li>
             </ul>
-          ) : <p className="sub">Esta peça ({sel.info?.classe ?? 'sem tipo'}) está no IFC, mas não entra no 4D/5D: o orçamento ainda não reconhece o tipo dela. Os parâmetros dela só podem ser vistos.</p>}
+          ) : <p className="sub">Esta peça ({sel.info?.classe ?? 'sem tipo'}) {porQueNaoEntra(modelo, sel.id)}. Os parâmetros dela só podem ser vistos.</p>}
           {elemento?.guid && (
             <>
               <p className="rotulo" style={{ margin: '18px 0 6px' }}>Medidas da peça (valem no orçamento)</p>

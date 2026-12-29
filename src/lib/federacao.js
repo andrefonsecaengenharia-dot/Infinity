@@ -5,9 +5,11 @@
 // - pavimentos iguais (mesmo nome ou mesma altura) viram um só;
 // - a estrutura não conta duas vezes: havendo um arquivo de Estrutura, pilares, vigas, lajes,
 //   fundações e escadas dos outros arquivos ficam só no desenho ("soDesenho").
+// - arquivo com soVer (outra disciplina aberta só para ver, pedido do dono, 29/12) não entra em conta
+//   nenhuma: as peças dele vão para "referencias" (id → pavimento), só para o 3D filtrar por andar.
 // Puras: sem React, sem banco, sem window.
 
-export const DISCIPLINAS = { arquitetura: 'Arquitetura', estrutura: 'Estrutura', outra: 'Outra' }
+export const DISCIPLINAS = { arquitetura: 'Arquitetura', estrutura: 'Estrutura', hidraulica: 'Hidráulica', eletrica: 'Elétrica', outra: 'Outra' }
 const ESTRUTURAIS = new Set(['pilar', 'viga', 'laje', 'fundacao', 'escada'])
 
 export const prefixoDo = (modeloId) => (modeloId === 'm1' ? '' : modeloId)
@@ -17,6 +19,8 @@ export function adivinharDisciplina(arquivo, modelo) {
   const nome = String(arquivo ?? '').toLowerCase()
   if (/tqs|estrut|struct/.test(nome)) return 'estrutura'
   if (/arq|arch/.test(nome)) return 'arquitetura'
+  if (/hidr|hidro|sanit|esgoto/.test(nome)) return 'hidraulica'
+  if (/el[eé]tr/.test(nome)) return 'eletrica'
   const els = modelo.elementos
   const estruturais = els.filter((e) => ESTRUTURAIS.has(e.tipo)).length
   return els.length && estruturais / els.length >= 0.8 ? 'estrutura' : 'arquitetura'
@@ -24,9 +28,18 @@ export function adivinharDisciplina(arquivo, modelo) {
 
 const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
-// lista: [{ id: 'm1', arquivo, disciplina, modelo }] (modelo = resultado do lerIfc).
-export function juntarModelos(lista) {
-  if (!lista?.length) return null
+// O andar da obra que corresponde ao de outra disciplina: mesmo nome, senão a altura (o andar logo abaixo, com 30 cm de folga).
+function pavimentoParecido(p, pavimentos) {
+  const igual = pavimentos.find((q) => normalizar(q.nome) === normalizar(p.nome))
+  if (igual || !Number.isFinite(p.elevacao)) return igual?.id ?? null
+  const abaixo = pavimentos.filter((q) => Number.isFinite(q.elevacao) && q.elevacao <= p.elevacao + 0.3)
+  return abaixo.length ? abaixo.reduce((a, b) => (b.elevacao > a.elevacao ? b : a)).id : null
+}
+
+// todos: [{ id: 'm1', arquivo, disciplina, modelo, soVer }] (modelo = resultado do lerIfc).
+export function juntarModelos(todos) {
+  if (!todos?.length) return null
+  const lista = todos.filter((m) => !m.soVer)
   const temEstrutura = lista.some((m) => m.disciplina === 'estrutura')
   const pavimentos = []
   const mapaPav = {}
@@ -60,14 +73,24 @@ export function juntarModelos(lista) {
     for (const [classe, n] of Object.entries(m.modelo.semTipo ?? {})) semTipo[classe] = (semTipo[classe] ?? 0) + n
     modelos.push({ id: m.id, arquivo: m.arquivo, disciplina: m.disciplina, prefixo: pre, pecas, desenho })
   }
+  const referencias = {}
+  for (const m of todos.filter((x) => x.soVer)) {
+    const pre = prefixoDo(m.id)
+    const andarDe = Object.fromEntries(m.modelo.pavimentos.map((p) => [p.id, pavimentoParecido(p, pavimentos)]))
+    const pecas = [...m.modelo.elementos.map((e) => [e.id, e.pavimentoId]), ...Object.entries(m.modelo.outrasPecas ?? {})]
+    for (const [ref, pav] of pecas) referencias[pre + ref] = andarDe[pav] ?? null
+    for (const [ref, ficha] of Object.entries(m.modelo.parametros ?? {})) parametros[pre + ref] = ficha
+    modelos.push({ id: m.id, arquivo: m.arquivo, disciplina: m.disciplina, prefixo: pre, pecas: pecas.length, desenho: 0, soVer: true })
+  }
   return {
     arquivo: lista.map((m) => m.arquivo).join(' + '),
-    projeto: lista[0].modelo.projeto,
+    projeto: (lista[0] ?? todos[0]).modelo.projeto,
     pavimentos,
     elementos,
     parametros,
     semTipo,
     soDesenho,
+    referencias,
     modelos,
   }
 }

@@ -231,6 +231,7 @@ export function lerIfc(conteudo) {
     return null
   }
 
+  const outrasPecas = {} // peça que o app não reconhece (tubo, eletroduto…) → pavimento; modelo guardado antigo não traz
   const semTipo = {} // classe → quantas peças dos pavimentos o app ainda não reconhece
   const tipoDaPeca = {} // ref da peça → ref do tipo (para herdar o material do tipo)
   for (const e of ent.values()) {
@@ -256,7 +257,7 @@ export function lerIfc(conteudo) {
       if (!ent.get(estrutura) || ent.get(estrutura).classe !== 'IFCBUILDINGSTOREY') continue
       for (const ref of contidos ?? []) {
         if (elementos.has(ref)) elementos.get(ref).pavimentoId = estrutura
-        else if (ent.get(ref) && !NAO_E_OBRA.test(ent.get(ref).classe)) semTipo[ent.get(ref).classe] = (semTipo[ent.get(ref).classe] ?? 0) + 1
+        else if (ent.get(ref) && !NAO_E_OBRA.test(ent.get(ref).classe)) { semTipo[ent.get(ref).classe] = (semTipo[ent.get(ref).classe] ?? 0) + 1; outrasPecas[ref] = estrutura }
       }
     }
   }
@@ -329,5 +330,5 @@ export function lerIfc(conteudo) {
 
   pavimentos.sort((a, b) => a.elevacao - b.elevacao)
   for (const id of elementos.keys()) fichaDe(id) // toda peça do orçamento tem ficha, mesmo sem Pset
-  return { projeto, pavimentos, elementos: [...elementos.values()].filter((e) => !e.agrupa), parametros, semTipo }
+  return { projeto, pavimentos, elementos: [...elementos.values()].filter((e) => !e.agrupa), parametros, semTipo, outrasPecas }
 }

@@ -130,6 +130,15 @@ servidor.arquivos.set(chaveModelo, guardadoBom)
 await dados.carregarDadosDaObra()
 await dados.carregarDadosDaObra()
 conferir('IFC volta ao abrir a obra', (await dados.obterModeloIfc()).data.elementos.length > 0, true)
+// Outra disciplina só para ver (29/12): volta ao abrir a obra ainda fora das contas, e tirá-la apaga só o arquivo dela
+const contam = (await dados.obterModeloIfc()).data.elementos.length
+const arquivosAntes = servidor.arquivos.size
+const rDisc = await dados.importarIfc(ifc, 'hidraulica.ifc', { soVer: true, disciplina: 'hidraulica' })
+await dados.carregarDadosDaObra()
+const comDisc = (await dados.obterModeloIfc()).data
+conferir('disciplina só para ver: guardada e, ao abrir, fora das contas', [rDisc.erro, comDisc.elementos.length, comDisc.modelos.map((m) => [m.id, m.disciplina, Boolean(m.soVer)]).at(-1), (await dados.obterArquivosComDisciplinas()).data.length], [null, contam, ['m2', 'hidraulica', true], 2])
+const rTira = await dados.removerIfc('m2')
+conferir('tirar a disciplina apaga só o arquivo dela', [rTira.erro, servidor.arquivos.size, servidor.linhas.get('o1|ifcs').dados.length], [null, arquivosAntes, 1])
 
 // Diário com foto: a foto vai para a pasta, a linha guarda só o caminho; ao abrir vira link.
 // O formato que a tela manda (lerFotosLocais): { nome, url: link blob: }.

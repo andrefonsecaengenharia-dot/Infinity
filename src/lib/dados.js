@@ -188,6 +188,7 @@ export function marcarTarefa(id, concluida) {
 // guardada até um arquivo mudar.
 const ifcsDaObra = {} // obra → [{ id: 'm1', arquivo, disciplina, texto, modelo }]
 const juntados = {}
+let cargas = 0 // cada arquivo que entra na memória ganha um número: é o que diz ao 3D que precisa ser montado de novo
 const precos = {}
 // O modelo juntado é congelado (não muda depois de pronto): as telas o recebem sem cópia, o
 // que deixa cada clique leve com milhares de peças; se algum código tentar alterá-lo, dá erro na
@@ -223,21 +224,26 @@ function exigirValores() {
 }
 
 // acrescentar: junta este IFC aos que a obra já tem (ex.: a estrutura do TQS ao Revit);
-// sem ele, este arquivo troca todos.
-export async function importarIfc(texto, arquivo, { acrescentar = false } = {}) {
+// sem ele, este arquivo troca os que contam no 4D/5D (as disciplinas abertas só para ver ficam).
+// soVer + disciplina: outra disciplina aberta só para ver no 3D, fora de toda conta (pedido do dono, 29/12).
+export async function importarIfc(texto, arquivo, { acrescentar = false, soVer = false, disciplina = null } = {}) {
   const erro = exigirValores()
   if (erro) return falha(erro)
+  if (disciplina && !DISCIPLINAS[disciplina]) return falha('Escolha a disciplina na lista.')
+  if (soVer && !ifcsDaObra[obraAtualId]?.length) return falha('Carregue primeiro o IFC principal da obra.')
   let modelo
   try {
     modelo = lerIfc(texto)
   } catch (e) {
     return falha(`Não deu para ler o IFC: ${e.message}`)
   }
-  if (modelo.elementos.length === 0) return falha('O arquivo abriu, mas não tem pilares, vigas, lajes, paredes, portas nem janelas.')
+  if (soVer && !modelo.elementos.length && !Object.keys(modelo.outrasPecas).length) return falha('O arquivo abriu, mas não tem nenhuma peça nos pavimentos.')
+  if (!soVer && modelo.elementos.length === 0) return falha('O arquivo abriu, mas não tem pilares, vigas, lajes, paredes, portas nem janelas.')
   const obra = obraAtualId
   const anteriores = ifcsDaObra[obra] ?? []
-  const lista = acrescentar ? anteriores : []
-  const id = `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
+  const juntar = acrescentar || soVer
+  const lista = juntar ? anteriores : anteriores.filter((m) => m.soVer)
+  const id = !juntar && !lista.some((m) => m.id === 'm1') ? 'm1' : `m${lista.reduce((n, m) => Math.max(n, Number(m.id.slice(1))), 0) + 1}`
   let caminho = null
   if (nuvem()) {
     // O IFC sobe comprimido (gzip): texto de IFC encolhe umas 5 vezes, e o servidor gratuito aceita
@@ -254,11 +260,12 @@ export async function importarIfc(texto, arquivo, { acrescentar = false } = {}) 
     if (error) return falha(/exceeded|too large|maximum/i.test(error.message) ? 'O IFC passa de 50 MB mesmo comprimido, o limite do servidor no plano gratuito. Exporte por disciplina ou por pavimento.' : `Não deu para guardar o IFC no servidor: ${error.message}`)
   }
   if (caminho) await guardarNoAparelho(caminho, texto)
-  ifcsDaObra[obra] = [...lista, { id, arquivo, disciplina: adivinharDisciplina(arquivo, modelo), texto, modelo, caminho }]
+  const novo = { id, arquivo, disciplina: disciplina ?? adivinharDisciplina(arquivo, modelo), texto, modelo, caminho, carga: ++cargas, ...(soVer ? { soVer } : {}) }
+  ifcsDaObra[obra] = juntar ? [...lista, novo] : [novo, ...lista]
   delete juntados[obra]
   const r = await salvo('ifcs', copia(modeloDaObra(obra)), obra)
   if (r.erro) { if (caminho) await apagarArquivos([{ caminho }]); return r }
-  if (nuvem() && !acrescentar) await apagarArquivos(anteriores)
+  if (nuvem() && !juntar) await apagarArquivos(anteriores.filter((m) => !m.soVer))
   return r
 }
 
@@ -279,15 +286,50 @@ async function apagarArquivos(ifcs) {
   if (caminhos.length) await servidor.storage.from('ifc').remove(caminhos)
 }
 
-// Arquitetura, Estrutura ou Outra: com um arquivo de Estrutura, a estrutura dos outros fica só no desenho.
+// Trocar a disciplina ou o uso de um arquivo não pode tirar do 4D/5D uma peça que já tem registro na obra
+// (caminhão, término, medição, ligação…). Devolve o aviso, ou null se nenhuma peça com registro sai.
+function perderiaRegistros(novaLista) {
+  const texto = JSON.stringify([concretagens, execucaoObra, execucoes, pecasDoApp, orcamentosModelo, cronogramas].map((g) => g[obraAtualId] ?? null))
+  const comRegistro = new Set([...texto.matchAll(/"([0-9A-Za-z_$]{22})(?:~p\d+)?"/g)].map((m) => m[1]))
+  const ficam = new Set(juntarModelos(novaLista).elementos.map((e) => e.guid))
+  const n = modeloDaObra().elementos.filter((e) => e.guid && comRegistro.has(e.guid) && !ficam.has(e.guid)).length
+  return n ? `Isso tiraria do 4D/5D ${n} ${n === 1 ? 'peça que já tem' : 'peças que já têm'} registro na obra (concretagem, execução, medição, orçamento ou cronograma). Nada foi mudado.` : null
+}
+
+// Outra disciplina: só para ver no 3D (soVer) ou contando também no cronograma e no orçamento.
+export function definirUsoIfc(id, contar) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirValores()
+  if (erro) return falha(erro)
+  const lista = ifcsDaObra[obraAtualId] ?? []
+  const este = lista.find((x) => x.id === id)
+  if (!este) return falha('Arquivo não encontrado nesta obra.')
+  const nova = lista.map((x) => (x.id === id ? { ...x, soVer: contar ? undefined : true } : x))
+  if (nova.every((x) => x.soVer)) return falha('Pelo menos um arquivo precisa contar no 4D/5D.')
+  if (contar) {
+    if (!este.modelo.elementos.length) return falha('Este arquivo não tem pilares, vigas, lajes, paredes, portas nem janelas: ele fica só para ver no 3D.')
+    const jaContam = new Set(lista.filter((x) => x.id !== id && !x.soVer).flatMap((x) => x.modelo.elementos.map((e) => e.guid)).filter(Boolean))
+    if (este.modelo.elementos.some((e) => jaContam.has(e.guid))) return falha('Este arquivo tem peças que já estão no 4D/5D por outro arquivo: contariam em dobro.')
+  }
+  const aviso = perderiaRegistros(nova)
+  if (aviso) return falha(aviso)
+  ifcsDaObra[obraAtualId] = nova
+  delete juntados[obraAtualId]
+  return salvo('ifcs', copia(modeloDaObra()))
+}
+
+// A disciplina de cada arquivo: com um arquivo de Estrutura, a estrutura dos outros fica só no desenho.
 export function definirDisciplinaIfc(id, disciplina) {
   if (!USAR_MOCK) return semBanco()
   const erro = exigirValores()
   if (erro) return falha(erro)
-  if (!DISCIPLINAS[disciplina]) return falha('Escolha Arquitetura, Estrutura ou Outra.')
+  if (!DISCIPLINAS[disciplina]) return falha('Escolha a disciplina na lista.')
   const lista = ifcsDaObra[obraAtualId] ?? []
   if (!lista.some((x) => x.id === id)) return falha('Arquivo não encontrado nesta obra.')
-  ifcsDaObra[obraAtualId] = lista.map((x) => (x.id === id ? { ...x, disciplina } : x)) // lista nova: a do servidor fica intacta para desfazer
+  const nova = lista.map((x) => (x.id === id ? { ...x, disciplina } : x)) // lista nova: a do servidor fica intacta para desfazer
+  const aviso = perderiaRegistros(nova)
+  if (aviso) return falha(aviso)
+  ifcsDaObra[obraAtualId] = nova
   delete juntados[obraAtualId]
   return salvo('ifcs', copia(modeloDaObra()))
 }
@@ -300,6 +342,7 @@ export async function removerIfc(id) {
   if (erro) return falha(erro)
   const lista = ifcsDaObra[obraAtualId] ?? []
   if (!lista.some((x) => x.id === id)) return falha('Arquivo não encontrado nesta obra.')
+  if (lista.some((x) => x.id !== id) && lista.every((x) => x.id === id || x.soVer)) return falha('Este é o arquivo que conta no 4D/5D. Para mudar, use "Trocar o IFC".')
   ifcsDaObra[obraAtualId] = lista.filter((x) => x.id !== id)
   delete juntados[obraAtualId]
   const r = await salvo('ifcs', modeloDaObra() ? copia(modeloDaObra()) : null)
@@ -355,9 +398,14 @@ export function obterArquivoIfc() {
   const erro = exigirValores()
   return erro ? falha(erro) : ok(textosDosIfcs())
 }
-function textosDosIfcs() {
-  const lista = ifcsDaObra[obraAtualId] ?? []
-  return lista.length ? lista.map((m) => ({ id: m.id, prefixo: prefixoDo(m.id), texto: m.texto, leve: m.leve ?? null, modeloGuardado: Boolean(m.modeloGuardado) })) : null
+// Com as disciplinas abertas só para ver: só o 4D-5D as desenha (as outras telas e quem acompanha ficam sem elas).
+export function obterArquivosComDisciplinas() {
+  const erro = exigirValores()
+  return erro ? falha(erro) : ok(textosDosIfcs(true))
+}
+function textosDosIfcs(comDisciplinas = false) {
+  const lista = (ifcsDaObra[obraAtualId] ?? []).filter((m) => comDisciplinas || !m.soVer)
+  return lista.length ? lista.map((m) => ({ id: m.id, carga: m.carga, prefixo: prefixoDo(m.id), texto: m.texto, leve: m.leve ?? null, modeloGuardado: Boolean(m.modeloGuardado) })) : null
 }
 
 // O computador grava a versão leve do 3D de um IFC que ainda não tem (pedido do dono, 22/12: o celular não abria o 3D
@@ -2114,7 +2162,7 @@ const noServidor = {} // "obra|assunto" → texto JSON da linha no servidor
 const ifcsNoServidor = {} // obra → lista de IFCs (com texto e modelo) como está no servidor
 const fila = {}
 const falhas = {}
-const semTexto = (lista) => (lista?.length ? lista.map(({ id, arquivo, disciplina, caminho }) => ({ id, arquivo, disciplina, caminho })) : null)
+const semTexto = (lista) => (lista?.length ? lista.map(({ id, arquivo, disciplina, caminho, soVer }) => ({ id, arquivo, disciplina, caminho, ...(soVer ? { soVer } : {}) })) : null)
 
 // erro: o de qualquer assunto que falhou por último e ainda não salvou depois (um por assunto).
 const situacao = { pendentes: 0, salvoEm: null, erro: null, novidade: false, atualizadoDeFora: false }
@@ -2347,10 +2395,11 @@ export async function carregarDadosDaObra() {
     await abrirFotos(data)
     const lista = []
     for (const m of linhas.ifcs?.dados ?? []) {
+      if (m.soVer && usuarioAtual?.perfil === 'cliente') continue // quem acompanha não desenha as outras disciplinas
       // Abrir rápido (22/12): com a versão leve do 3D e o modelo já lido, o IFC nem é baixado nem lido.
       const leve = await baixarLeve(m.caminho)
       const lido = leve && await baixarModeloLido(m.caminho)
-      if (lido) { lista.push({ ...m, texto: null, modelo: lido, leve, modeloGuardado: true }); continue }
+      if (lido) { lista.push({ ...m, texto: null, modelo: lido, leve, modeloGuardado: true, carga: ++cargas }); continue }
       let texto = await lerDoAparelho(m.caminho)
       if (texto == null) {
         const { data: arquivo, error: e } = await servidor.storage.from('ifc').download(m.caminho)
@@ -2358,7 +2407,7 @@ export async function carregarDadosDaObra() {
         texto = m.caminho.endsWith('.gz') ? await descomprimir(arquivo) : await arquivo.text() // os antigos subiram sem compressão
         await guardarNoAparelho(m.caminho, texto)
       }
-      lista.push({ ...m, texto, modelo: lerIfc(texto), leve, modeloGuardado: false })
+      lista.push({ ...m, texto, modelo: lerIfc(texto), leve, modeloGuardado: false, carga: ++cargas })
     }
     if (gravacoes !== gravacoesAntes || situacao.pendentes) return falha('Há uma gravação em andamento: atualize de novo em seguida.')
     for (const chave of ['ifcs', ...Object.keys(GUARDAS)]) {

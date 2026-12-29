@@ -11,6 +11,7 @@ import { afastarRostos } from '../lib/atividadesEquipe.js'
 import { pctsPelaArea, regiaoNoPonto } from '../lib/divisaoPecas.js'
 import { codificarMalha, decodificarMalha } from '../lib/malhaLeve.js'
 import { anguloDe, pontoSolto } from '../lib/navegacao3d.js'
+import { quadradoDoRosto } from '../lib/fotos.js'
 import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
 import { criarCaixaDeCorte } from './caixaDeCorte.js'
 import { criarCuboDeVistas } from './cuboDeVistas.js'
@@ -830,8 +831,8 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
       img.onload = () => {
         if (destruido) return
         fundo(); c.save(); circulo(44); c.clip()
-        const lado = Math.min(img.width, img.height)
-        c.drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 20, 16, 88, 88)
+        const q = quadradoDoRosto(img.width, img.height)
+        c.drawImage(img, q.x, q.y, q.lado, q.lado, 20, 16, 88, 88)
         c.restore(); textura.needsUpdate = true; aoCarregar()
       }
       img.src = a.foto

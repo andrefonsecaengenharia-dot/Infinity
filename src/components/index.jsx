@@ -141,6 +141,21 @@ export async function lerFotosLocais(e) {
   }))
 }
 
+// Foto de rosto (3x4): só a miniatura, que sobra para o círculo do carômetro. O arquivo que o navegador não abre (HEIC no
+// Windows, por exemplo) volta com erro, em vez de sumir. → [{ nome, url } | { nome, erro }]
+export async function lerFotosDeRosto(e) {
+  const arquivos = [...(e.target.files ?? [])]
+  e.target.value = ''
+  return Promise.all(arquivos.map(async (a) => {
+    try {
+      const imagem = await createImageBitmap(a, { imageOrientation: 'from-image' })
+      const blob = await redesenhar(imagem, MINIATURA_LADO_MAX)
+      imagem.close()
+      return { nome: a.name, url: URL.createObjectURL(blob) }
+    } catch { return { nome: a.name, erro: true } }
+  }))
+}
+
 // Todos os parâmetros que o IFC traz para a peça. Quantidades abertas; o resto recolhido.
 export function Parametros({ params }) {
   const grupos = [

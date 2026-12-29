@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatarData } from '../lib/datas.js'
 import { corDoFuncionario, iniciais } from '../lib/carometro.js'
+import { lerFotosDeRosto } from './index.jsx'
 import { SITUACOES_COLABORADOR, distribuicaoAgora, filtrarAtividades, horasDoPeriodo, minutosDaAtividade, momento, semTermino, situacaoDaAtividade, textoDoTempo, validarAtividade } from '../lib/atividadesEquipe.js'
 
 // Atividades da equipe no Carômetro (pedido do dono, 29/12): a bandeja de fotos que se arrastam para o 3D, a aba lateral
@@ -13,7 +14,7 @@ const corDa = (s) => SITUACOES_COLABORADOR[s]?.cor ?? '#9AA5A0'
 export function Rosto({ f, situacao }) {
   const borda = corDa(situacao)
   return f.foto
-    ? <img className="caro-rosto" src={f.foto} alt="" draggable="false" style={{ borderColor: borda }} />
+    ? <img className="caro-rosto" src={f.foto} alt="" draggable="false" crossOrigin="anonymous" style={{ borderColor: borda }} />
     : <span className="caro-rosto" style={{ color: corDoFuncionario(f.id), borderColor: borda }} aria-hidden="true">{iniciais(f.nome)}</span>
 }
 
@@ -29,7 +30,7 @@ export function arrastarRosto(e, { f, situacao }, { soltar, clicar }) {
     if (!fantasma) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return
       fantasma = document.createElement(f.foto ? 'img' : 'div')
-      if (f.foto) { fantasma.src = f.foto; fantasma.alt = '' } else { fantasma.textContent = iniciais(f.nome); fantasma.style.color = corDoFuncionario(f.id) }
+      if (f.foto) { fantasma.crossOrigin = 'anonymous'; fantasma.src = f.foto; fantasma.alt = '' } else { fantasma.textContent = iniciais(f.nome); fantasma.style.color = corDoFuncionario(f.id) }
       fantasma.className = 'caro-rosto caro-fantasma'
       fantasma.style.borderColor = corDa(situacao)
       document.body.appendChild(fantasma)
@@ -60,7 +61,7 @@ export function arrastarRosto(e, { f, situacao }, { soltar, clicar }) {
 }
 
 // A bandeja, logo embaixo do 3D: arraste para a obra; tocar abre a atividade.
-export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, abrir, marcandoDe, desistir }) {
+export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, abrir, marcandoDe, desistir, abrirFotos }) {
   if (!funcionarios.length) return null
   const ordem = [...funcionarios].sort((a, b) => comLugar.has(a.id) - comLugar.has(b.id))
   const conta = {}
@@ -69,7 +70,7 @@ export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, ab
     <div className="caro-bandeja">
       {marcandoDe
         ? <p className="caro-dica" role="status">Toque no 3D onde <b>{marcandoDe}</b> está trabalhando. <button className="link" onClick={desistir}>Cancelar</button></p>
-        : <p className="caro-dica">Arraste a foto para o lugar da obra. Toque nela para abrir a atividade.</p>}
+        : <p className="caro-dica">Arraste a foto para o lugar da obra. Toque nela para abrir a atividade. <button className="link" onClick={abrirFotos}>Fotos da equipe</button></p>}
       <ul className="caro-fila">
         {ordem.map((f) => {
           const s = situacaoDe[f.id]
@@ -94,7 +95,7 @@ export function BandejaDeRostos({ funcionarios, situacaoDe, comLugar, soltar, ab
 
 // Aba lateral "Descrição da Atividade". Salva sozinho 1,2 s depois de digitar (e ao fechar); o botão Salvar conclui a edição.
 // estado: situacaoDoColaborador(); dela: as atividades da pessoa; lugar: { local, frente, uid, pavimento, guids, ponto } de onde está | null.
-export function DescricaoDaAtividade({ f, estado, dela, todas, lugar, sugestao, tarefas, agora, salvar, mudar, excluir, reler, marcarNo3D, verNo3D, tirarDoLugar, fechar }) {
+export function DescricaoDaAtividade({ f, estado, dela, todas, lugar, sugestao, tarefas, agora, salvar, mudar, excluir, reler, marcarNo3D, verNo3D, tirarDoLugar, trocarFoto, fechar }) {
   const [vista, setVista] = useState(estado.atividade?.id ?? null) // a atividade aberta na aba; null = nova
   const [novaId, setNovaId] = useState(() => `at-${crypto.randomUUID()}`)
   const gravada = dela.find((a) => a.id === (vista ?? novaId)) ?? null
@@ -183,7 +184,14 @@ export function DescricaoDaAtividade({ f, estado, dela, todas, lugar, sugestao, 
       <div className="caro-lateral-topo"><h2>Descrição da Atividade</h2><button className="link" onClick={fechar}>Fechar</button></div>
       <div className="caro-pessoa">
         <Rosto f={f} situacao={estado.situacao} />
-        <span><b>{f.nome}</b><small>{f.funcao}</small></span>
+        <span><b>{f.nome}</b><small>{f.funcao}</small>
+          <label className="link arquivo caro-trocar">{f.foto ? 'Trocar a foto' : 'Colocar foto 3x4'}<input type="file" accept="image/*" aria-label={`Foto de ${f.nome}`} onChange={async (e) => {
+            const [x] = await lerFotosDeRosto(e)
+            if (!x) return
+            const r = x.erro ? { erro: 'Não consegui abrir essa imagem. Use JPG, PNG ou WebP.' } : await trocarFoto({ [f.id]: x.url })
+            setAviso(r.erro ? { erro: r.erro } : { ok: 'Foto salva' })
+          }} /></label>
+        </span>
         <span className="caro-selo" style={{ borderColor: corDa(estado.situacao) }}>{NOME_SITUACAO[estado.situacao]}</span>
       </div>
       {estado.doConcreto && <p className="caro-nota">Na equipe da concretagem{estado.doConcreto.numero ? ` nº ${estado.doConcreto.numero}` : ''} desde {estado.doConcreto.inicio} ({textoDoTempo(estado.minutos)}).</p>}

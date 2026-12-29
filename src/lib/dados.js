@@ -1092,8 +1092,7 @@ export function salvarFuncionario({ id, nome, funcao, empresa, precoM3 = null, a
   if (invalido) return falha(invalido)
   const preco = String(precoM3 ?? '').trim() === '' ? null : typeof precoM3 === 'number' ? precoM3 : lerPreco(precoM3)
   // foto do carômetro (22/12): a que vem de lerFotosLocais (sobe com a gravação), a que já estava, ou null para tirar
-  // aceita foto nova (data:/blob:) ou o link de uma foto que veio do servidor (caminhoDaFoto o leva de volta ao caminho); nada de endereço de fora
-  if (foto !== undefined && foto !== null && (typeof foto !== 'string' || !(/^(data:image\/|blob:)/.test(foto) || caminhoDaFoto.has(foto)))) return falha('Foto inválida.')
+  if (!fotoAceita(foto)) return falha('Foto inválida.')
   const campos = { nome: nome.trim(), funcao: funcao.trim(), empresa: String(empresa ?? '').trim(), precoM3: preco, ativo: Boolean(ativo), ...(foto !== undefined && { foto }) }
   const daObraAtual = daObra(banco.funcionarios)
   const repetido = daObraAtual.find((x) => x.id !== id && x.ativo && x.nome.toLowerCase() === campos.nome.toLowerCase())
@@ -1103,6 +1102,21 @@ export function salvarFuncionario({ id, nome, funcao, empresa, precoM3 = null, a
   if (atual) Object.assign(atual, campos)
   else banco.funcionarios.push({ id: `fu-${crypto.randomUUID()}`, obra_id: obraAtualId, ...campos })
   return salvo('funcionarios', copia(daObra(banco.funcionarios).filter((x) => x.ativo)))
+}
+
+// Foto nova (data:/blob:) ou o link de uma que veio do servidor (caminhoDaFoto o leva de volta ao caminho); nada de endereço de fora.
+const fotoAceita = (f) => f == null || (typeof f === 'string' && (/^(data:image\/|blob:)/.test(f) || caminhoDaFoto.has(f)))
+// As fotos 3x4 de vários de uma vez (29/12), numa gravação só. fotos: { funcionarioId: link | null (tira) }.
+export async function salvarFotosDaEquipe(fotos) {
+  if (!USAR_MOCK) return semBanco()
+  const erro = exigirMdo()
+  if (erro) return falha(erro)
+  const lista = daObra(banco.funcionarios), pares = Object.entries(fotos ?? {}).map(([id, foto]) => [lista.find((f) => f.id === id && f.ativo), foto])
+  if (!pares.length) return falha('Escolha pelo menos uma foto.')
+  if (pares.some(([f]) => !f)) return falha('Esse funcionário não está mais na obra.')
+  if (pares.some(([, foto]) => foto === undefined || !fotoAceita(foto))) return falha('Foto inválida.')
+  for (const [f, foto] of pares) f.foto = foto
+  return salvo('funcionarios', true)
 }
 
 export function listarExecucoes() {

@@ -4,7 +4,7 @@ import {
   mudarGrupo, desfazerGrupo, alterarCaminhaoNaPeca, usarCaminhaoNaPeca, marcarCaminhaoDescarregado, marcarInicioDescarga, salvarACaminho, apagarACaminho, ajustarLigacao, apagarItemOrcamento, apagarTarefaDoCronograma, buscarVarios, comecarOrcamentoModelo, adicionarItemAsPecas, agendarPecas, importarPlanilhaOrcamento, ligarPecaOrcamento, listarExecucaoObra, marcarExecucaoPeca, obterOrcamentoModelo, salvarItemOrcamento, salvarMedidaPeca, obterDadosDasPecas, salvarParametroPeca, dividirPeca, cortarPeca, listarExecucoes, listarFuncionarios, comecarCronogramaNoApp, importarCronogramaPdf, importarCronogramaCsv, ligarPeca, ligarPecas, salvarLinhaDeBase, salvarTarefa, carregarIfcExemplo, carregarProjectExemplo, definirDisciplinaIfc, importarIfc, removerIfc, zerarObra4D, importarProject, listarFrentes,
   listarPavimentos, obterArquivosComDisciplinas, definirUsoIfc, obterModeloIfc, obterPrecos, obterProject, removerProject,
   apagarRegistroConcreto, listarConcretagens, registrarRompimento, salvarCaminhao, obterCanteiro, salvarCanteiro,
-  salvarVersaoLeve, obterCarometro, listarAtividades, salvarAtividade, mudarAtividade, excluirAtividade, salvarAlocacao, tirarAlocacao, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
+  salvarVersaoLeve, obterCarometro, listarAtividades, salvarAtividade, mudarAtividade, excluirAtividade, salvarAlocacao, salvarFotosDaEquipe, tirarAlocacao, apagarConcretagemDoDia, pecasDaConcretagem, salvarCaminhaoDoDia, salvarConcretagemDoDia, salvarConcreto, registrarNaoRealizada, desfazerNaoRealizada, apagarEtapaDoPlano, atualizarEtapa, salvarEtapaDoPlano, tirarDaEtapa,
 } from '../lib/dados.js'
 import { estiloDaExecucao, execucaoPeloCronograma, projetoPeloMarcado } from '../lib/execucaoCronograma.js'
 import { caminhoCritico } from '../lib/caminhoCritico.js'
@@ -28,6 +28,7 @@ import { grupoAberto, trechoDaPeca } from '../lib/grupoIntegracao.js'
 import { AbaPessoal, AbaPlanejamento } from '../components/pessoalPlanejamento.jsx'
 import { AbaCarometro } from '../components/carometro.jsx'
 import { arrastarRosto, BandejaDeRostos, DescricaoDaAtividade, EquipeRegistrada } from '../components/atividadeEquipe.jsx'
+import { FotosDaEquipe } from '../components/fotosEquipe.jsx'
 import { equipeNaData, momento, SITUACOES_COLABORADOR, situacaoDaAtividade as situacaoDoRegistro, situacaoDoColaborador } from '../lib/atividadesEquipe.js'
 import { alfinetes, corDoFuncionario, alocacoesDasConcretagens, alocacoesValidas, juntarAlocacoes, noBlocoAtual, pecasDoCarometro, resumoDoCarometro } from '../lib/carometro.js'
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
@@ -138,6 +139,7 @@ export function Obra3D({ goto }) {
     mdoSalva: (msg) => { avisar(msg); recarregar() },
     alocar: async (campos) => { const r = await salvarAlocacao(campos); if (r.erro) { avisar(r.erro); return false } avisar(`✓ ${campos.funcionarioIds.length === 1 ? 'Funcionário alocado' : `${campos.funcionarioIds.length} funcionários alocados`} no 3D`); recarregar(); return true },
     tirarDoLugar: async (ids, nome) => { const r = await tirarAlocacao(ids); avisar(r.erro ?? `${nome} saiu do carômetro`); if (!r.erro) recarregar() },
+    fotosDaEquipe: async (fotos) => { const r = await salvarFotosDaEquipe(fotos); if (!r.erro) { avisar(Object.keys(fotos).length === 1 ? '✓ Foto salva' : '✓ Fotos salvas'); recarregar() } return r },
     // Atividades da equipe (29/12): a aba lateral mostra o próprio erro e pede a releitura quando convém.
     salvarAtividade: (c) => salvarAtividade(c),
     mudarAtividade: async (id, acao) => { const r = await mudarAtividade(id, acao); if (!r.erro) { avisar({ pausar: 'Atividade pausada', retomar: 'Atividade retomada', concluir: '✓ Atividade concluída' }[acao]); recarregar() } return r },
@@ -291,6 +293,7 @@ function Painel3D({ data, goto, carga, nomeObra }) {
   const [pontoCaro, setPontoCaro] = useState(null) // carômetro: o ponto marcado no 3D, antes de alocar
   const [pegandoPonto, setPegandoPonto] = useState(false) // carômetro: esperando o toque no 3D
   const [fichaCaro, setFichaCaro] = useState(null) // carômetro: { id, vez } de quem está com a aba lateral aberta
+  const [vendoFotos, setVendoFotos] = useState(false) // a janela das fotos 3x4 da equipe
   const [marcandoDe, setMarcandoDe] = useState(null) // carômetro: id de quem espera o toque no 3D
   const [agora, setAgora] = useState(() => momento()) // anda de minuto em minuto no carômetro (só a tela; não consulta nada)
   useEffect(() => {
@@ -1099,8 +1102,9 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
 
       {aba === 'carometro' && estado === 'pronto' && (
         <BandejaDeRostos funcionarios={data.funcionarios ?? []} situacaoDe={caro.situacaoDe} comLugar={new Set(Object.keys(caro.lugarDe))}
-          soltar={soltarRosto} abrir={abrirFichaCaro} marcandoDe={marcandoDe && nomeDoFunc(marcandoDe)} desistir={() => setMarcandoDe(null)} />
+          soltar={soltarRosto} abrir={abrirFichaCaro} marcandoDe={marcandoDe && nomeDoFunc(marcandoDe)} desistir={() => setMarcandoDe(null)} abrirFotos={() => { setFichaCaro(null); setVendoFotos(true) }} />
       )}
+      {aba === 'carometro' && vendoFotos && <FotosDaEquipe funcionarios={data.funcionarios ?? []} salvar={carga.fotosDaEquipe} fechar={() => setVendoFotos(false)} />}
       {fichaCaro && (data.funcionarios ?? []).some((f) => f.id === fichaCaro.id) && (
         <DescricaoDaAtividade key={`${fichaCaro.id}|${fichaCaro.vez}`} f={data.funcionarios.find((f) => f.id === fichaCaro.id)}
           estado={fichaCaro.atividadeId ? { ...caro.situacaoDe[fichaCaro.id], atividade: { id: fichaCaro.atividadeId } } : caro.situacaoDe[fichaCaro.id]}
@@ -1110,7 +1114,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
           salvar={carga.salvarAtividade} mudar={carga.mudarAtividade} excluir={carga.excluirAtividade} reler={carga.reler}
           marcarNo3D={() => { setMarcandoDe(fichaCaro.id); setFichaCaro(null); area.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}
           verNo3D={() => { const ids = caro.lugarDe[fichaCaro.id].guids.map((g) => porGuidEl[g]?.id).filter(Boolean); viz.current?.enquadrar(ids.length ? ids : undefined, 'atual') }}
-          tirarDoLugar={() => carga.tirarDoLugar([fichaCaro.id], nomeDoFunc(fichaCaro.id))} fechar={fecharFichaCaro} />
+          tirarDoLugar={() => carga.tirarDoLugar([fichaCaro.id], nomeDoFunc(fichaCaro.id))} trocarFoto={carga.fotosDaEquipe} fechar={fecharFichaCaro} />
       )}
 
       <nav className="o3d-ambientes" role="tablist" aria-label="Ambiente">

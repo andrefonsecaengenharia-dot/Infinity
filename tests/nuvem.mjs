@@ -206,6 +206,15 @@ conferir('canteiro volta ao abrir a obra', (await dados.obterCanteiro()).data.ma
 // Carômetro (22/12): quem está onde fica no servidor e volta ao abrir a obra; peça fora do modelo é recusada.
 const fulano = (await dados.listarFuncionarios()).data.find((x) => x.nome === 'Fulano de Teste')
 conferir('foto do funcionário de endereço de fora é recusada', (await dados.salvarFuncionario({ ...fulano, foto: 'https://exemplo.invalid/x.jpg' })).erro, 'Foto inválida.')
+const jpgsAntes = jpgs()
+const rfe = await dados.salvarFotosDaEquipe({ [fulano.id]: FOTO.url ?? FOTO })
+const fotoGravada = () => servidor.linhas.get('o1|funcionarios').dados.funcionarios.find((f) => f.id === fulano.id).foto
+conferir('foto 3x4 da equipe: na linha vai só o caminho da pasta', [rfe.erro, String(fotoGravada()).startsWith('foto:o1/'), jpgs() - jpgsAntes <= 1], [null, true, true])
+conferir('foto da equipe: endereço de fora e pessoa de fora são recusados', [(await dados.salvarFotosDaEquipe({ [fulano.id]: 'https://exemplo.invalid/x.jpg' })).erro, (await dados.salvarFotosDaEquipe({ outro: null })).erro], ['Foto inválida.', 'Esse funcionário não está mais na obra.'])
+await dados.carregarDadosDaObra()
+conferir('foto da equipe volta como link ao abrir a obra', (await dados.listarFuncionarios()).data.find((f) => f.id === fulano.id).foto.startsWith('https://link.invalid/o1/'), true)
+await dados.salvarFotosDaEquipe({ [fulano.id]: null })
+conferir('tirar a foto', fotoGravada(), null)
 const GM = (await dados.obterModeloIfc()).data.elementos.find((e) => e.guid).guid // uma peça do modelo
 conferir('carômetro: peça que não está no modelo é recusada', (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: ['naoexiste'] })).erro, 'Alguma peça escolhida não está no modelo da obra.')
 const rc = await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM], ponto: { x: 1, y: 2, z: 3 }, atividade: 'Armação' })

@@ -973,7 +973,7 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-lista li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--linha); border-radius: 8px; }
 .caro-lista li.marcado { border-color: var(--destaque); }
 .caro-lista label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-height: 44px; cursor: pointer; }
-.caro-rosto { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #0D1A13; }
+.caro-rosto { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid; object-fit: cover; object-position: 50% 30%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #0D1A13; }
 .caro-nome { display: flex; flex-direction: column; min-width: 0; }
 .caro-nome small { color: var(--tinta-2); }
 .caro-onde { color: var(--destaque) !important; }
@@ -982,12 +982,22 @@ button.item:hover .titulo { text-decoration: underline; text-underline-offset: 4
 .caro-alocar p { margin: 6px 0 2px; }
 .caro-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
 .caro-foto-campo { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
-.caro-foto-campo img, .caro-sem-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--linha); }
+.caro-foto-campo img, .caro-sem-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; border: 1px solid var(--linha); }
 .caro-sem-foto { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: var(--tinta-2); }
 .caro-alocar .gv-campo input { width: 100%; }
 .caro-rosto { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .caro-secoes { padding: 0; margin-bottom: 12px; }
 .caro-secoes button { min-height: 40px; font-size: 14px; padding: 0 14px; }
+
+/* Fotos 3x4 da equipe (29/12) */
+.fotos-equipe { list-style: none; margin: 12px 0; padding: 0; }
+.fotos-linha { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-bottom: 1px solid var(--linha); }
+.fotos-linha .caro-nome, .fotos-linha .gv-campo { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.fotos-linha.nova { background: var(--papel-2); box-shadow: inset 3px 0 0 var(--destaque); }
+.foto-3x4 { flex: none; width: 48px; height: 64px; border-radius: 4px; object-fit: cover; object-position: 50% 30%; border: 1px solid var(--linha); background: #0D1A13; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.fotos-sobras { margin-top: 12px; }
+.fotos-salvar { position: sticky; bottom: 0; }
+.caro-trocar { align-self: flex-start; overflow: hidden; }
 
 /* Carômetro: arrastar a foto para o 3D (29/12) */
 .caro-bandeja { user-select: none; -webkit-user-select: none; border: 1px solid var(--linha); border-radius: 10px; background: var(--papel); padding: 8px 12px; min-width: 0; }

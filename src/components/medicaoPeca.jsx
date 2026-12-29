@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { registrarExecucao, salvarFuncionario } from '../lib/dados.js'
-import { lerFotosLocais } from './index.jsx'
+import { lerFotosDeRosto } from './index.jsx'
 import { hojeISO } from '../lib/datas.js'
 import { diasDeTrabalho } from '../lib/acompanhamentoObra.js'
 import { FUNCOES, htmlMedicaoDaPeca, htmlRelatorioMedicao, linhasDoRelatorio, medicaoDeVarias, pagamentoPorFuncionario, totaisDoRelatorio, pagamentosDaEquipe, pecasIguais, porFuncao, ROTULO_CONCLUIDO, servicoDoRegistro, servicosDaPeca, servicosDasPecas, validarExecucao, validarProducao, valorDaMedicao } from '../lib/mdo.js'
@@ -178,7 +178,7 @@ export function NovoFuncionario({ aoSalvar, funcionario = null, aoFechar = null 
       <label className="gv-campo">Empresa (opcional)<input value={empresa} onChange={(e) => setEmpresa(e.target.value)} /></label>
       <div className="caro-foto-campo">
         {foto ? <img src={foto} alt={`Foto de ${nome || 'funcionário'}`} /> : <span className="caro-sem-foto">sem foto</span>}
-        <label className="btn leve arquivo">{foto ? 'Trocar a foto' : 'Foto (carômetro)'}<input type="file" accept="image/*" capture="user" onChange={(e) => lerFotosLocais(e).then((f) => { if (f[0]) setFoto(f[0].url) })} /></label>
+        <label className="btn leve arquivo">{foto ? 'Trocar a foto' : 'Foto 3x4 (carômetro)'}<input type="file" accept="image/*" onChange={(e) => lerFotosDeRosto(e).then(([f]) => { if (f) { setErro(f.erro ? 'Não consegui abrir essa imagem. Use JPG, PNG ou WebP.' : null); if (f.url) setFoto(f.url) } })} /></label>
         {foto && <button className="link" onClick={() => setFoto(null)}>Tirar a foto</button>}
       </div>
       {erro && <p className="erro-campo" role="alert">{erro}</p>}

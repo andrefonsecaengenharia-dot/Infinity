@@ -84,12 +84,12 @@ export function noBlocoAtual(alocacoes, prontas) {
 }
 
 // O que quem só acompanha recebe para ver a equipe (pedido do dono, 22/12): nome e função de quem aparece no carômetro e a
-// equipe de cada peça com serviço em aberto. Sem preço, valor, quantidade, foto nem empresa.
+// equipe de cada peça com serviço em aberto, com a foto 3x4 (pedido do dono, 29/12). Sem preço, valor, quantidade nem empresa.
 // funcionarios: os da obra; execucoes: registros da MDO; alocacoes: as feitas à mão.
 export function publicoDoCarometro(funcionarios, execucoes, alocacoes = []) {
   const abertos = (execucoes ?? []).filter((x) => !x.concluida && x.equipe?.length).map((x) => ({ guid: x.guid, servico: x.servico, equipe: [...x.equipe] }))
   const ids = new Set([...abertos.flatMap((x) => x.equipe), ...alocacoes.map((a) => a.funcionarioId)])
-  const pessoas = funcionarios.filter((f) => f.ativo !== false && ids.has(f.id)).map((f) => ({ id: f.id, nome: f.nome, funcao: f.funcao }))
+  const pessoas = funcionarios.filter((f) => f.ativo !== false && ids.has(f.id)).map((f) => ({ id: f.id, nome: f.nome, funcao: f.funcao, ...(f.foto && { foto: f.foto }) }))
   return { pessoas, abertos }
 }
 

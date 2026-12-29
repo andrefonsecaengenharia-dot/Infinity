@@ -94,7 +94,7 @@ function Painel({ data }) {
     const classeDe = (g) => (porGuid[g] ? classeDaPeca(porGuid[g], data.modelo.parametros?.[porGuid[g].id], data.pecasApp[g]?.parametros ?? data.pecasApp[guidDaPeca(g)]?.parametros) : null)
     const itens = programacaoDasConcretagens(data.concretagens, { volumeDe, classeDe, hoje })
     // A equipe no 3D (pedido do dono, 22/12): a do carômetro e a da concretagem do dia, que anda para o próximo bloco
-    // conforme o concreto é lançado. Só nome e função chegam aqui (a parte pública do carômetro).
+    // conforme o concreto é lançado. Só nome, função e foto chegam aqui (a parte pública do carômetro).
     const car = data.carometro
     const prontas = pecasComLancamentoConcluido(data.concretagens.filter(ehConcretagemDoDia), volumeDe)
     const equipe = alocacoesValidas(noBlocoAtual(juntarAlocacoes(car?.alocacoes, alocacoesDasConcretagens(data.concretagens, car?.publico?.abertos ?? [], hoje), car?.ocultos), prontas), car?.publico?.pessoas ?? [])
@@ -331,7 +331,9 @@ function OndeEstaCadaUm({ c, pessoa, escolher }) {
           {[...c.equipe].sort((a, b) => a.funcionario.nome.localeCompare(b.funcionario.nome, 'pt-BR')).map((a) => (
             <li key={a.funcionarioId}>
               <button aria-pressed={pessoa === a.funcionarioId} onClick={() => escolher(pessoa === a.funcionarioId ? null : a.funcionarioId)}>
-                <span className="caro-rosto" style={{ color: a.cor, borderColor: a.cor }} aria-hidden="true">{iniciais(a.funcionario.nome)}</span>
+                {a.funcionario.foto
+                  ? <img className="caro-rosto" src={a.funcionario.foto} alt="" crossOrigin="anonymous" style={{ borderColor: a.cor }} />
+                  : <span className="caro-rosto" style={{ color: a.cor, borderColor: a.cor }} aria-hidden="true">{iniciais(a.funcionario.nome)}</span>}
                 <span className="caro-nome"><b>{a.funcionario.nome}</b><small>{[a.funcionario.funcao, a.atividade].filter(Boolean).join(' · ')}</small><small className="caro-onde">{ondeEsta(a, c)}</small></span>
               </button>
             </li>

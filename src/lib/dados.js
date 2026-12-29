@@ -447,7 +447,10 @@ export function obterAcompanhamento() {
   const erro = exigirContexto() ?? (pode(usuarioAtual.perfil, 'ver_programacao') ? null : 'Você não tem acesso ao acompanhamento.')
   if (erro) return falha(erro)
   // cronograma e execução das peças entram para a Interação 4D (pedido do dono, 22/12): datas, sem valor em dinheiro
-  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}), carometro: carometros[obraAtualId] ? semDadosInternos(carometros[obraAtualId]) : null, cronograma: cronogramas[obraAtualId] ? semDadosInternos(cronogramas[obraAtualId]) : null, execucaoObra: semDadosInternos(Object.values(execucaoObra[obraAtualId] ?? {})) })
+  const car = carometros[obraAtualId] ? semDadosInternos(carometros[obraAtualId]) : null
+  // a foto que o servidor não abriu para esta pessoa continua como caminho: fica com as iniciais
+  for (const p of car?.publico?.pessoas ?? []) if (p.foto?.startsWith(PREFIXO_FOTO)) delete p.foto
+  return ok({ modelo: modeloComPartes(), texto: textosDosIfcs(), concretagens: semDadosInternos(concretagens[obraAtualId] ?? []), pecasApp: copia(pecasDoApp[obraAtualId] ?? {}), carometro: car, cronograma: cronogramas[obraAtualId] ? semDadosInternos(cronogramas[obraAtualId]) : null, execucaoObra: semDadosInternos(Object.values(execucaoObra[obraAtualId] ?? {})) })
 }
 
 export function obterPrecos() {
@@ -1778,7 +1781,7 @@ export function salvarCanteiro({ portao = null, materiais = [] }) {
 // ── Carômetro (pedido do dono, 22/12): onde cada funcionário está trabalhando, no 3D ──
 // Regras em carometro.js. Só quem aloca a mão de obra (engenheiro); quem só acompanha não vê (foto e nome de gente).
 const carometros = {}
-// A parte que quem acompanha lê (nome, função e equipe das peças em aberto; publicoDoCarometro), refeita a cada mudança
+// A parte que quem acompanha lê (nome, função, foto e equipe das peças em aberto; publicoDoCarometro), refeita a cada mudança
 // de equipe, de funcionário ou do carômetro. Devolve o carômetro com ela.
 const comPublico = (obra, car) => ({ alocacoes: [], ocultos: [], ...car, publico: publicoDoCarometro(banco.funcionarios.filter((f) => f.obra_id === obra), Object.values(execucoes[obra] ?? {}), car?.alocacoes ?? []) })
 function atualizarPublicoDoCarometro(obra) {
@@ -2339,26 +2342,39 @@ function trocarTextos(valor, troca) {
 async function subirFotos(obra, valor) {
   const novas = new Set()
   trocarTextos(valor, (s) => { if ((s.startsWith('data:image/') || s.startsWith('blob:')) && !caminhoDaFoto.has(s)) novas.add(s); return s })
+  // a foto nova do funcionário vai em duas linhas ao mesmo tempo (funcionarios e carometro): sobe uma vez só
   for (const s of novas) {
-    const blob = await (await fetch(s)).blob()
-    const ext = EXT_FOTO[blob.type]
-    if (!ext) throw new Error('a imagem precisa ser JPG, PNG ou WebP')
-    if (blob.size > LIMITE_FOTO) throw new Error('a imagem passa de 20 MB')
-    const caminho = `${obra}/${crypto.randomUUID()}.${ext}`
-    const { error } = await servidor.storage.from('fotos').upload(caminho, blob, { cacheControl: '31536000', contentType: blob.type })
-    if (error) throw new Error(`a foto não subiu (${error.message})`)
-    caminhoDaFoto.set(s, caminho)
+    if (!subindo.has(s)) subindo.set(s, subirFoto(obra, s).finally(() => subindo.delete(s)))
+    await subindo.get(s)
   }
   return trocarTextos(valor, (s) => (caminhoDaFoto.has(s) ? PREFIXO_FOTO + caminhoDaFoto.get(s) : s))
 }
-async function abrirFotos(linhas) {
+const subindo = new Map() // foto → a subida em andamento
+async function subirFoto(obra, s) {
+  const blob = await (await fetch(s)).blob()
+  const ext = EXT_FOTO[blob.type]
+  if (!ext) throw new Error('a imagem precisa ser JPG, PNG ou WebP')
+  if (blob.size > LIMITE_FOTO) throw new Error('a imagem passa de 20 MB')
+  const caminho = `${obra}/${crypto.randomUUID()}.${ext}`
+  const { error } = await servidor.storage.from('fotos').upload(caminho, blob, { cacheControl: '31536000', contentType: blob.type })
+  if (error) throw new Error(`a foto não subiu (${error.message})`)
+  caminhoDaFoto.set(s, caminho)
+}
+const linkDaFoto = new Map() // caminho → { link, em }
+// guardados: usa o link que o aparelho já tem (a tela ao vivo relê a cada caminhão; link novo baixaria a foto de novo).
+async function abrirFotos(linhas, { guardados = false } = {}) {
   const caminhos = new Set()
   trocarTextos(linhas, (s) => { if (s.startsWith(PREFIXO_FOTO)) caminhos.add(s.slice(PREFIXO_FOTO.length)); return s })
   if (!caminhos.size) return
-  const { data, error } = await servidor.storage.from('fotos').createSignedUrls([...caminhos], 7 * 24 * 3600)
-  if (error) throw new Error(`as fotos não abriram (${error.message})`)
-  const link = Object.fromEntries(data.filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]))
-  for (const [c, l] of Object.entries(link)) caminhoDaFoto.set(l, c)
+  const link = {}
+  if (guardados) for (const c of caminhos) if (Date.now() - (linkDaFoto.get(c)?.em ?? 0) < 6 * 24 * 3600e3) link[c] = linkDaFoto.get(c).link
+  const faltam = [...caminhos].filter((c) => !link[c])
+  if (faltam.length) {
+    const { data, error } = await servidor.storage.from('fotos').createSignedUrls(faltam, 7 * 24 * 3600)
+    // quem só acompanha continua sem as fotos (iniciais): foto não impede de ver a obra
+    if (error && usuarioAtual?.perfil !== 'cliente') throw new Error(`as fotos não abriram (${error.message})`)
+    for (const x of data ?? []) if (x.signedUrl) { link[x.path] = x.signedUrl; linkDaFoto.set(x.path, { link: x.signedUrl, em: Date.now() }); caminhoDaFoto.set(x.signedUrl, x.path) }
+  }
   for (const r of linhas) r.dados = trocarTextos(r.dados, (s) => (s.startsWith(PREFIXO_FOTO) ? link[s.slice(PREFIXO_FOTO.length)] ?? s : s))
 }
 
@@ -2409,6 +2425,7 @@ export async function lerNovidades() {
   if (mudou.some((c) => c !== 'concretagens' && c !== 'carometro')) return ok('completa')
   const r = await linhas().select('chave, dados, atualizado_em').eq('obra_id', o).in('chave', mudou)
   if (r.error) return falha(r.error.message)
+  try { await abrirFotos(r.data, { guardados: true }) } catch (e) { return falha(e.message) }
   if (o !== obraAtualId || gravacoes !== antes || situacao.pendentes) return falha('Há uma gravação em andamento.')
   for (const c of mudou) {
     const linha = r.data.find((x) => x.chave === c)

@@ -86,12 +86,12 @@ conferir('1º pronto: passa para o 2º (o alocado à mão não anda)', noBlocoAt
 conferir('todos prontos: fica no último', noBlocoAtual(blocos, new Set(['b1', 'b2', 'b3']))[0].bloco, { n: 3, de: 3 })
 conferir('bloco pulado: vai para o que falta', noBlocoAtual(blocos, new Set(['b1', 'b3']))[0].guids, ['b2'])
 
-// O que quem acompanha recebe: sem preço, valor nem foto
+// O que quem acompanha recebe: sem preço nem valor
 const pub = publicoDoCarometro(
   [{ id: 'f1', nome: 'Ana', funcao: 'Pedreiro', precoM3: 50, foto: 'blob:x', empresa: 'X', ativo: true }, { id: 'f2', nome: 'Bia', funcao: 'Servente', ativo: true }, { id: 'f3', nome: 'Caio', funcao: 'Armador', ativo: false }, { id: 'f4', nome: 'Davi', funcao: 'Armador', ativo: true }],
   [{ guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f3'], concluida: false, valor: 900, precoMO: 30, quantidade: 3, pagamentos: [1] }, { guid: 'g2', servico: 'Armação', equipe: ['f2'], concluida: true, valor: 10 }],
   [{ funcionarioId: 'f4', guids: [] }])
-conferir('quem acompanha recebe só nome, função e a equipe das peças em aberto', pub, { pessoas: [{ id: 'f1', nome: 'Ana', funcao: 'Pedreiro' }, { id: 'f4', nome: 'Davi', funcao: 'Armador' }], abertos: [{ guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f3'] }] })
+conferir('quem acompanha recebe só nome, função, foto e a equipe das peças em aberto', pub, { pessoas: [{ id: 'f1', nome: 'Ana', funcao: 'Pedreiro', foto: 'blob:x' }, { id: 'f4', nome: 'Davi', funcao: 'Armador' }], abertos: [{ guid: 'g1', servico: 'Concretagem', equipe: ['f1', 'f3'] }] })
 
 console.log(`${ok}/${tot} — carômetro`)
 process.exit(ok === tot ? 0 : 1)

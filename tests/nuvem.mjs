@@ -50,7 +50,7 @@ function servidorDeMentira() {
       upload: async (c, blob) => { arquivos.set(c, blob); return { error: null } }, // guarda o arquivo como veio (o IFC vai comprimido)
       download: async (c) => ({ data: arquivos.get(c), error: null }),
       remove: async (cs) => { cs.forEach((c) => arquivos.delete(c)); return { error: null } },
-      createSignedUrls: async (cs) => ({ data: cs.map((c) => ({ path: c, signedUrl: 'https://link.invalid/' + c })), error: null }),
+      createSignedUrls: async (cs) => { s.pedidosDeLink = (s.pedidosDeLink ?? 0) + 1; return { data: cs.map((c) => (s.negarFotos ? { path: c, signedUrl: null, error: 'Object not found' } : { path: c, signedUrl: 'https://link.invalid/' + c })), error: null } },
     }),
   }
   s.outroAparelho = (k, mudar) => { const l = linhas.get(k); mudar(l.dados); l.atualizado_em = `v${++relogio}` }
@@ -224,6 +224,11 @@ conferir('carômetro volta ao abrir a obra', (await dados.obterCarometro()).data
 
 // Quem só acompanha: preço, mão de obra e marcas nem chegam ao aparelho; e só é avisado do que lhe interessa.
 const engenheiro = (await dados.entrarComoDemo('engenheiro')).data
+const jpgsJa = jpgs()
+await dados.salvarFotosDaEquipe({ [fulano.id]: 'data:image/jpeg;base64,/9j/4AAQ' })
+await new Promise((r) => setTimeout(r, 50))
+const fotoNoCaro = () => servidor.linhas.get('o1|carometro').dados.publico.pessoas.find((x) => x.id === fulano.id).foto
+conferir('foto nova vai às duas linhas com uma subida só', [jpgs() - jpgsJa, String(fotoNoCaro()).startsWith('foto:o1/'), fotoNoCaro() === fotoGravada()], [1, true, true])
 dados.definirUsuarioAtual((await dados.entrarComoDemo('cliente')).data)
 await dados.carregarDadosDaObra()
 const visita = await dados.obterAcompanhamento()
@@ -233,9 +238,17 @@ conferir('quem acompanha recebe a versão leve do 3D e não a grava', [visita.da
 conferir('quem acompanha baixa as marcas da obra e não os funcionários', [visita.data.execucaoObra.length > 0, (await dados.listarFuncionarios()).data?.some((x) => x.nome === 'Fulano de Teste') ?? false], [true, false])
 conferir('quem acompanha não mexe no carômetro do engenheiro', [(await dados.obterCarometro()).erro !== null, (await dados.salvarAlocacao({ funcionarioIds: [fulano.id], guids: [GM] })).erro !== null], [true, true])
 const carVisto = visita.data.carometro
-conferir('quem acompanha vê a equipe no 3D: nome e função, sem preço, valor, foto nem quem registrou', [carVisto.publico.pessoas.find((x) => x.id === fulano.id), /precoM3|valor|pagamentos|foto|"por"/.test(JSON.stringify(carVisto)), carVisto.alocacoes[0].guids], [{ id: fulano.id, nome: 'Fulano de Teste', funcao: 'Armador' }, false, [GM]])
+conferir('quem acompanha vê a equipe no 3D: nome, função e foto, sem preço, valor nem quem registrou', [carVisto.publico.pessoas.find((x) => x.id === fulano.id), /precoM3|valor|pagamentos|"por"/.test(JSON.stringify(carVisto)), carVisto.alocacoes[0].guids], [{ id: fulano.id, nome: 'Fulano de Teste', funcao: 'Armador', foto: `https://link.invalid/${fotoNoCaro().slice(5)}` }, false, [GM]])
 servidor.outroAparelho('o1|carometro', () => {})
+const links = servidor.pedidosDeLink
 conferir('a equipe mudou: quem acompanha lê só o carômetro', (await dados.lerNovidades()).data, 'leve')
+const fotoVista = async () => (await dados.obterAcompanhamento()).data.carometro.publico.pessoas.find((x) => x.id === fulano.id).foto ?? null
+conferir('ao vivo: a foto continua, sem pedir outro link', [(await fotoVista())?.startsWith('https://link.invalid/o1/'), servidor.pedidosDeLink - links], [true, 0])
+servidor.negarFotos = true
+await dados.carregarDadosDaObra()
+conferir('servidor não abriu a foto: a obra abre e a pessoa fica com as iniciais', await fotoVista(), null)
+servidor.negarFotos = false
+await dados.carregarDadosDaObra()
 servidor.outroAparelho('o1|precos', () => {})
 conferir('mudança fora do plano não avisa quem acompanha', await dados.temNovidadeNoServidor(), false)
 servidor.outroAparelho('o1|concretagens', () => {})

@@ -17,6 +17,7 @@ import { ehCruzamento, pegaNaJanela } from '../lib/operacao3d.js'
 import { criarCaixaDeCorte } from './caixaDeCorte.js'
 import { criarCuboDeVistas } from './cuboDeVistas.js'
 import { criarNavegacao } from './navegacaoRevit.js'
+import { gerarUsdz, iniciarRealidade } from './realidadeAumentada.js'
 
 const IGNORAR = new Set([IFCSPACE, IFCOPENINGELEMENT]) // volumes de ambiente e furos: atrapalham a vista
 const OPACIDADE_VIDRO = 0.32 // a camada transparente tem uma opacidade só (vidro, peças apagadas)
@@ -174,26 +175,28 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   let emFoto = false
   // A peça escolhida é branca; no fundo branco sumiria: fica azul bem claro (menos na foto do relatório).
   const corPintada = (txt) => { const c = corDoTexto(txt); return ehBranca(c) && !emFoto ? corDoTexto(fundoAtual().escolhida) : c }
+  let semPintura = false // na câmera, com as cores do projeto: a pintura da aba não vale (o escondido segue escondido)
+  const estiloDe = (p) => (semPintura && !(p.estilo?.opacidade <= 0.02) ? null : p.estilo)
   function aplicar(id) {
     const p = pecas.get(id)
     if (!p) return
-    const sel = id === selecionado
+    const sel = id === selecionado, estilo = estiloDe(p)
     if (p.malhas) { // parte de peça cortada: malhas próprias, recortadas pelos planos do corte
-      const opacidade = p.estilo ? p.estilo.opacidade : 1
+      const opacidade = estilo ? estilo.opacidade : 1
       const transparente = opacidade < SOLIDO_A_PARTIR
       if (p.mat.transparent !== transparente) { p.mat.transparent = transparente; p.mat.needsUpdate = true }
       p.mat.depthWrite = !transparente || fantasma
       p.mat.opacity = transparente ? opacidadeDoVidro() : 1
-      p.mat.color.copy(sel ? corPintada(corSelecao) : p.estilo ? corPintada(p.estilo.cor) : corDoTexto(p.corBase))
+      p.mat.color.copy(sel ? corPintada(corSelecao) : estilo ? corPintada(estilo.cor) : corDoTexto(p.corBase))
       p.mat.wireframe = Boolean(p.linha)
-      p.matLinha.color.set((sel || p.estilo) && ehBranca(corDoTexto(sel ? corSelecao : p.estilo.cor)) ? COR_REALCE : fundoAtual().contorno)
+      p.matLinha.color.set((sel || estilo) && ehBranca(corDoTexto(sel ? corSelecao : estilo.cor)) ? COR_REALCE : fundoAtual().contorno)
       p.matLinha.opacity = fundoAtual().forca
       for (const m of p.malhas) { m.visible = p.visivel && opacidade > 0.02; m.children[0].visible = !transparente && !p.linha }
       return
     }
     for (const parte of p.partes) {
-      const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
-      const cor = sel ? corPintada(corSelecao) : p.estilo ? corPintada(p.estilo.cor) : parte.cor
+      const opacidade = estilo ? estilo.opacidade : parte.vidro ? 0.55 : 1
+      const cor = sel ? corPintada(corSelecao) : estilo ? corPintada(estilo.cor) : parte.cor
       const noSolido = p.visivel && !p.cortada && !p.linha && opacidade >= SOLIDO_A_PARTIR
       const noVidro = p.visivel && !p.cortada && !p.linha && !noSolido && opacidade > 0.02
       solido.setVisibleAt(parte.iS, noSolido)
@@ -217,18 +220,18 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   function corNasGrades(id) {
     const p = pecas.get(id)
     if (!grades || !p?.partes) return
-    const c = grades.cor.array
+    const c = grades.cor.array, estilo = estiloDe(p)
     for (const parte of p.partes) {
-      const opacidade = p.estilo ? p.estilo.opacidade : parte.vidro ? 0.55 : 1
-      let cor = id === selecionado ? corDoTexto(corSelecao) : p.estilo ? corDoTexto(p.estilo.cor) : parte.cor
-      const neutra = id !== selecionado && (!p.estilo || opacidade < SOLIDO_A_PARTIR || cor.getHSL(hslTmp).s < 0.2) // apagada é contexto
+      const opacidade = estilo ? estilo.opacidade : parte.vidro ? 0.55 : 1
+      let cor = id === selecionado ? corDoTexto(corSelecao) : estilo ? corDoTexto(estilo.cor) : parte.cor
+      const neutra = id !== selecionado && (!estilo || opacidade < SOLIDO_A_PARTIR || cor.getHSL(hslTmp).s < 0.2) // apagada é contexto
       let alfa = 0
       if (!p.visivel || p.cortada || opacidade <= 0.02) alfa = 0
       else if (p.linha) {
         if (neutra) cor = corDoTexto(fundoAtual().neutra)
         alfa = neutra ? (opacidade < 0.2 ? 0.16 : 0.3) * fundoAtual().neutraForca : 1
       } else if (opacidade >= SOLIDO_A_PARTIR) { // preenchida: o contorno; a apagada fica sem, senão as de trás viram um emaranhado
-        const escolhida = (id === selecionado || p.estilo) && ehBranca(cor)
+        const escolhida = (id === selecionado || estilo) && ehBranca(cor)
         cor = corDoTexto(escolhida ? COR_REALCE : fundoAtual().contorno)
         alfa = escolhida ? 1 : fundoAtual().forca
       }
@@ -337,13 +340,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   })
   const caixaCorte = criarCaixaDeCorte({ dom: desenho.domElement, nav, desenhar: () => desenhar() })
 
+  let naCamera = null // realidade aumentada aberta: quem desenha é ela
   let pendente = false
   let destruido = false // depois de destruir, um quadro já agendado não pode desenhar (os blocos já foram liberados)
   let quadro = 0
   function desenharJa() {
     cancelAnimationFrame(quadro)
     pendente = false
-    if (destruido) return
+    if (destruido || naCamera) return
     nav.antesDeDesenhar(); caixaCorte.antesDeDesenhar(); arrumarAlfinetes()
     nav.camera.layers.enable(CAMADA_LINHAS)
     if (grades) { // de longe o contorno afina, senão a torre vira uma mancha
@@ -361,14 +365,14 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     cubo.desenhar(Boolean(caminhar))
   }
   function desenhar() {
-    if (pendente || destruido) return
+    if (pendente || destruido || naCamera) return
     pendente = true
     quadro = requestAnimationFrame(desenharJa)
   }
 
   function ajustarTamanho() {
     const { clientWidth: w, clientHeight: h } = pai
-    if (!w || !h) return
+    if (!w || !h || naCamera) return
     nav.tamanho(w, h)
     desenho.setSize(w, h)
     desenhar()
@@ -730,7 +734,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
   const vetorDo = (eixo, sinal) => new THREE.Vector3(eixo === 'x' ? sinal : 0, eixo === 'y' ? sinal : 0, eixo === 'z' ? sinal : 0)
   function cortes(lista) {
     for (const [id, p] of [...pecas]) {
-      if (p.malhas) { for (const m of p.malhas) cena.remove(m); p.mat.dispose(); p.matLinha.dispose(); pecas.delete(id); if (selecionado === id) selecionado = null }
+      if (p.malhas) { for (const m of p.malhas) m.removeFromParent(); p.mat.dispose(); p.matLinha.dispose(); pecas.delete(id); if (selecionado === id) selecionado = null }
       else if (p.cortada) { p.cortada = false; aplicar(id) }
     }
     malhasCortadas.length = 0
@@ -1186,6 +1190,68 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     if (!caminhar) nav.enquadrar(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, z), new THREE.Vector3(raioM, raioM, raioM)), nav.estado)
   }
 
+  // ── Realidade aumentada (pedido do dono, 30/12): na câmera vai o que está à vista no 3D ──
+  const seVe = (p) => p.visivel && !(p.estilo?.opacidade <= 0.02)
+  const caixaDaCamera = () => { const c = new THREE.Box3(); for (const p of pecas.values()) if (seVe(p) && !p.cortada) c.union(p.caixa); return c.isEmpty() ? caixaModelo.clone() : c }
+  const baseDaCamera = () => { const c = caixaDaCamera(), m = c.getCenter(new THREE.Vector3()); return [m.x, c.min.y, m.z] } // o meio, no pé do que aparece
+  // A quina da peça tocada mais perto do ponto (até 50 cm): o dedo erra, a quina não.
+  function cantoPerto({ x, y, z }, id) {
+    const ponto = new THREE.Vector3(x, y, z), melhor = ponto.clone(), v = new THREE.Vector3()
+    let menor = 0.5
+    const p = pecas.get(id)
+    for (const { g, matriz } of p?.malhas ? [] : (p?.partes ?? []).map((q) => ({ g: formas[q.forma].g, matriz: q.matriz }))) {
+      for (let i = 0; i < g.attributes.position.count; i++) {
+        const d = v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(matriz).distanceTo(ponto)
+        if (d < menor) { menor = d; melhor.copy(v) }
+      }
+    }
+    return melhor.toArray()
+  }
+  const pontosMarcados = []
+  function marcarPontos(lista) {
+    for (const s of pontosMarcados) { cena.remove(s); s.material.map.dispose(); s.material.dispose() }
+    pontosMarcados.length = 0
+    lista.forEach((p, i) => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64
+      const x = c.getContext('2d')
+      x.fillStyle = '#FF3B3B'; x.beginPath(); x.arc(32, 32, 30, 0, 7); x.fill()
+      x.fillStyle = '#FFFFFF'; x.font = 'bold 40px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i + 1), 32, 34)
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }))
+      s.scale.setScalar(0.05); s.position.fromArray(p); s.renderOrder = 10
+      cena.add(s); pontosMarcados.push(s)
+    })
+    desenhar()
+  }
+  function transparencia(ligar) {
+    matSolido.transparent = ligar; matSolido.opacity = ligar ? 0.45 : 1; matSolido.needsUpdate = true
+    for (const [id, p] of pecas) if (p.malhas) { aplicar(id); if (ligar) { p.mat.transparent = true; p.mat.opacity = 0.45; p.mat.needsUpdate = true } }
+    desenhar()
+  }
+  function coresDoProjeto(ligar) { semPintura = ligar; for (const id of pecas.keys()) aplicar(id) }
+  async function realidadeAumentada({ raiz, escala, doProjeto, pontos, aoMudar, aoSair }) {
+    limparRealce()
+    const recortados = () => [...pecas.values()].filter((p) => p.malhas).flatMap((p) => [p.mat, p.matLinha])
+    const eraFantasma = fantasma
+    const voltar = () => { naCamera = null; if (destruido) return; coresDoProjeto(false); if (eraFantasma) porFantasma(true); transparencia(false); ajustarTamanho() }
+    naCamera = { sair() {} }
+    const r = await iniciarRealidade({
+      desenho, cena, raiz, base: baseDaCamera(), pontos, escala, aoMudar, recortados, planosDaCaixa: () => caixaCorte.planos(),
+      moveis: [solido, vidro, ...malhasCortadas, ...(grades ? [grades.linhas] : [])],
+      aoSair() { voltar(); if (!destruido) aoSair() },
+    }).catch((e) => { voltar(); throw e })
+    if (doProjeto && naCamera && !destruido) { if (eraFantasma) porFantasma(false); coresDoProjeto(true) }
+    if (destruido) r.sair()
+    naCamera = r
+    return r
+  }
+  const pedacosAVista = (doProjeto) => [...pecas.values()].filter((p) => p.partes && seVe(p)).flatMap((p) => p.partes.map((x) => {
+    const estilo = doProjeto ? null : p.estilo
+    const opacidade = estilo ? estilo.opacidade : x.vidro ? 0.55 : 1
+    return { g: formas[x.forma].g, matriz: x.matriz, cor: estilo ? corDoTexto(estilo.cor) : x.cor, opacidade: opacidade >= SOLIDO_A_PARTIR ? 1 : OPACIDADE_VIDRO }
+  }))
+  // A peça cortada vai inteira para o iPhone: o arquivo da Apple não tem plano de corte.
+  const usdz = (escala, doProjeto) => gerarUsdz(pedacosAVista(doProjeto).map(({ g, ...p }) => ({ ...p, pos: g.attributes.position.array, idx: g.index.array })), baseDaCamera(), escala)
+
   ajustarTamanho()
   enquadrar(null, undefined, { duracao: 0, guardarAntes: false })
   montarContornos()
@@ -1209,6 +1275,13 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     versaoLeve,
     cruzamentos,
     focarEm,
+    realidadeAumentada,
+    usdz,
+    triangulosAVista: () => pedacosAVista().reduce((n, p) => n + p.g.index.count / 3, 0),
+    tamanhoAVista: () => caixaDaCamera().getSize(new THREE.Vector3()).toArray(),
+    cantoPerto,
+    marcarPontos,
+    transparencia,
     alfinetes,
     modoRostos,
     lugarEm,
@@ -1235,6 +1308,7 @@ export async function criarVisualizador(pai, { arquivos, corDe, transparente, ao
     modoFantasma,
     destruir() {
       destruido = true
+      naCamera?.sair()
       modoCaminhar(false)
       clearTimeout(espera); clearTimeout(esperaMontagem)
       window.removeEventListener('keydown', aoTab, true)

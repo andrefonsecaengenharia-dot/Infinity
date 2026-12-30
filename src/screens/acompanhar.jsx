@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { RealidadeAumentada } from '../components/realidadeAumentada.jsx'
 import { Cronometro, Estados, Vazio, useCarregar } from '../components/index.jsx'
 import { classeDaPeca } from '../lib/classeConcreto.js'
 import { formatarData, hojeISO, nomeDoDia } from '../lib/datas.js'
@@ -237,6 +238,7 @@ function Painel({ data }) {
             {!noCaro && (aberto || andar !== null || sel) && <button className="o3d-ferr" onClick={() => { setAberto(null); setAndar(null); setSel(null) }}>Voltar ao andar da obra</button>}
           </div>}
           {no4d && <p className="acomp-data4d" role="status">{rotuloDoInstante(tSim, sim.instantes[iSim]?.hora)}</p>}
+          {estado === 'pronto' && <div className="acomp-barra"><RealidadeAumentada obter={() => viz.current} /></div>}
           <div className="visor-3d" ref={area}>
             {estado === 'montando' && <p className="visor-msg" role="status">Montando o modelo 3D…</p>}
             {estado === 'erro' && <p className="visor-msg erro-tela" role="alert">Não deu para desenhar o modelo neste aparelho. A programação continua ao lado.{!data.texto?.every((a) => a.leve) && ' Abra o Infinity 4D-5D no computador uma vez: ele prepara uma versão leve do 3D para o celular.'}{motivo && <small className="sub"> Detalhe: {motivo}</small>}</p>}

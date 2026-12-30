@@ -34,6 +34,7 @@ import { alfinetes, corDoFuncionario, alocacoesDasConcretagens, alocacoesValidas
 import { detectarColunas, itensDaPlanilha, lerPlanilha, sugerirItemParaPeca, sugerirLigacoes, tipoDaDescricao } from '../lib/planilhaOrcamento.js'
 import { DISCIPLINAS, modeloDaPeca } from '../lib/federacao.js'
 import { grupoDaClasse, mesmaPeca } from '../lib/incompatibilidades.js'
+import { RealidadeAumentada } from '../components/realidadeAumentada.jsx'
 import { AbaIncompatibilidades, COR_A, COR_B } from '../components/incompatibilidades.jsx'
 import { alternarEtapa, etapaMarcada, etapasDoAndar, nomeDasEtapas, pecasDosTiposNoAndar } from '../lib/etapasObra.js'
 import { cronogramaParaXml, htmlCronogramaGantt } from '../lib/relatorioCronograma.js'
@@ -1050,6 +1051,7 @@ const naCrono = aba === 'cronograma' && Boolean(projeto)
             )}
             <button className="o3d-ferr" aria-pressed={verCamadas} aria-expanded={verCamadas} onClick={() => setVerCamadas(!verCamadas)} title="Escolher as camadas do IFC: preenchida, em grade ou escondida">Camadas{Object.keys(camadas).length ? ` · ${Object.keys(camadas).length}` : ''}</button>
             <button className="o3d-ferr" aria-pressed={Boolean(caminhando)} onClick={() => setCaminhando(caminhando ? '' : 'esperando')} title="Andar dentro do modelo na altura dos olhos">{caminhando ? '✕ Sair do caminhar' : '🚶 Caminhar'}</button>
+            {estado === 'pronto' && <RealidadeAumentada obter={() => vizBase.current} />}
             <button className="o3d-ferr" aria-pressed={Boolean(modoSel)} onClick={() => (modoSel ? setModoSel(false) : entrarNaSelecao())}>{modoSel ? 'Sair da seleção' : 'Selecionar vários'}</button>
             {projeto && sim?.instantes.length > 1 && <button className="o3d-ferr" aria-pressed={tocando} onClick={simular}>{tocando ? '❚❚ Pausar' : '▶ Simular 4D'}</button>}
           </span>
